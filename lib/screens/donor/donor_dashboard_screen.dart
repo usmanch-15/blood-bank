@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../../constants/app_colors.dart';
+import '../../models/user_model.dart';
+import '../../services/auth_service.dart';
 import 'donor_profile_screen.dart';
 import 'donation_history_screen.dart';
 
@@ -11,19 +14,22 @@ class DonorDashboardScreen extends StatefulWidget {
 }
 
 class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
-  final dummyUserData = _DummyUser(
-    name: 'Usman',
-    bloodGroup: 'O+',
-    rewardPoints: 20,
-    isEligible: true,
-  );
+  final _authService = AuthService();
+  late Future<UserModel?> _userFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    _userFuture = uid != null
+        ? _authService.getUserData(uid)
+        : Future.value(null);
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
-
-      // 🔴 PROFESSIONAL APP BAR WITH BACK ARROW
       appBar: AppBar(
         elevation: 0,
         backgroundColor: AppColors.primaryRed,
@@ -39,94 +45,98 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.logout),
-            onPressed: () {
-              Navigator.of(context).pushReplacementNamed('/login');
+            onPressed: () async {
+              await _authService.signOut();
+              if (mounted) Navigator.of(context).pushReplacementNamed('/login');
             },
           ),
         ],
       ),
-
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildHeaderCard(),
-            const SizedBox(height: 20),
-
-            _buildStatsRow(),
-            const SizedBox(height: 20),
-
-            _buildEligibilityCard(),
-            const SizedBox(height: 25),
-
-            const Text(
-              'Quick Actions',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 15),
-
-            _buildActionTile(
-              title: 'My Profile',
-              icon: Icons.person,
-              color: AppColors.secondaryBlue,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => DonorProfileScreen(
-                      userData: DemoUser(
-                        name: dummyUserData.name,
-                        email: 'usman4009797@gmail.com',
-                        bloodGroup: dummyUserData.bloodGroup,
-                        phoneNumber: '03044009797',
-                        location: 'Vehari',
+      body: FutureBuilder<UserModel?>(
+        future: _userFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(child: Text('Error: ${snapshot.error}'));
+          }
+          final user = snapshot.data;
+          if (user == null) {
+            return const Center(child: Text('No user data found.'));
+          }
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeaderCard(user),
+                const SizedBox(height: 20),
+                _buildStatsRow(user),
+                const SizedBox(height: 20),
+                _buildEligibilityCard(user),
+                const SizedBox(height: 25),
+                const Text(
+                  'Quick Actions',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 15),
+                _buildActionTile(
+                  title: 'My Profile',
+                  icon: Icons.person,
+                  color: AppColors.secondaryBlue,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => DonorProfileScreen(
+                          userData: DemoUser(
+                            name: user.name,
+                            email: user.email,
+                            bloodGroup: user.bloodGroup ?? '',
+                            phoneNumber: user.phoneNumber,
+                            location: user.location,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                );
-              },
+                    );
+                  },
+                ),
+                _buildActionTile(
+                  title: 'Donation History',
+                  icon: Icons.history,
+                  color: AppColors.secondaryGreen,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const DonationHistoryScreen()),
+                    );
+                  },
+                ),
+                _buildActionTile(
+                  title: 'Rewards & Certificates',
+                  icon: Icons.card_giftcard,
+                  color: AppColors.warning,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const RewardsScreen()),
+                    );
+                  },
+                ),
+              ],
             ),
-
-            _buildActionTile(
-              title: 'Donation History',
-              icon: Icons.history,
-              color: AppColors.secondaryGreen,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const DonationHistoryScreen(),
-                  ),
-                );
-              },
-            ),
-
-            _buildActionTile(
-              title: 'Rewards & Certificates',
-              icon: Icons.card_giftcard,
-              color: AppColors.warning,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const RewardsScreen(),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
-  // 🔵 HEADER CARD
-  Widget _buildHeaderCard() {
+  Widget _buildHeaderCard(UserModel user) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -145,7 +155,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                dummyUserData.name,
+                user.name,
                 style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
@@ -153,7 +163,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
                 ),
               ),
               Text(
-                'Blood Group: ${dummyUserData.bloodGroup}',
+                'Blood Group: ${user.bloodGroup ?? 'N/A'}',
                 style: const TextStyle(color: Colors.white70),
               ),
             ],
@@ -163,8 +173,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
     );
   }
 
-  // 🔵 STATS ROW
-  Widget _buildStatsRow() {
+  Widget _buildStatsRow(UserModel user) {
     return Row(
       children: [
         _buildStatCard(
@@ -176,7 +185,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
         const SizedBox(width: 15),
         _buildStatCard(
           title: 'Points',
-          value: dummyUserData.rewardPoints.toString(),
+          value: user.rewardPoints.toString(),
           icon: Icons.stars,
           color: AppColors.warning,
         ),
@@ -227,8 +236,8 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
   }
 
   // 🔵 ELIGIBILITY CARD
-  Widget _buildEligibilityCard() {
-    final isEligible = dummyUserData.isEligible;
+  Widget _buildEligibilityCard(UserModel user) {
+    final isEligible = user.isEligible;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -286,21 +295,6 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
       ),
     );
   }
-}
-
-/// DUMMY USER
-class _DummyUser {
-  final String name;
-  final String bloodGroup;
-  final int rewardPoints;
-  final bool isEligible;
-
-  _DummyUser({
-    required this.name,
-    required this.bloodGroup,
-    required this.rewardPoints,
-    required this.isEligible,
-  });
 }
 
 /// DUMMY REWARDS SCREEN

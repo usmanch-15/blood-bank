@@ -1,19 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
-import 'firebase_options.dart'; // 🔥 flutterfire CLI se generate hoti hai
+import 'firebase_options.dart';
 import 'constants/app_colors.dart';
 import 'screens/splash_screen.dart';
 import 'screens/auth/login_screen.dart';
+import 'screens/home_screen.dart';
 
 /// Main entry point of the Blood Bank application
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    WidgetsFlutterBinding.ensureInitialized();
 
-  // ✅ Proper Firebase initialization (Web + Android safe)
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+    // ✅ Advanced guard to prevent [core/duplicate-app]
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    } else {
+      Firebase.app(); // Existing instance use karein
+    }
+  } catch (e) {
+    debugPrint("Firebase initialization error: $e");
+  }
 
   runApp(const BloodBankApp());
 }
@@ -68,13 +78,30 @@ class BloodBankApp extends StatelessWidget {
         ),
       ),
 
-      // Initial Route
-      home: const SplashScreen(),
-
-      // Named Routes
+      // Show splash for 3 s, then route based on Firebase auth state
+      home: FutureBuilder(
+        future: Future.delayed(const Duration(seconds: 3)),
+        builder: (context, timerSnapshot) {
+          if (timerSnapshot.connectionState != ConnectionState.done) {
+            return const SplashScreen();
+          }
+          return StreamBuilder<User?>(
+            stream: FirebaseAuth.instance.authStateChanges(),
+            builder: (context, authSnapshot) {
+              if (authSnapshot.connectionState == ConnectionState.waiting) {
+                return const SplashScreen();
+              }
+              if (authSnapshot.hasData) {
+                return const HomeScreen();
+              }
+              return const LoginScreen();
+            },
+          );
+        },
+      ),
       routes: {
-        '/splash': (context) => const SplashScreen(),
         '/login': (context) => const LoginScreen(),
+        '/home': (context) => const HomeScreen(),
       },
     );
   }

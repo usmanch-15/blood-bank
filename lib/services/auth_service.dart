@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../models/user_model.dart';
 import '../constants/app_constants.dart';
 
@@ -24,13 +25,15 @@ class AuthService {
     String? bloodGroup,
   }) async {
     try {
-      // Create user in Firebase Auth
+      print('DEBUG: Starting Signup for $email');
+
       UserCredential userCredential = await _auth.createUserWithEmailAndPassword(
         email: email,
         password: password,
       );
 
-      // Create user document in Firestore
+      print('DEBUG: Firebase Auth UID: ${userCredential.user?.uid}');
+
       UserModel userModel = UserModel(
         uid: userCredential.user!.uid,
         email: email,
@@ -42,15 +45,20 @@ class AuthService {
         isEligible: true,
       );
 
+      print('DEBUG: Attempting to write to Firestore...');
+
       await _firestore
           .collection(AppConstants.usersCollection)
           .doc(userCredential.user!.uid)
           .set(userModel.toFirestore());
 
+      print('DEBUG: Firestore Write Successful!');
+
       return userCredential;
     } on FirebaseAuthException catch (e) {
       throw _handleAuthException(e);
     } catch (e) {
+      print('DEBUG: Firestore Error: $e');
       throw Exception('Error signing up: $e');
     }
   }
@@ -69,6 +77,51 @@ class AuthService {
       throw _handleAuthException(e);
     } catch (e) {
       throw Exception('Error signing in: $e');
+    }
+  }
+
+  /// Sign in with Google — creates Firestore doc if first login
+  Future<UserCredential?> signInWithGoogle() async {
+    try {
+      final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
+      if (googleUser == null) return null; // user cancelled
+
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
+
+      final credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+
+      final UserCredential userCredential =
+          await _auth.signInWithCredential(credential);
+
+      await _ensureUserDocument(userCredential.user!);
+      return userCredential;
+    } on FirebaseAuthException catch (e) {
+      throw _handleAuthException(e);
+    } catch (e) {
+      throw Exception('Google sign-in error: $e');
+    }
+  }
+
+  /// Creates a Firestore user document on first login (idempotent)
+  Future<void> _ensureUserDocument(User user) async {
+    final docRef = _firestore
+        .collection(AppConstants.usersCollection)
+        .doc(user.uid);
+    final doc = await docRef.get();
+    if (!doc.exists) {
+      final userModel = UserModel(
+        uid: user.uid,
+        email: user.email ?? '',
+        name: user.displayName ?? 'User',
+        role: AppConstants.roleDonor,
+        createdAt: DateTime.now(),
+        isEligible: true,
+      );
+      await docRef.set(userModel.toFirestore());
     }
   }
 

@@ -1,9 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
- // ✅ Directly to Login Screen
 import '../constants/app_colors.dart';
-import 'auth/login_screen.dart';
 
 /// Premium Blood Bank Splash Screen - Modern 3D Effects
 class SplashScreen extends StatefulWidget {
@@ -116,17 +114,7 @@ class _SplashScreenState extends State<SplashScreen>
       }
     });
 
-    // ✅ FIXED: Navigate directly to Login Screen after 3 seconds
-    Future.delayed(const Duration(seconds: 3), () {
-      if (mounted) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => const LoginScreen(),
-          ),
-        );
-      }
-    });
+    // Navigation is controlled by the FutureBuilder + StreamBuilder in main.dart
   }
 
   void _initializeParticles() {
