@@ -50,7 +50,11 @@ function accountFor(env) {
   return account;
 }
 
-async function tokenFor(env, scope = DATASTORE_SCOPE, fetchImpl = fetch) {
+async function tokenFor(
+  env,
+  scope = DATASTORE_SCOPE,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+) {
   const account = accountFor(env);
   const cacheKey = `${account.project_id || ''}:${account.client_email}:${scope}`;
   const cached = accessTokens.get(cacheKey);
@@ -122,13 +126,21 @@ function encodeValue(value) {
     throw new Error('Transform values must be encoded as write transforms.');
   }
   if (value instanceof FirestoreTimestamp) {
-    return { timestampValue: new Date(value.toMillis()).toISOString() };
+    const date = new Date(value.toMillis());
+    if (!Number.isFinite(date.getTime())) {
+      throw new Error('Firestore timestamps must contain a valid date.');
+    }
+    return { timestampValue: date.toISOString() };
   }
   if (value == null) return { nullValue: null };
   if (typeof value === 'string') return { stringValue: value };
   if (typeof value === 'boolean') return { booleanValue: value };
-  if (Number.isInteger(value)) return { integerValue: String(value) };
-  if (typeof value === 'number') return { doubleValue: value };
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error('Firestore numbers must be finite.');
+    return Number.isInteger(value)
+      ? { integerValue: String(value) }
+      : { doubleValue: value };
+  }
   if (Array.isArray(value)) return { arrayValue: { values: value.map(encodeValue) } };
   if (typeof value === 'object') {
     return { mapValue: { fields: encodeFields(value) } };
@@ -139,7 +151,8 @@ function encodeValue(value) {
 function encodeFields(fields) {
   return Object.fromEntries(
     Object.entries(fields)
-      .filter(([, value]) => !(value?.__firestoreTransform && value.__firestoreTransform === 'delete'))
+      .filter(([, value]) => value !== undefined
+        && !(value?.__firestoreTransform && value.__firestoreTransform === 'delete'))
       .map(([key, value]) => [key, encodeValue(value)]),
   );
 }
@@ -228,12 +241,22 @@ function queryFilter(field, operator, value, env) {
   };
 }
 
-async function readResponse(response) {
+async function readResponse(response, context) {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    const error = new Error(body.error?.message || `Firestore REST request failed (${response.status}).`);
+    const firestoreError = Array.isArray(body)
+      ? body.find((entry) => entry?.error)?.error || {}
+      : body?.error || {};
+    console.error('Firestore REST request failed.', {
+      operation: context.operation,
+      method: context.method,
+      httpStatus: response.status,
+      firestoreStatus: firestoreError.status || 'UNKNOWN',
+      errorType: 'FirestoreRestError',
+    });
+    const error = new Error(`Firestore REST request failed (${response.status}).`);
     error.status = response.status;
-    error.code = body.error?.status || 'INTERNAL';
+    error.code = firestoreError.status || 'INTERNAL';
     throw error;
   }
   return response;
@@ -254,9 +277,10 @@ function parseFirestoreStream(body, context) {
 }
 
 export class FirestoreRestClient {
-  constructor(env, fetchImpl = fetch) {
+  constructor(env, fetchImpl = (...args) => globalThis.fetch(...args)) {
     this.env = env;
-    this.fetch = fetchImpl;
+    this.fetch = (...args) => fetchImpl(...args);
+    this.operation = 'unknown';
     const projectId = String(env.FIREBASE_PROJECT_ID || '');
     const emulatorHost = projectId.startsWith('demo-')
       ? String(env.FIRESTORE_EMULATOR_HOST || '').trim()
@@ -280,17 +304,24 @@ export class FirestoreRestClient {
   }
 
   async request(url, init = {}) {
+    const method = init.method || 'GET';
+    const endpointPath = new URL(url).pathname;
     const authorization = this.emulator
       ? 'Bearer owner'
       : `Bearer ${await tokenFor(this.env, DATASTORE_SCOPE, this.fetch)}`;
-    return readResponse(await this.fetch(url, {
+    const response = await this.fetch(url, {
       ...init,
       headers: {
         authorization,
         'content-type': 'application/json',
         ...init.headers,
       },
-    }));
+    });
+    return readResponse(response, {
+      operation: this.operation,
+      method,
+      path: endpointPath,
+    });
   }
 
   async runTransaction(callback, retries = 5) {
@@ -315,7 +346,9 @@ export class FirestoreRestClient {
           method: 'POST',
           body: JSON.stringify({ transaction }),
         }).catch((rollbackError) => {
-          console.warn('Firestore transaction rollback failed:', rollbackError.message);
+          console.warn('Firestore transaction rollback failed:', {
+            errorType: rollbackError.name || 'Error',
+          });
         });
         if (error.code !== 'ABORTED' || attempt === retries - 1) throw error;
       }
@@ -329,6 +362,35 @@ export class FirestoreRestClient {
       method: 'POST',
       body: JSON.stringify({ writes }),
     });
+  }
+
+  async getMany(paths) {
+    if (!Array.isArray(paths) || paths.length === 0) return [];
+    const response = await this.request(`${this.root}:batchGet`, {
+      method: 'POST',
+      body: JSON.stringify({
+        documents: paths.map((path) => resourceName(this.env, path)),
+      }),
+    });
+    const results = parseFirestoreStream(await response.text(), 'batchGet');
+    const documents = new Map(results.map((result) => {
+      if (result.missing) {
+        const path = result.missing.split('/documents/')[1]
+          .split('/')
+          .map(decodeURIComponent)
+          .join('/');
+        return [path, { exists: false, id: path.split('/').at(-1), ref: this.doc(path), data: () => undefined }];
+      }
+      const document = documentFromResource(result.found);
+      return [document.path, {
+        exists: true,
+        id: document.id,
+        ref: this.doc(document.path),
+        data: () => document.data,
+      }];
+    }));
+    return paths.map((path) => documents.get(path)
+      || { exists: false, id: path.split('/').at(-1), ref: this.doc(path), data: () => undefined });
   }
 }
 
@@ -478,6 +540,36 @@ class FirestoreTransaction {
     return { exists: true, id: doc.id, ref: reference, data: () => doc.data };
   }
 
+  async getMany(references) {
+    if (!Array.isArray(references) || references.length === 0) return [];
+    const response = await this.client.request(`${this.client.root}:batchGet`, {
+      method: 'POST',
+      body: JSON.stringify({
+        documents: references.map((reference) => resourceName(this.client.env, reference.path)),
+        transaction: this.transaction,
+      }),
+    });
+    const results = parseFirestoreStream(await response.text(), 'transaction batchGet');
+    const documents = new Map(results.map((result) => {
+      if (result.missing) {
+        const path = result.missing.split('/documents/')[1]
+          .split('/')
+          .map(decodeURIComponent)
+          .join('/');
+        return [path, { exists: false, id: path.split('/').at(-1), ref: this.client.doc(path), data: () => undefined }];
+      }
+      const document = documentFromResource(result.found);
+      return [document.path, {
+        exists: true,
+        id: document.id,
+        ref: this.client.doc(document.path),
+        data: () => document.data,
+      }];
+    }));
+    return references.map((reference) => documents.get(reference.path)
+      || { exists: false, id: reference.id, ref: reference, data: () => undefined });
+  }
+
   create(reference, data) {
     this.writes.push(writeFor(this.client.env, reference.path, data, false, { exists: false }));
   }
@@ -512,6 +604,7 @@ function writeFor(env, path, data, merge = false, currentDocument = null) {
   const updateTransforms = [];
   const updateMask = [];
   for (const [key, value] of Object.entries(data)) {
+    if (value === undefined) continue;
     if (value?.__firestoreTransform) {
       if (value.__firestoreTransform === 'delete') {
         updateMask.push(firestoreFieldPath(key));

@@ -4,71 +4,129 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_constants.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/responsive_page_content.dart';
+import '../../constants/app_spacing.dart';
 
 /// ✅ NEW — Help & Support screen: FAQ + Contact Us.
 class HelpSupportScreen extends StatelessWidget {
   const HelpSupportScreen({super.key});
 
-  static const List<_FaqItem> _faqs = [
+  List<_FaqItem> _faqs(BuildContext context) => [
     _FaqItem(
-      'How do I become eligible to donate again after donating?',
-      'There must be at least 90 days between donations. Your Eligibility '
-          'status on the Donor Dashboard shows exactly when you\'ll be '
-          'eligible again — you\'ll also get a notification on that day.',
+      dashboardText(
+        context,
+        'How do I become eligible to donate again after donating?',
+        'عطیہ دینے کے بعد دوبارہ خون دینے کے لیے کب اہل ہوں گا؟',
+      ),
+      dashboardText(
+        context,
+        'There must be at least 90 days between donations. Your Eligibility status on the Donor Dashboard shows exactly when you\'ll be eligible again — you\'ll also get a notification on that day.',
+        'دو عطیات کے درمیان کم از کم 90 دن ہونے چاہییں۔ عطیہ دہندہ ڈیش بورڈ پر اہلیت کا حصہ دوبارہ عطیہ دینے کی تاریخ دکھاتا ہے، اور اس دن اطلاع بھی ملے گی۔',
+      ),
     ),
     _FaqItem(
-      'Why can\'t I see a donor\'s phone number directly?',
-      'To protect donors from having their number visible to everyone, '
-          'numbers are only shared when you tap "Call Donor" on a specific '
-          'match. Every lookup is logged for accountability.',
+      dashboardText(
+        context,
+        'Why can\'t I see a donor\'s phone number directly?',
+        'مجھے عطیہ دہندہ کا فون نمبر براہ راست کیوں نہیں دکھائی دیتا؟',
+      ),
+      dashboardText(
+        context,
+        'To protect donors, numbers are shared only after acceptance. Every lookup is logged for accountability.',
+        'عطیہ دہندگان کے تحفظ کے لیے نمبر صرف درخواست قبول ہونے کے بعد شیئر کیا جاتا ہے۔ جواب دہی کے لیے ہر رسائی کا ریکارڈ رکھا جاتا ہے۔',
+      ),
     ),
     _FaqItem(
-      'My account is stuck on "Pending" — what does that mean?',
-      'New donor and receiver accounts are active immediately. If an older '
-          'account is pending or your account is restricted, contact support.',
+      dashboardText(
+        context,
+        'My account is stuck on "Pending" — what does that mean?',
+        'میرا اکاؤنٹ "زیرِ التوا" دکھا رہا ہے، اس کا کیا مطلب ہے؟',
+      ),
+      dashboardText(
+        context,
+        'New donor and receiver accounts are active immediately. If an older account is pending or your account is restricted, contact support.',
+        'نئے عطیہ دہندہ اور درخواست گزار اکاؤنٹس فوراً فعال ہوتے ہیں۔ اگر پرانا اکاؤنٹ زیرِ التوا یا محدود ہے تو معاونت سے رابطہ کریں۔',
+      ),
     ),
     _FaqItem(
-      'How does the SOS emergency alert work?',
-      'When a receiver sends an SOS, nearby approved donors with a '
-          'matching blood group and "Available" status are notified '
-          'through server notifications. SMS fallback requires a verified '
-          'phone and configured provider. Delivery and response are not guaranteed.',
+      dashboardText(
+        context,
+        'How does the SOS emergency alert work?',
+        'ایس او ایس ہنگامی اطلاع کیسے کام کرتی ہے؟',
+      ),
+      dashboardText(
+        context,
+        'When a receiver sends an SOS, nearby approved donors with a matching blood group and available status are notified. SMS fallback needs a verified phone and configured provider. Delivery and response are not guaranteed.',
+        'ایس او ایس بھیجنے پر قریب کے منظور شدہ اور دستیاب موزوں خون والے عطیہ دہندگان کو اطلاع دی جاتی ہے۔ ایس ایم ایس کے لیے تصدیق شدہ فون اور فراہم کنندہ درکار ہے۔ اطلاع اور جواب کی ضمانت نہیں۔',
+      ),
     ),
     _FaqItem(
-      'How do I stop appearing in donor searches?',
-      'Go to Settings → Availability and turn off "Available to Donate." '
-          'You can also turn off Location Sharing separately if you don\'t '
-          'want to appear in nearby searches at all.',
+      dashboardText(
+        context,
+        'How do I stop appearing in donor searches?',
+        'میں عطیہ دہندگان کی تلاش میں آنا کیسے بند کروں؟',
+      ),
+      dashboardText(
+        context,
+        'Go to Settings → Availability and turn off Available to Donate. You can also turn off Location Sharing separately.',
+        'ترتیبات → دستیابی میں جا کر عطیہ دینے کے لیے دستیاب اختیار بند کریں۔ مقام کی شراکت بھی الگ سے بند کی جا سکتی ہے۔',
+      ),
     ),
     _FaqItem(
-      'I think someone is misusing the app — what do I do?',
-      'Use the "Report" flag icon on the relevant request or profile. '
-          'Reports go straight to our admin review queue — please don\'t '
-          'confront other users directly.',
+      dashboardText(
+        context,
+        'I think someone is misusing the app — what do I do?',
+        'اگر کوئی ایپ کا غلط استعمال کر رہا ہو تو کیا کروں؟',
+      ),
+      dashboardText(
+        context,
+        'Use the Report flag on the relevant request or profile. Reports go to the admin review queue. Please do not confront other users directly.',
+        'متعلقہ درخواست یا پروفائل پر رپورٹ کا نشان استعمال کریں۔ رپورٹ انتظامی جائزے کے لیے بھیجی جاتی ہے۔ براہ راست دوسرے صارفین سے الجھنے سے گریز کریں۔',
+      ),
     ),
     _FaqItem(
-      'How do reward points work?',
-      'You earn points each time a donation you made is confirmed by the '
-          'receiver. Points are shown on your Rewards screen along with '
-          'your current tier/level.',
+      dashboardText(
+        context,
+        'How do reward points work?',
+        'انعامی پوائنٹس کیسے کام کرتے ہیں؟',
+      ),
+      dashboardText(
+        context,
+        'You earn points when a donation is confirmed by the receiver. Points and your tier are shown on the Rewards screen.',
+        'درخواست گزار کی تصدیق کے بعد عطیہ کرنے پر پوائنٹس ملتے ہیں۔ پوائنٹس اور درجہ انعامات کی اسکرین پر دکھائے جاتے ہیں۔',
+      ),
     ),
   ];
 
   Future<void> _contactUs(BuildContext context) async {
+    await AppFeedback.selectionHaptic();
+    if (!context.mounted) return;
     final user = FirebaseAuth.instance.currentUser;
     if (AppConstants.supportEmail.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Support email is not configured. Contact the project administrator.',
+            dashboardText(
+              context,
+              'Support email is not configured. Contact the project administrator.',
+              'معاونتی ای میل ترتیب نہیں دی گئی۔ پراجیکٹ منتظم سے رابطہ کریں۔',
+            ),
           ),
         ),
       );
       return;
     }
-    final subject = Uri.encodeComponent('Smart Blood Bank — Support Request');
+    final subject = Uri.encodeComponent(
+      dashboardText(
+        context,
+        'Smart Blood Bank — Support Request',
+        'اسمارٹ بلڈ بینک — معاونت کی درخواست',
+      ),
+    );
     final body = Uri.encodeComponent(
-      'Describe your issue here:\n\n\n'
+      '${dashboardText(context, 'Describe your issue here:', 'اپنا مسئلہ یہاں بیان کریں:')}\n\n\n'
       '---\n'
       'App version: ${AppConstants.appVersion}\n'
       'Account email: ${user?.email ?? "not signed in"}\n'
@@ -84,8 +142,11 @@ class HelpSupportScreen extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Could not open your email app. Email us directly at '
-            '${AppConstants.supportEmail}',
+            dashboardText(
+              context,
+              'Could not open your email app. Email us directly at ${AppConstants.supportEmail}',
+              'ای میل ایپ نہیں کھل سکی۔ براہ راست اس پتے پر ای میل کریں: ${AppConstants.supportEmail}',
+            ),
           ),
         ),
       );
@@ -101,116 +162,101 @@ class HelpSupportScreen extends StatelessWidget {
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         foregroundColor: Theme.of(context).colorScheme.onSurface,
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // ── Contact card ──
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              gradient: AppColors.primaryGradient,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.support_agent, color: Colors.white, size: 36),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Need help?',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        AppConstants.privacyPolicyContactNote,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
+      body: ResponsivePageContent(
+        maxWidth: 760,
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            // ── Contact card ──
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              decoration: BoxDecoration(
+                gradient: AppColors.primaryGradient,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.support_agent,
+                    color: Colors.white,
+                    size: 36,
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: () => _contactUs(context),
-            icon: const Icon(Icons.email_outlined),
-            label: Text(AppLocalizations.of(context).contactUs),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryRed,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(double.infinity, 48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 24),
-          const Padding(
-            padding: EdgeInsets.only(left: 4, bottom: 8),
-            child: Text(
-              'Frequently Asked Questions',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                for (int i = 0; i < _faqs.length; i++) ...[
-                  ExpansionTile(
-                    title: Text(
-                      _faqs[i].question,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          dashboardText(context, 'Need help?', 'مدد چاہیے؟'),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          dashboardText(
+                            context,
+                            AppConstants.privacyPolicyContactNote,
+                            'رازداری یا اکاؤنٹ سے متعلق سوالات کے لیے پراجیکٹ منتظم سے رابطہ کریں۔',
+                          ),
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
                     ),
-                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _faqs[i].answer,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
                   ),
-                  if (i != _faqs.length - 1) const Divider(height: 1),
                 ],
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 24),
-        ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => _contactUs(context),
+              icon: const Icon(Icons.email_outlined),
+              label: Text(AppLocalizations.of(context).contactUs),
+            ),
+
+            const SizedBox(height: 24),
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Text(
+                dashboardText(
+                  context,
+                  'Frequently Asked Questions',
+                  'اکثر پوچھے گئے سوالات',
+                ),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            Card(
+              child: Column(
+                children: [
+                  for (final faq in _faqs(context)) ...[
+                    ExpansionTile(
+                      title: Text(
+                        faq.question,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      childrenPadding: const EdgeInsets.all(AppSpacing.lg),
+                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          faq.answer,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 1),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+          ],
+        ),
       ),
     );
   }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
-
-import '../../../constants/app_colors.dart';
+import '../../../constants/app_spacing.dart';
+import '../../../utils/app_animations.dart';
+import '../../../widgets/dashboard_components.dart';
+import '../../../widgets/responsive_page_content.dart';
 
 /// ✅ NEW — generic reader screen for a block of legal/plain text.
 
@@ -23,51 +25,36 @@ class LegalDocumentScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isUrdu = Localizations.localeOf(context).languageCode == 'ur';
-    return Directionality(
-      textDirection: isUrdu ? TextDirection.rtl : TextDirection.ltr,
-      child: Scaffold(
+    final normalizedTitle = title.toLowerCase();
+    final localizedTitle =
+        normalizedTitle.contains('privacy')
+            ? dashboardText(context, 'Privacy Policy', 'رازداری کی پالیسی')
+            : normalizedTitle.contains('terms')
+            ? dashboardText(context, 'Terms of Service', 'استعمال کی شرائط')
+            : title;
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(
+        title: Text(localizedTitle),
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-
-        appBar: AppBar(
-          title: Text(title),
-
-          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-
-          foregroundColor: Theme.of(context).colorScheme.onSurface,
-        ),
-
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-
-          child: Container(
-            padding: const EdgeInsets.all(20),
-
-            decoration: BoxDecoration(
-              color: Colors.white,
-
-              borderRadius: BorderRadius.circular(14),
-
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-
-                  blurRadius: 8,
-
-                  offset: const Offset(0, 2),
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: FadeInAnimation(
+          child: ResponsivePageContent(
+            maxWidth: 840,
+            child: Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.xl),
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: SelectableText(
+                    content,
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
                 ),
-              ],
-            ),
-
-            child: SelectableText(
-              content,
-
-              style: const TextStyle(
-                fontSize: 14,
-
-                height: 1.6,
-
-                color: AppColors.textPrimary,
               ),
             ),
           ),

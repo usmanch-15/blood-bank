@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 import 'app_spacing.dart';
 import 'app_surfaces.dart';
@@ -25,9 +26,10 @@ class AppTheme {
   );
 
   static CardThemeData _cardTheme(Brightness brightness) => CardThemeData(
-    elevation: 0,
+    elevation: 1,
+    shadowColor: Colors.black.withValues(alpha: .06),
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
     ),
     color: AppSurfaces.scheme(brightness).surfaceContainerLow,
     margin: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
@@ -63,6 +65,36 @@ class AppTheme {
       ),
     ),
     elevation: 4,
+  );
+
+  static TextTheme _localizedTextTheme(Locale locale, Brightness brightness) {
+    final theme =
+        locale.languageCode == 'ur'
+            ? GoogleFonts.notoNastaliqUrduTextTheme(_textTheme)
+            : GoogleFonts.interTextTheme(_textTheme);
+    final color =
+        brightness == Brightness.light ? AppColors.textPrimary : Colors.white;
+    return theme.apply(bodyColor: color, displayColor: color);
+  }
+
+  static ThemeData lightThemeFor(Locale locale) => lightTheme.copyWith(
+    textTheme: _localizedTextTheme(locale, Brightness.light),
+    appBarTheme: lightTheme.appBarTheme.copyWith(
+      titleTextStyle: _localizedTextTheme(
+        locale,
+        Brightness.light,
+      ).titleLarge?.copyWith(color: AppColors.textPrimary),
+    ),
+  );
+
+  static ThemeData darkThemeFor(Locale locale) => darkTheme.copyWith(
+    textTheme: _localizedTextTheme(locale, Brightness.dark),
+    appBarTheme: darkTheme.appBarTheme.copyWith(
+      titleTextStyle: _localizedTextTheme(
+        locale,
+        Brightness.dark,
+      ).titleLarge?.copyWith(color: Colors.white),
+    ),
   );
 
   static InputDecorationTheme _inputTheme(Brightness brightness) =>

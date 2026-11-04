@@ -75,6 +75,9 @@ void main() async {
 }
 
 class BloodBankApp extends StatelessWidget {
+  static final Stream<List<ConnectivityResult>> _connectivityChanges =
+      Connectivity().onConnectivityChanged;
+
   const BloodBankApp({super.key});
 
   @override
@@ -102,25 +105,54 @@ class BloodBankApp extends StatelessWidget {
               builder:
                   (context, child) => Consumer<AuthController>(
                     builder:
-                        (context, auth, _) => StreamBuilder<List<ConnectivityResult>>(
-                          stream: Connectivity().onConnectivityChanged,
-                          initialData: const [ConnectivityResult.wifi],
-                          builder: (context, connectivity) {
-                            final offline = connectivity.hasData && connectivity.data!.every((result) => result == ConnectivityResult.none);
-                            return Stack(children: [
-                              child!,
-                              if (offline) const Positioned(left: 0, right: 0, bottom: 0, child: OfflineBanner()),
-                              if (auth.accessRevoked) const Positioned.fill(child: AccountAccessGuard(child: SizedBox.shrink())),
-                            ]);
-                          },
-                        ),
+                        (context, auth, _) =>
+                            StreamBuilder<List<ConnectivityResult>>(
+                              stream: _connectivityChanges,
+                              initialData: const [ConnectivityResult.none],
+                              builder: (context, connectivity) {
+                                final offline =
+                                    connectivity.hasData &&
+                                    connectivity.data!.every(
+                                      (result) =>
+                                          result == ConnectivityResult.none,
+                                    );
+                                return Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: Align(
+                                        alignment: Alignment.topCenter,
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 1200,
+                                          ),
+                                          child: child!,
+                                        ),
+                                      ),
+                                    ),
+                                    if (offline)
+                                      const Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: OfflineBanner(),
+                                      ),
+                                    if (auth.accessRevoked)
+                                      const Positioned.fill(
+                                        child: AccountAccessGuard(
+                                          child: SizedBox.shrink(),
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
                   ),
 
               // ✅ CHANGED — themeMode now comes from ThemeController instead of
               // being hardcoded to ThemeMode.system, so Settings → Appearance
               // can let the user override it (Light / Dark / System).
-              theme: AppTheme.lightTheme,
-              darkTheme: AppTheme.darkTheme,
+              theme: AppTheme.lightThemeFor(localeController.locale),
+              darkTheme: AppTheme.darkThemeFor(localeController.locale),
               themeMode: themeController.themeMode,
               locale: localeController.locale,
               supportedLocales: const [Locale('en'), Locale('ur')],

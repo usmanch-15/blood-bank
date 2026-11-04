@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../services/auth_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../utils/input_formatters.dart';
+import '../../../utils/firestore_diagnostics.dart';
 import '../../../utils/validators.dart';
 
 class AdminWebLogin extends StatefulWidget {
@@ -51,11 +52,19 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
       // ✅ FIX (Issue #8): check role + status in Firestore instead of a
       // hardcoded email list. Only an existing admin can set someone's
       // role to "admin", so this can't be spoofed by editing client code.
-      final userDoc =
-          await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get();
+      final userPath = 'users/${user.uid}';
+      late final DocumentSnapshot<Map<String, dynamic>> userDoc;
+      try {
+        userDoc = await FirebaseFirestore.instance.doc(userPath).get();
+      } on FirebaseException catch (error) {
+        logFirestorePermissionDenied(
+          error,
+          operation: 'read',
+          path: userPath,
+          fields: const ['role', 'status'],
+        );
+        rethrow;
+      }
       final role = userDoc.data()?['role'];
       final status = userDoc.data()?['status'];
 

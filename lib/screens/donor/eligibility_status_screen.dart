@@ -4,7 +4,11 @@ import 'package:intl/intl.dart';
 import '../../constants/app_colors.dart';
 import '../../services/firestore_service.dart';
 import '../../utils/eligibility_checker.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
 import '../../models/user_model.dart';
+import 'blood_requests_hub.dart';
 
 /// Donor Eligibility Status Screen
 class EligibilityStatusScreen extends StatefulWidget {
@@ -17,12 +21,23 @@ class EligibilityStatusScreen extends StatefulWidget {
 
 class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
   late FirestoreService _firestoreService;
+  late Stream<UserModel?> _userStream;
   final user = FirebaseAuth.instance.currentUser;
 
   @override
   void initState() {
     super.initState();
     _firestoreService = FirestoreService();
+    _userStream =
+        user == null
+            ? const Stream<UserModel?>.empty()
+            : _firestoreService.watchUser(user!.uid);
+  }
+
+  void _retry() {
+    final uid = user?.uid;
+    if (uid == null) return;
+    setState(() => _userStream = _firestoreService.watchUser(uid));
   }
 
   @override
@@ -30,29 +45,51 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
     if (user == null) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('Eligibility Status'),
+          title: Text(
+            dashboardText(context, 'Eligibility status', 'عطیہ کی اہلیت'),
+          ),
           backgroundColor: AppColors.primaryRed,
         ),
-        body: const Center(child: Text('Please login')),
+        body: Center(
+          child: Text(
+            dashboardText(
+              context,
+              'Please sign in.',
+              'براہ کرم سائن اِن کریں۔',
+            ),
+          ),
+        ),
       );
     }
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Eligibility Status'),
+        title: Text(
+          dashboardText(context, 'Eligibility status', 'عطیہ کی اہلیت'),
+        ),
         backgroundColor: AppColors.primaryRed,
         foregroundColor: Colors.white,
         elevation: 0,
       ),
       body: StreamBuilder<UserModel?>(
-        stream: _firestoreService.watchUser(user!.uid),
+        stream: _userStream,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
 
-          if (!snapshot.hasData) {
-            return const Center(child: Text('Unable to load user data'));
+          if (snapshot.hasError || !snapshot.hasData) {
+            return PremiumErrorState(
+              message:
+                  snapshot.hasError
+                      ? AppFeedback.message(snapshot.error!)
+                      : dashboardText(
+                        context,
+                        'Donor details are unavailable.',
+                        'عطیہ دہندہ کی تفصیل دستیاب نہیں۔',
+                      ),
+              onRetry: _retry,
+            );
           }
 
           final userModel = snapshot.data!;
@@ -62,9 +99,18 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
           final daysLeft = EligibilityChecker.daysUntilEligible(
             userModel.lastDonationDate,
           );
-          final message = EligibilityChecker.getEligibilityMessage(
-            userModel.lastDonationDate,
-          );
+          final message =
+              isEligible
+                  ? dashboardText(
+                    context,
+                    'The recorded 90-day interval is complete. Healthcare staff confirm donation eligibility.',
+                    'درج شدہ 90 دن کا وقفہ مکمل ہے۔ عطیہ دینے کی حتمی اہلیت طبی عملہ طے کرتا ہے۔',
+                  )
+                  : dashboardText(
+                    context,
+                    'You can donate again in $daysLeft days.',
+                    'آپ $daysLeft دن بعد دوبارہ خون عطیہ کر سکتے ہیں۔',
+                  );
 
           return SingleChildScrollView(
             child: Padding(
@@ -104,9 +150,15 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            isEligible
-                                ? 'Eligible to Donate'
-                                : 'Not Eligible Yet',
+                            dashboardText(
+                              context,
+                              isEligible
+                                  ? 'Eligible to donate'
+                                  : 'Not eligible yet',
+                              isEligible
+                                  ? 'عطیہ دینے کے اہل ہیں'
+                                  : 'ابھی اہل نہیں',
+                            ),
                             style: TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
@@ -132,82 +184,133 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                   const SizedBox(height: 32),
 
                   // Last Donation Info
-                  const Text(
-                    'Donation Information',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                  Text(
+                    dashboardText(
+                      context,
+                      'Donation information',
+                      'عطیہ کی معلومات',
                     ),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 16),
 
                   // Last Donation Card
                   _buildInfoCard(
+                    context: context,
                     icon: Icons.calendar_today,
-                    title: 'Last Donation',
+                    title: dashboardText(context, 'Last donation', 'آخری عطیہ'),
                     value:
                         userModel.lastDonationDate != null
-                            ? DateFormat(
-                              'MMM dd, yyyy',
+                            ? DateFormat.yMMMd(
+                              Localizations.localeOf(context).toLanguageTag(),
                             ).format(userModel.lastDonationDate!)
-                            : 'Never',
+                            : dashboardText(context, 'Never', 'ابھی تک نہیں'),
                   ),
                   const SizedBox(height: 12),
 
                   // Next Eligible Date
                   _buildInfoCard(
+                    context: context,
                     icon: Icons.check_circle,
-                    title: 'Next Eligible Date',
+                    title: dashboardText(
+                      context,
+                      'Next eligible date',
+                      'اگلی اہل تاریخ',
+                    ),
                     value:
                         userModel.lastDonationDate != null
-                            ? DateFormat('MMM dd, yyyy').format(
+                            ? DateFormat.yMMMd(
+                              Localizations.localeOf(context).toLanguageTag(),
+                            ).format(
                               userModel.lastDonationDate!.add(
                                 const Duration(days: 90),
                               ),
                             )
-                            : 'Now',
+                            : dashboardText(context, 'Now', 'ابھی'),
                   ),
                   const SizedBox(height: 12),
 
                   // Days Remaining / Completed
                   if (!isEligible && daysLeft != null && daysLeft > 0)
                     _buildInfoCard(
+                      context: context,
                       icon: Icons.hourglass_bottom,
-                      title: 'Days to Wait',
-                      value: '$daysLeft days',
+                      title: dashboardText(
+                        context,
+                        'Days to wait',
+                        'انتظار کے دن',
+                      ),
+                      value: dashboardText(
+                        context,
+                        '$daysLeft days',
+                        '$daysLeft دن',
+                      ),
                       valueColor: AppColors.warning,
                     ),
                   if (isEligible)
                     _buildInfoCard(
+                      context: context,
                       icon: Icons.thumb_up,
-                      title: 'Status',
-                      value: 'Ready to Donate',
+                      title: dashboardText(context, 'Status', 'حالت'),
+                      value: dashboardText(
+                        context,
+                        'Ready to donate',
+                        'عطیہ دینے کے لیے تیار',
+                      ),
                       valueColor: AppColors.success,
                     ),
 
                   const SizedBox(height: 32),
 
                   // Eligibility Criteria
-                  const Text(
-                    'Eligibility Criteria',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                  Text(
+                    dashboardText(
+                      context,
+                      'Eligibility criteria',
+                      'اہلیت کے معیار',
                     ),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 16),
                   _buildCriteriaItem(
-                    'Minimum interval: 90 days between donations',
+                    context,
+                    dashboardText(
+                      context,
+                      'Minimum interval: 90 days between donations',
+                      'عطیات کے درمیان کم از کم وقفہ: 90 دن',
+                    ),
                     true,
                   ),
                   const SizedBox(height: 8),
-                  _buildCriteriaItem('Age: 18 - 65 years', true),
+                  _buildCriteriaItem(
+                    context,
+                    dashboardText(
+                      context,
+                      'Age: 18–65 years',
+                      'عمر: 18 تا 65 سال',
+                    ),
+                    true,
+                  ),
                   const SizedBox(height: 8),
-                  _buildCriteriaItem('Weight: At least 50 kg', true),
+                  _buildCriteriaItem(
+                    context,
+                    dashboardText(
+                      context,
+                      'Weight: At least 50 kg',
+                      'وزن: کم از کم 50 کلوگرام',
+                    ),
+                    true,
+                  ),
                   const SizedBox(height: 8),
-                  _buildCriteriaItem('Good overall health', true),
+                  _buildCriteriaItem(
+                    context,
+                    dashboardText(
+                      context,
+                      'Good overall health',
+                      'مجموعی صحت اچھی ہو',
+                    ),
+                    true,
+                  ),
                   const SizedBox(height: 32),
 
                   // Action Button
@@ -223,14 +326,19 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                           ),
                         ),
                         onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Proceed to schedule donation'),
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const BloodRequestsHub(),
                             ),
                           );
                         },
-                        child: const Text(
-                          'Schedule Donation',
+                        child: Text(
+                          dashboardText(
+                            context,
+                            'Find a request to donate',
+                            'عطیہ دینے کے لیے درخواست دیکھیں',
+                          ),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -249,6 +357,7 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
 
   /// Build info card
   Widget _buildInfoCard({
+    required BuildContext context,
     required IconData icon,
     required String title,
     required String value,
@@ -257,8 +366,9 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey[300]!),
-        borderRadius: BorderRadius.circular(12),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
@@ -281,7 +391,8 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: valueColor ?? AppColors.textPrimary,
+                    color:
+                        valueColor ?? Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
               ],
@@ -293,7 +404,7 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
   }
 
   /// Build criteria item
-  Widget _buildCriteriaItem(String text, bool isMet) {
+  Widget _buildCriteriaItem(BuildContext context, String text, bool isMet) {
     return Row(
       children: [
         Icon(
@@ -307,7 +418,7 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
             text,
             style: TextStyle(
               fontSize: 14,
-              color: AppColors.textPrimary,
+              color: Theme.of(context).colorScheme.onSurface,
               decoration:
                   isMet ? TextDecoration.none : TextDecoration.lineThrough,
             ),

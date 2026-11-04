@@ -1,5 +1,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+int _parseInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num && value.isFinite) return value.toInt();
+  if (value is String) {
+    final parsed = num.tryParse(value.trim());
+    if (parsed != null && parsed.isFinite) return parsed.toInt();
+  }
+  return 0;
+}
+
 /// User model for the application
 class UserModel {
   final String uid;
@@ -65,7 +75,7 @@ class UserModel {
       latitude: json['latitude']?.toDouble(),
       longitude: json['longitude']?.toDouble(),
       profileImageUrl: json['profileImageUrl'],
-      rewardPoints: json['rewardPoints'] ?? 0,
+      rewardPoints: _parseInt(json['rewardPoints']),
       createdAt: json['createdAt']?.toDate() ?? DateTime.now(),
       lastDonationDate: json['lastDonationDate']?.toDate(),
       isEligible: json['isEligible'] ?? true,

@@ -17,11 +17,9 @@ class ApiClient {
   final http.Client _client;
   final Future<String?> Function() _idTokenProvider;
 
-  ApiClient({
-    http.Client? client,
-    Future<String?> Function()? idTokenProvider,
-  }) : _client = client ?? http.Client(),
-       _idTokenProvider = idTokenProvider ?? _firebaseIdToken;
+  ApiClient({http.Client? client, Future<String?> Function()? idTokenProvider})
+    : _client = client ?? http.Client(),
+      _idTokenProvider = idTokenProvider ?? _firebaseIdToken;
 
   static Future<String?> _firebaseIdToken() {
     final user = FirebaseAuth.instance.currentUser;

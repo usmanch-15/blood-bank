@@ -1,8 +1,36 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 class AppFeedback {
+  static Future<void> selectionHaptic() =>
+      _haptic(HapticFeedback.selectionClick);
+
+  static Future<void> confirmationHaptic() =>
+      _haptic(HapticFeedback.mediumImpact);
+
+  static Future<void> _haptic(Future<void> Function() invoke) async {
+    if (kIsWeb ||
+        !{
+          TargetPlatform.android,
+          TargetPlatform.iOS,
+        }.contains(defaultTargetPlatform)) {
+      return;
+    }
+
+    try {
+      await invoke();
+    } on PlatformException catch (error, stackTrace) {
+      debugPrint('Haptic feedback unavailable: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    } on MissingPluginException catch (error, stackTrace) {
+      debugPrint('Haptic feedback unavailable: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
   static String message(Object error) {
     if (error is TimeoutException) {
       return 'The request timed out. Check your connection and try again.';

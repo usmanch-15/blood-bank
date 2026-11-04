@@ -163,10 +163,10 @@ class AdminEmergencyRequests extends StatelessWidget {
           return ListTile(
             leading: const Icon(Icons.emergency, color: Colors.red),
             title: Text(
-              '${data['bloodGroup']} â€¢ ${data['urgency'] ?? 'critical'}',
+              '${data['bloodGroup']} • ${data['urgency'] ?? 'critical'}',
             ),
             subtitle: Text(
-              '${data['receiverId']} â€¢ ${data['status'] ?? 'Queued'}',
+              '${data['receiverId']} • ${data['status'] ?? 'Queued'}',
             ),
             trailing: Text(data['isResolved'] == true ? 'Resolved' : 'Open'),
             onTap:
@@ -212,7 +212,7 @@ class _AdminWebRequestsState extends State<AdminWebRequests>
       backgroundColor: const Color(0xFFF5F6FA),
       body: Column(
         children: [
-          // â”€â”€ Tab Bar â”€â”€
+          // ── Tab Bar ──
           Container(
             color: Colors.white,
             child: TabBar(
@@ -237,7 +237,7 @@ class _AdminWebRequestsState extends State<AdminWebRequests>
             ),
           ),
 
-          // â”€â”€ Tab Views â”€â”€
+          // ── Tab Views ──
           Expanded(
             child: TabBarView(
               controller: _tabController,
@@ -256,9 +256,8 @@ class _AdminWebRequestsState extends State<AdminWebRequests>
   }
 }
 
-// â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-
 // TAB 1: Pending User Approvals
-// â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-
+
 class _PendingUsersTab extends StatelessWidget {
   const _PendingUsersTab();
 
@@ -272,7 +271,7 @@ class _PendingUsersTab extends StatelessWidget {
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('âœ… User approved successfully!'),
+        content: Text('✅ User approved successfully!'),
         backgroundColor: Colors.green,
         behavior: SnackBarBehavior.floating,
       ),
@@ -316,7 +315,7 @@ class _PendingUsersTab extends StatelessWidget {
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('âŒ User rejected.'),
+          content: Text('❌ User rejected.'),
           backgroundColor: Colors.red,
           behavior: SnackBarBehavior.floating,
         ),
@@ -385,7 +384,7 @@ class _PendingUsersTab extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 child: Row(
                   children: [
-                    // â”€â”€ Avatar â”€â”€
+                    // ── Avatar ──
                     CircleAvatar(
                       radius: 28,
                       backgroundColor: Colors.orange.shade50,
@@ -403,7 +402,7 @@ class _PendingUsersTab extends StatelessWidget {
                     ),
                     const SizedBox(width: 16),
 
-                    // â”€â”€ User Info â”€â”€
+                    // ── User Info ──
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -447,8 +446,8 @@ class _PendingUsersTab extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 8),
                               ],
-                              // âœ… FIX: blood_requests docs never had a
-                              // 'phoneNumber' field â€” the form saves it as
+                              // ✅ FIX: blood_requests docs never had a
+                              // 'phoneNumber' field — the form saves it as
                               // 'contactNumber' (see blood_request_form_screen.dart
                               // and BloodRequestModel). This was always
                               // silently showing nothing.
@@ -467,7 +466,7 @@ class _PendingUsersTab extends StatelessWidget {
                       ),
                     ),
 
-                    // â”€â”€ Status Badge â”€â”€
+                    // ── Status Badge ──
                     Container(
                       margin: const EdgeInsets.only(right: 16),
                       padding: const EdgeInsets.symmetric(
@@ -489,7 +488,7 @@ class _PendingUsersTab extends StatelessWidget {
                       ),
                     ),
 
-                    // â”€â”€ Action Buttons â”€â”€
+                    // ── Action Buttons ──
                     ElevatedButton.icon(
                       onPressed: () => _approveUser(uid, context),
                       icon: const Icon(Icons.check, size: 16),
@@ -527,9 +526,8 @@ class _PendingUsersTab extends StatelessWidget {
   }
 }
 
-// â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-
 // TAB 2: Blood Requests (aapka purana content yahan)
-// â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-â-
+
 class _BloodRequestsTab extends StatelessWidget {
   const _BloodRequestsTab();
 

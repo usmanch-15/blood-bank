@@ -9,14 +9,17 @@ import '../../constants/app_colors.dart';
 import '../../controllers/theme_controller.dart';
 import '../../controllers/locale_controller.dart';
 import '../../services/settings_service.dart';
+import '../../services/workflow_service.dart';
 import '../auth/login_screen.dart';
 import 'help_support_screen.dart';
 import 'about_screen.dart';
 import 'change_email_screen.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/location_helper.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
 
-/// âœ… PHASE 1 â€” Settings Screen
+/// ✅ PHASE 1 — Settings Screen
 ///
 /// Covers:
 ///  - Profile (name, phone, blood group, address)
@@ -72,10 +75,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    dashboardText(
+                      context,
+                      'Could not load settings. Check your connection and retry.',
+                      'ترتیبات لوڈ نہیں ہو سکیں۔ انٹرنیٹ چیک کریں اور دوبارہ کوشش کریں۔',
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() {}),
+                    child: Text(AppLocalizations.of(context).retry),
+                  ),
+                ],
+              ),
+            );
           }
           if (!snapshot.hasData || !(snapshot.data.exists as bool)) {
-            return const Center(child: Text('Profile not found.'));
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    dashboardText(
+                      context,
+                      'Your profile could not be found.',
+                      'آپ کا پروفائل نہیں ملا۔',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() {}),
+                    child: Text(AppLocalizations.of(context).retry),
+                  ),
+                ],
+              ),
+            );
           }
 
           final data = Map<String, dynamic>.from(snapshot.data.data() ?? {});
@@ -99,6 +137,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 8),
                 _sectionHeader('Availability', Icons.favorite_outline),
                 _AvailabilityTile(
+                  data: data,
+                  settingsService: _settingsService,
+                  onSnack: _showSnack,
+                ),
+                _EmergencyPhoneCallsTile(
                   data: data,
                   settingsService: _settingsService,
                   onSnack: _showSnack,
@@ -139,7 +182,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // âœ… POLISH â€” icon + bolder label instead of a bare line of red text,
+  // ✅ POLISH — icon + bolder label instead of a bare line of red text,
   // so each section reads as a distinct group at a glance.
   Widget _sectionHeader(String title, IconData icon) {
     return Padding(
@@ -163,7 +206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• PROFILE â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════ PROFILE ═══════════════════════════
 
 class _ProfileTile extends StatelessWidget {
   final Map<String, dynamic> data;
@@ -266,7 +309,7 @@ class _NotificationsTile extends StatelessWidget {
               onSnack(
                 v
                     ? 'Notifications turned on'
-                    : 'Notifications turned off â€” you will not receive SOS alerts.',
+                    : 'Notifications turned off — you will not receive SOS alerts.',
               );
             },
           ),
@@ -316,7 +359,7 @@ class _NotificationsTile extends StatelessWidget {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• AVAILABILITY â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════ AVAILABILITY ═══════════════════════════
 
 class _AvailabilityTile extends StatelessWidget {
   final Map<String, dynamic> data;
@@ -357,7 +400,221 @@ class _AvailabilityTile extends StatelessWidget {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• LOCATION SHARING â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════ LOCATION SHARING ═══════════════════════════
+
+class _EmergencyPhoneCallsTile extends StatefulWidget {
+  final Map<String, dynamic> data;
+  final SettingsService settingsService;
+  final void Function(String, {bool isError}) onSnack;
+
+  const _EmergencyPhoneCallsTile({
+    required this.data,
+    required this.settingsService,
+    required this.onSnack,
+  });
+
+  @override
+  State<_EmergencyPhoneCallsTile> createState() =>
+      _EmergencyPhoneCallsTileState();
+}
+
+class _EmergencyPhoneCallsTileState extends State<_EmergencyPhoneCallsTile> {
+  late Future<String?> _phoneFuture;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _phoneFuture = widget.settingsService.getVerifiedPhoneOnce();
+  }
+
+  Future<void> _openPhoneSettings() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const PhoneSettingsScreen()),
+    );
+    if (mounted) {
+      setState(
+        () => _phoneFuture = widget.settingsService.getVerifiedPhoneOnce(),
+      );
+    }
+  }
+
+  Future<bool> _confirmConsent() async =>
+      await showModalBottomSheet<bool>(
+        context: context,
+        showDragHandle: true,
+        builder:
+            (context) => SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      dashboardText(
+                        context,
+                        'Emergency phone calls',
+                        'ہنگامی فون کالز',
+                      ),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      dashboardText(
+                        context,
+                        'When matched for an SOS, the app may call your verified number with a short message. Press 1 to accept. If the call is not answered or your phone has no push token, an SMS fallback may be sent. Your number is shared with the requester only after you accept.',
+                        'ایس او ایس کے لیے منتخب ہونے پر ایپ آپ کے تصدیق شدہ نمبر پر مختصر کال کر سکتی ہے۔ قبول کرنے کے لیے 1 دبائیں۔ کال کا جواب نہ ملے یا پش ٹوکن نہ ہو تو ایس ایم ایس بھی بھیجا جا سکتا ہے۔ آپ کا نمبر صرف قبول کرنے کے بعد درخواست کرنے والے کو دیا جائے گا۔',
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: Text(
+                          dashboardText(
+                            context,
+                            'I agree and enable calls',
+                            'میں متفق ہوں، کالز فعال کریں',
+                          ),
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: Text(
+                        dashboardText(context, 'Cancel', 'منسوخ کریں'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+      ) ??
+      false;
+
+  Future<void> _change(bool enabled) async {
+    if (_saving) return;
+    if (enabled) {
+      String? phone;
+      try {
+        phone = await widget.settingsService.getVerifiedPhoneOnce();
+      } catch (error) {
+        if (mounted) widget.onSnack(AppFeedback.message(error), isError: true);
+        return;
+      }
+      if (!mounted) return;
+      if (phone == null) {
+        widget.onSnack(
+          dashboardText(
+            context,
+            'Verify a phone number before enabling emergency calls.',
+            'ہنگامی کالز فعال کرنے سے پہلے فون نمبر کی تصدیق کریں۔',
+          ),
+          isError: true,
+        );
+        await _openPhoneSettings();
+        return;
+      }
+      if (!await _confirmConsent() || !mounted) return;
+      setState(() => _saving = true);
+      try {
+        await WorkflowService.call('syncVerifiedPhone');
+      } catch (error) {
+        if (mounted) {
+          widget.onSnack(
+            '${dashboardText(context, 'Could not verify your phone with the SOS service.', 'ایس او ایس سروس سے فون کی تصدیق نہیں ہو سکی۔')} ${AppFeedback.message(error)}',
+            isError: true,
+          );
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => _saving = false);
+      }
+    }
+    setState(() => _saving = true);
+    try {
+      await widget.settingsService.setEmergencyPhoneCallsAllowed(enabled);
+      if (mounted) {
+        widget.onSnack(
+          enabled
+              ? dashboardText(
+                context,
+                'Emergency calls enabled.',
+                'ہنگامی کالز فعال ہیں۔',
+              )
+              : dashboardText(
+                context,
+                'Emergency calls disabled.',
+                'ہنگامی کالز بند ہیں۔',
+              ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        widget.onSnack(AppFeedback.message(error), isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.data['allowEmergencyPhoneCalls'] == true;
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12),
+      child: FutureBuilder<String?>(
+        future: _phoneFuture,
+        builder: (context, snapshot) {
+          final hasPhone = snapshot.data?.isNotEmpty == true;
+          return Column(
+            children: [
+              SwitchListTile(
+                title: Text(
+                  dashboardText(
+                    context,
+                    'Allow emergency phone calls',
+                    'ہنگامی فون کالز کی اجازت دیں',
+                  ),
+                ),
+                subtitle: Text(
+                  dashboardText(
+                    context,
+                    'Off by default. Calls are only for SOS alerts.',
+                    'پہلے سے بند ہے۔ کال صرف ایس او ایس کے لیے ہوگی۔',
+                  ),
+                ),
+                value: enabled,
+                onChanged: _saving || !hasPhone ? null : _change,
+              ),
+              if (!hasPhone)
+                ListTile(
+                  leading: const Icon(Icons.phone_android),
+                  title: Text(
+                    dashboardText(
+                      context,
+                      'A verified phone number is required.',
+                      'تصدیق شدہ فون نمبر ضروری ہے۔',
+                    ),
+                  ),
+                  trailing: TextButton(
+                    onPressed:
+                        snapshot.connectionState == ConnectionState.waiting
+                            ? null
+                            : _openPhoneSettings,
+                    child: Text(dashboardText(context, 'Add', 'شامل کریں')),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
 
 class _LocationSharingTile extends StatelessWidget {
   final Map<String, dynamic> data;
@@ -401,7 +658,7 @@ class _LocationSharingTile extends StatelessWidget {
               onSnack(
                 v
                     ? 'Location sharing enabled.'
-                    : 'Location sharing disabled â€” you will not appear in nearby searches until re-enabled.',
+                    : 'Location sharing disabled — you will not appear in nearby searches until re-enabled.',
               );
             },
           ),
@@ -429,8 +686,8 @@ class _LanguageTile extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 12),
       child: ListTile(
         leading: const Icon(Icons.language_outlined),
-        title: const Text('Language / Ø²Ø¨Ø§Ù†'),
-        subtitle: Text(controller.isUrdu ? 'Ø§Ø±Ø¯Ùˆ' : 'English'),
+        title: Text(dashboardText(context, 'Language', 'زبان')),
+        subtitle: Text(controller.isUrdu ? 'اردو' : 'English'),
         trailing: const Icon(Icons.chevron_right),
         onTap:
             () => showModalBottomSheet<void>(
@@ -440,9 +697,13 @@ class _LanguageTile extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const ListTile(
+                        ListTile(
                           title: Text(
-                            'Choose language / Ø²Ø¨Ø§Ù† Ù…Ù†ØªØ®Ø¨ Ú©Ø±ÛŒÚº',
+                            dashboardText(
+                              context,
+                              'Choose language',
+                              'زبان منتخب کریں',
+                            ),
                           ),
                         ),
                         RadioGroup<String>(
@@ -460,7 +721,7 @@ class _LanguageTile extends StatelessWidget {
                               ),
                               const RadioListTile<String>(
                                 value: 'ur',
-                                title: Text('Ø§Ø±Ø¯Ùˆ'),
+                                title: Text('اردو'),
                               ),
                             ],
                           ),
@@ -474,19 +735,19 @@ class _LanguageTile extends StatelessWidget {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• APPEARANCE â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════ APPEARANCE ═══════════════════════════
 
 class _AppearanceTile extends StatelessWidget {
   const _AppearanceTile();
 
-  String _label(ThemeMode mode) {
+  String _label(BuildContext context, ThemeMode mode) {
     switch (mode) {
       case ThemeMode.light:
-        return 'Light';
+        return dashboardText(context, 'Light', 'روشن');
       case ThemeMode.dark:
-        return 'Dark';
+        return dashboardText(context, 'Dark', 'گہرا');
       case ThemeMode.system:
-        return 'System default';
+        return dashboardText(context, 'System default', 'سسٹم کی ترتیب');
     }
   }
 
@@ -512,13 +773,16 @@ class _AppearanceTile extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'App Theme',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    dashboardText(context, 'App theme', 'ایپ کا تھیم'),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
@@ -529,7 +793,7 @@ class _AppearanceTile extends StatelessWidget {
                   groupValue: controller.themeMode,
                   activeColor: AppColors.primaryRed,
                   secondary: Icon(_icon(mode)),
-                  title: Text(_label(mode)),
+                  title: Text(_label(context, mode)),
                   // ignore: deprecated_member_use
                   onChanged: (v) {
                     if (v != null) controller.setThemeMode(v);
@@ -551,8 +815,8 @@ class _AppearanceTile extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 12),
       child: ListTile(
         leading: Icon(_icon(themeController.themeMode)),
-        title: const Text('Theme'),
-        subtitle: Text(_label(themeController.themeMode)),
+        title: Text(dashboardText(context, 'Theme', 'تھیم')),
+        subtitle: Text(_label(context, themeController.themeMode)),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _openPicker(context, themeController),
       ),
@@ -560,7 +824,7 @@ class _AppearanceTile extends StatelessWidget {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• SUPPORT & ABOUT â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════ SUPPORT & ABOUT ═══════════════════════════
 
 class _SupportAboutTile extends StatelessWidget {
   const _SupportAboutTile();
@@ -609,7 +873,7 @@ class _SupportAboutTile extends StatelessWidget {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• ACCOUNT & SECURITY â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════ ACCOUNT & SECURITY ═══════════════════════════
 
 class _AccountSecurityTile extends StatelessWidget {
   final SettingsService settingsService;

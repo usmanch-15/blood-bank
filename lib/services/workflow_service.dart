@@ -40,6 +40,8 @@ class WorkflowService {
   static const _stage3Workflows = {
     'createSosAlert',
     'getSos',
+    'acceptSosAlert',
+    'declineSosAlert',
     'resolveSos',
     'confirmDonation',
     'donationHistory',
@@ -47,6 +49,18 @@ class WorkflowService {
     'disputeDonation',
     'submitDonationDispute',
     'getDonorContact',
+    'createVoiceCallSession',
+    'getVoiceCallToken',
+    'updateVoiceCallSession',
+  };
+  static const _workerOnlyWorkflows = {
+    'syncVerifiedPhone',
+    'sendChatMessage',
+    'markConversationRead',
+    'sharePhoneNumber',
+    'getChatDetails',
+    'getRequestDonorStatuses',
+    'remindRequestDonor',
   };
 
   static const region = String.fromEnvironment(
@@ -61,13 +75,17 @@ class WorkflowService {
     String name, [
     Map<String, dynamic> data = const {},
   ]) async {
-    if (_stage1Workflows.contains(name)) {
+    if (_stage1Workflows.contains(name) ||
+        _workerOnlyWorkflows.contains(name)) {
+      _logBackend(name, 'cloudflare');
       return ApiClient.instance.call(name, data);
     }
     if ((cloudflareStage2Enabled && _stage2Workflows.contains(name)) ||
         (cloudflareStage3Enabled && _stage3Workflows.contains(name))) {
+      _logBackend(name, 'cloudflare');
       return _callCloudflare(name, data);
     }
+    _logBackend(name, 'firebase-functions');
     try {
       final result = await functions.httpsCallable(name).call(data);
       return Map<String, dynamic>.from(result.data as Map);
@@ -79,6 +97,18 @@ class WorkflowService {
         );
       }
       rethrow;
+    }
+  }
+
+  static void _logBackend(String name, String backend) {
+    if (kDebugMode &&
+        const {
+          'createBloodRequest',
+          'findDonors',
+          'notifyRequest',
+          'createSosAlert',
+        }.contains(name)) {
+      debugPrint('[workflow] name=$name backend=$backend');
     }
   }
 

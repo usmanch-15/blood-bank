@@ -1,34 +1,40 @@
-# Voice calling setup and current blocker
+# In-app Agora calling
 
-The repository now contains the Agora client/session integration scaffold, authenticated Firebase call-session endpoints, and participant-only session rules. Calling remains disabled until the Agora App ID and App Certificate are configured server-side and the Flutter dependency is resolved on a developer machine.
+The Flutter call service uses the Cloudflare Worker for session creation, Agora token refresh, call state updates, and incoming-call push delivery when `CLOUDFLARE_STAGE3_ENABLED=true`. The Worker creates Agora legacy `006` RTC tokens with Web Crypto HMAC-SHA256; it does not use an Agora server SDK or Firebase Functions. It permits only a call between the blood request's requester and a donor with an accepted assignment, and checks that relationship again before issuing refreshed tokens.
 
-## Recommended provider
+The Worker still uses Firebase Authentication, Firestore, and FCM. Configure the existing `FIREBASE_SERVICE_ACCOUNT` Worker secret with access to the project's Firestore database and Firebase Cloud Messaging, and set `FIREBASE_PROJECT_ID` in `workers/blood-connect-api/wrangler.toml`. The Worker writes the incoming-call inbox record and sends its push directly, suppressing the Firebase notification trigger to avoid duplicate pushes.
 
-Use **Agora RTC Voice Calling for Flutter**. It is compatible with this Flutter/Android application and supports authenticated channel joining with short-lived tokens. Agora's official Flutter voice quickstart requires an App ID, a token server for production tokens, microphone permission, engine initialization, channel join/leave events, and connection-state callbacks:
+## Agora credentials
 
-- https://docs.agora.io/en/realtime-media/rtc/voice-quickstart/flutter
-- https://docs.agora.io/en/realtime-media/rtc/build/authenticate-users/deploy-token-server
+1. Sign in to the [Agora Console](https://console.agora.io/).
+2. Open **Project Management → Project List** and select the project used by the Flutter app.
+3. Copy the project's **App ID**.
+4. In that project's **App Certificate** section, enable the certificate if it is not already enabled, then copy the **Primary Certificate**.
+5. From `workers/blood-connect-api`, configure the exact Worker secret names below. Wrangler prompts for the value; do not include the value in the command, source code, `wrangler.toml`, or logs.
 
-The Agora dependency is declared in `pubspec.yaml`, but no Agora credential is present in this repository, so the call feature is not yet operational.
+```powershell
+npx wrangler secret put AGORA_APP_ID
+npx wrangler secret put AGORA_APP_CERTIFICATE
+```
 
-Before genuine calling can be implemented and verified, choose one provider and supply:
+The Worker expects both `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE` to be 32-character hexadecimal values. The App Certificate is server-only. These secret commands do not deploy the Worker.
 
-1. A provider project and application identifier.
-2. Server-only credentials stored as Firebase Functions secrets or environment configuration.
-3. A trusted callable/backend endpoint that issues short-lived tokens after checking the accepted request and both participant IDs.
-4. Firestore call-session rules allowing only the two participants to read or transition a session.
-5. Flutter SDK configuration and Android microphone/audio permissions.
-6. FCM or an equivalent provider notification path for ringing and missed calls.
-7. Two authenticated Android devices for testing accept, reject, timeout, reconnect, background, and cleanup states.
+## Enable the Worker call path
 
-## Required implementation sequence
+Run or build Flutter with the Stage 3 flag and the Worker URL:
 
-1. Create an Agora project and keep its App Certificate only in Firebase Functions secrets or another trusted server environment.
-2. Add the compatible Agora Flutter RTC package to `pubspec.yaml` and request Android `RECORD_AUDIO` permission.
-3. The repository provides `createVoiceCallSession`, `getVoiceCallToken`, and `updateVoiceCallSession`. Configure and deploy them only after review; they verify request participants, create a random channel, issue a short-lived RTC token server-side, and write the session under `callSessions/{sessionId}`.
-4. Add Firestore rules allowing only the two participant UIDs to read the session and only the trusted callable/backend to create or transition it. Clients must not write provider tokens or privileged fields.
-5. Use FCM for ringing/missed-call notifications and keep the request-specific conversation available while the call is accepted or pending.
-6. On hang-up, update the call session only; never call `confirmDonation` automatically. The existing donor-agreement and receiver-confirmed donation workflow remains the source of truth for donation completion.
-7. Verify answer, reject, timeout, reconnect, background, terminated-app notification, microphone denial, and cleanup on two real authenticated Android devices.
+```powershell
+flutter run --dart-define=CLOUDFLARE_STAGE3_ENABLED=true --dart-define=CLOUDFLARE_API_URL=https://blood-connect-api.<your-subdomain>.workers.dev
+```
 
-No provider credentials are present in the repository, and no production Firebase resources have been deployed or modified for calling. Do not add an App Certificate, token, service account, or `.env` secret to Flutter source control.
+For web builds, add the app's origin to `ALLOWED_ORIGINS` in the Worker configuration. The Worker call endpoint also requires Firebase ID-token authentication and a configured Firebase project/service account.
+
+When Stage 3 is `false` or omitted, Flutter continues using the Firebase callable fallback. When it is `true`, call session creation, token refresh, call state updates, and incoming-call push delivery use the Worker. Other Firebase-backed app services are not moved by this call change.
+
+## Validation and operational notes
+
+- The requester can call only a donor whose assignment is accepted; a donor can call only the request's requester. The Worker enforces this on session creation and token refresh.
+- Both participants must have active accounts. Sessions and Agora token privileges expire after one hour.
+- The incoming-call notification contains no phone number. Worker logs contain only the workflow name and sanitized error type.
+- The Worker and Firebase project must already be configured and available. This setup avoids Firebase Functions for in-app call workflows; Firebase Authentication, Firestore, and FCM remain dependencies.
+- No production deployment is performed by these instructions. Deploy only after confirming the target project, Worker URL, secrets, allowed origins, and approval.

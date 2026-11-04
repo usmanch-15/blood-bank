@@ -127,6 +127,7 @@ async function createBloodRequest(request) {
     tx.set(guard,{updatedAt:now()});
     tx.create(ref,data); event(tx,ref,user.uid,'created');
   });
+  console.info('[blood-request] creation completed', {workflow:'createBloodRequest'});
   return {id:requestId};
 }
 async function acceptDonation(request) {
@@ -384,6 +385,7 @@ async function findDonors(request) {
   const docs=await Promise.all(ids.map(k=>db.doc(`users/${k}`).get()));
   // Never return email, address, donation dates, patient info or exact coordinates.
   const donors=docs.filter(doc=>doc.exists).map(doc=>{const d=doc.data();const distance=distanceKm(data.latitude,data.longitude,d.latitude,d.longitude);const verified=d.verificationStatus==='approved' && (!d.verificationExpiresAt || millis(d.verificationExpiresAt)>Date.now());return {uid:doc.id,name:d.name,bloodGroup:d.bloodGroup,profileImageUrl:d.profileImageUrl || null,profileVerified:verified,isEligible:eligible(d,Date.now()),isAvailable:d.isAvailable===true,status:d.status,latitude:Math.round(d.latitude*100)/100,longitude:Math.round(d.longitude*100)/100,distanceKm:distance,matchScore:matchScore(data.urgency || 'normal',distance)};}).sort((a,b)=>b.matchScore-a.matchScore);
+  console.info('[donor-search] query completed', {resultCount:donors.length,scannedPages:page.scannedPages});
   return {donors,cursor:page.cursor,scannedPages:page.scannedPages,ranking:'score = urgencyWeight(request) × 100 − distanceKm; urgency weights critical/life_threatening=4, urgent=3, normal=2, low=1'};
 }
 async function createSosAlert(request) {
@@ -396,7 +398,7 @@ async function createSosAlert(request) {
   await rateLimit(`sos_${user.uid}`,3);
   const ref=data.submissionId ? db.doc(`sosRequests/${id(data.submissionId)}`) : db.collection('sosRequests').doc();
   const requestRef=db.collection('blood_requests').doc();
-  return db.runTransaction(async tx=>{
+  const result=await db.runTransaction(async tx=>{
     const existing=(await tx.get(ref)).data();
     if(existing){
       if(existing.receiverId!==user.uid) fail('permission-denied','SOS belongs to another account.');
@@ -406,6 +408,8 @@ async function createSosAlert(request) {
     tx.create(ref,{receiverId:user.uid,requestId:requestRef.id,bloodGroup:r.bloodGroup,latitude:r.latitude,longitude:r.longitude,urgency:r.urgency,triggerTime:now(),requiredBy:r.requiredBy,isResolved:false,status:'queued',reviewStatus:'pending_review',notifiedDonors:[]});
     return {id:ref.id,requestId:requestRef.id};
   });
+  console.info('[sos] creation completed', {workflow:'createSosAlert'});
+  return result;
 }
 async function getSos(request) {
   const user=await actor(request), snap=await db.doc(`sosRequests/${id(request.data?.sosId)}`).get(),s=snap.data();

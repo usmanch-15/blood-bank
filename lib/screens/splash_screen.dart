@@ -5,7 +5,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
 import '../services/push_navigation_service.dart';
 import '../utils/account_policy.dart';
+import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart'; // ✅ light-touch polish
+import '../utils/app_animations.dart';
+import '../l10n/app_localizations.dart';
+import '../widgets/dashboard_components.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -26,6 +30,9 @@ class _SplashScreenState extends State<SplashScreen>
 
   final List<Particle> _particles = [];
   final Random _random = Random();
+  bool _reduceMotion = false;
+  bool _sessionError = false;
+  bool _initializingSession = false;
 
   @override
   void initState() {
@@ -35,7 +42,7 @@ class _SplashScreenState extends State<SplashScreen>
       const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: Color(0xFF8B0000),
+        systemNavigationBarColor: AppColors.primaryDarkRed,
       ),
     );
 
@@ -81,8 +88,8 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     _colorAnimation = ColorTween(
-      begin: const Color(0xFF8B0000),
-      end: const Color(0xFFFF0000),
+      begin: AppColors.primaryDarkRed,
+      end: AppColors.primaryRed,
     ).animate(
       CurvedAnimation(
         parent: _animationController,
@@ -95,40 +102,59 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     _animationController.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
+      if (status == AnimationStatus.completed && !_reduceMotion) {
         _animationController.repeat(reverse: true);
       }
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && !_reduceMotion) {
         _animationController.forward();
       }
     });
 
-    // ✅ FIXED: Firebase auth check
-    Future.delayed(const Duration(seconds: 3), () async {
-      if (!mounted) return;
+    Future.delayed(const Duration(seconds: 3), _initializeSession);
+  }
 
-      final user = FirebaseAuth.instance.currentUser;
-
-      if (user != null) {
-        try {
-          final data = await AuthService().initializeSession();
-          if (!mounted) return;
-          Navigator.pushReplacementNamed(context, AccountPolicy.route(data));
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => PushNavigationService.instance.sessionLanded(),
-          );
-        } catch (e) {
-          if (mounted) {
-            Navigator.pushReplacementNamed(context, '/login');
-          }
-        }
-      } else {
-        Navigator.pushReplacementNamed(context, '/login');
-      }
+  Future<void> _initializeSession() async {
+    if (!mounted || _initializingSession) return;
+    setState(() {
+      _initializingSession = true;
+      _sessionError = false;
     });
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      if (mounted) Navigator.pushReplacementNamed(context, '/login');
+      return;
+    }
+
+    try {
+      final data = await AuthService().initializeSession();
+      if (!mounted) return;
+      Navigator.pushReplacementNamed(context, AccountPolicy.route(data));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => PushNavigationService.instance.sessionLanded(),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _sessionError = true);
+    } finally {
+      if (mounted) setState(() => _initializingSession = false);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion == _reduceMotion) return;
+    _reduceMotion = reduceMotion;
+    if (reduceMotion) {
+      _animationController.stop();
+      _animationController.value = 1;
+    } else {
+      _animationController.forward();
+    }
   }
 
   void _initializeParticles() {
@@ -167,7 +193,10 @@ class _SplashScreenState extends State<SplashScreen>
     final screenSize = MediaQuery.of(context).size;
 
     return Scaffold(
-      body: AnimatedBuilder(
+      body: Stack(
+        children: [
+          FadeInAnimation(
+            child: AnimatedBuilder(
         animation: Listenable.merge([
           _animationController,
           _fadeAnimation,
@@ -186,9 +215,9 @@ class _SplashScreenState extends State<SplashScreen>
                 center: Alignment.topCenter,
                 radius: 1.5,
                 colors: [
-                  _colorAnimation.value ?? const Color(0xFF8B0000),
-                  const Color(0xFF8B0000),
-                  const Color(0xFF5A0000),
+                  _colorAnimation.value ?? AppColors.primaryDarkRed,
+                  AppColors.primaryDarkRed,
+                  AppColors.primaryRedDeep,
                 ],
                 stops: const [0.0, 0.7, 1.0],
               ),
@@ -215,11 +244,11 @@ class _SplashScreenState extends State<SplashScreen>
                           width: particle.size,
                           height: particle.size,
                           decoration: BoxDecoration(
-                            color: Colors.red[100],
+                            color: AppColors.primaryLightRed,
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.redAccent.withValues(alpha: 0.5),
+                                color: AppColors.primaryLightRed.withValues(alpha: 0.5),
                                 blurRadius: particle.size,
                                 spreadRadius: particle.size / 2,
                               ),
@@ -242,8 +271,8 @@ class _SplashScreenState extends State<SplashScreen>
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
                           colors: [
-                            Colors.redAccent.withValues(alpha: 0.3),
-                            Colors.red.withValues(alpha: 0.1),
+                            AppColors.primaryLightRed.withValues(alpha: 0.3),
+                            AppColors.primaryRed.withValues(alpha: 0.1),
                             Colors.transparent,
                           ],
                           stops: const [0.1, 0.5, 1.0],
@@ -286,12 +315,12 @@ class _SplashScreenState extends State<SplashScreen>
                                   gradient: LinearGradient(
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
-                                    colors: [Colors.white, Colors.red[50]!],
+                                    colors: [Colors.white, AppColors.primaryLightRed],
                                   ),
                                   shape: BoxShape.circle,
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.red[900]!.withValues(
+                                      color: AppColors.primaryDarkRed.withValues(
                                         alpha: 0.6,
                                       ),
                                       blurRadius: 40,
@@ -315,9 +344,9 @@ class _SplashScreenState extends State<SplashScreen>
                                         begin: Alignment.topLeft,
                                         end: Alignment.bottomRight,
                                         colors: [
-                                          Color(0xFF8B0000),
-                                          Color(0xFFFF0000),
-                                          Color(0xFFFF4444),
+                                          AppColors.primaryDarkRed,
+                                          AppColors.primaryRed,
+                                          AppColors.primaryLightRed,
                                         ],
                                         stops: [0.2, 0.5, 0.8],
                                       ).createShader(bounds);
@@ -358,8 +387,8 @@ class _SplashScreenState extends State<SplashScreen>
                                       decoration: const BoxDecoration(
                                         gradient: LinearGradient(
                                           colors: [
-                                            Color(0xFFFF0000),
-                                            Color(0xFF8B0000),
+                                            AppColors.primaryRed,
+                                            AppColors.primaryDarkRed,
                                           ],
                                           begin: Alignment.topCenter,
                                           end: Alignment.bottomCenter,
@@ -387,14 +416,14 @@ class _SplashScreenState extends State<SplashScreen>
                             ShaderMask(
                               shaderCallback: (bounds) {
                                 return LinearGradient(
-                                  colors: [Colors.white, Colors.red[100]!],
+                                  colors: [Colors.white, AppColors.primaryLightRed],
                                   stops: const [0.3, 1.0],
                                 ).createShader(bounds);
                               },
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
-                                  'BLOOD HERO',
+                                  dashboardText(context, 'BLOOD HERO', 'بلڈ ہیرو'),
                                   style: TextStyle(
                                     fontSize: 48,
                                     fontWeight: FontWeight.w900,
@@ -402,7 +431,7 @@ class _SplashScreenState extends State<SplashScreen>
                                     height: 1,
                                     shadows: [
                                       Shadow(
-                                        color: Colors.red[900]!.withValues(
+                                        color: AppColors.primaryDarkRed.withValues(
                                           alpha: 0.5,
                                         ),
                                         blurRadius: 20,
@@ -419,7 +448,11 @@ class _SplashScreenState extends State<SplashScreen>
                               child: Stack(
                                 children: [
                                   Text(
-                                    'LIFE SAVING NETWORK',
+                                    dashboardText(
+                                      context,
+                                      'LIFE SAVING NETWORK',
+                                      'زندگی بچانے کا نیٹ ورک',
+                                    ),
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
@@ -482,7 +515,7 @@ class _SplashScreenState extends State<SplashScreen>
                                       200 * (_animationController.value % 1.0),
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(
-                                      colors: [Colors.white, Colors.red[100]!],
+                                      colors: [Colors.white, AppColors.primaryLightRed],
                                     ),
                                     borderRadius: BorderRadius.circular(2),
                                   ),
@@ -494,7 +527,11 @@ class _SplashScreenState extends State<SplashScreen>
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Text(
-                                  'INITIALIZING SYSTEM',
+                                  dashboardText(
+                                    context,
+                                    'INITIALIZING SYSTEM',
+                                    'سسٹم شروع ہو رہا ہے',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
@@ -542,9 +579,18 @@ class _SplashScreenState extends State<SplashScreen>
                           spacing: 30,
                           runSpacing: 12,
                           children: [
-                            _buildStatCounter('DONATE', 'Blood'),
-                            _buildStatCounter('CONNECT', 'Donors'),
-                            _buildStatCounter('REQUEST', 'Help'),
+                            _buildStatCounter(
+                              dashboardText(context, 'DONATE', 'عطیہ'),
+                              dashboardText(context, 'Blood', 'خون'),
+                            ),
+                            _buildStatCounter(
+                              dashboardText(context, 'CONNECT', 'رابطہ'),
+                              dashboardText(context, 'Donors', 'عطیہ دہندگان'),
+                            ),
+                            _buildStatCounter(
+                              dashboardText(context, 'REQUEST', 'درخواست'),
+                              dashboardText(context, 'Help', 'مدد'),
+                            ),
                           ],
                         ),
                       ),
@@ -595,12 +641,12 @@ class _SplashScreenState extends State<SplashScreen>
                         height: 80,
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [Colors.redAccent, Colors.red[900]!],
+                            colors: [AppColors.primaryLightRed, AppColors.primaryDarkRed],
                           ),
                           borderRadius: BorderRadius.circular(12),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.redAccent.withValues(alpha: 0.5),
+                              color: AppColors.primaryLightRed.withValues(alpha: 0.5),
                               blurRadius: 20,
                               spreadRadius: 5,
                             ),
@@ -625,6 +671,79 @@ class _SplashScreenState extends State<SplashScreen>
           );
         },
       ),
+          ),
+          if (_sessionError)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black54,
+                child: SafeArea(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.xl),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.cloud_off_outlined,
+                                  color: AppColors.primaryRed,
+                                  size: 40,
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                Text(
+                                  dashboardText(
+                                    context,
+                                    'Could not load your session',
+                                    'سیشن لوڈ نہیں ہو سکا',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.titleLarge,
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                Text(
+                                  dashboardText(
+                                    context,
+                                    'Check your connection and try again.',
+                                    'اپنا انٹرنیٹ کنکشن چیک کر کے دوبارہ کوشش کریں۔',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                                const SizedBox(height: AppSpacing.lg),
+                                FilledButton.icon(
+                                  onPressed:
+                                      _initializingSession
+                                          ? null
+                                          : _initializeSession,
+                                  icon:
+                                      _initializingSession
+                                          ? const SizedBox.square(
+                                            dimension: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                          : const Icon(Icons.refresh),
+                                  label: Text(
+                                    AppLocalizations.of(context).retry,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -634,7 +753,7 @@ class _SplashScreenState extends State<SplashScreen>
         ShaderMask(
           shaderCallback: (bounds) {
             return LinearGradient(
-              colors: [Colors.white, Colors.red[100]!],
+              colors: [Colors.white, AppColors.primaryLightRed],
             ).createShader(bounds);
           },
           child: Text(

@@ -7,8 +7,13 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import '../../constants/app_colors.dart';
+import '../../constants/app_spacing.dart';
 import '../../models/hospital_model.dart';
 import '../../utils/location_helper.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/responsive_page_content.dart';
 
 class LocationSelection {
   final LatLng point;
@@ -44,7 +49,11 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
   List<_Place> _results = const [];
   String? _error;
   bool _locating = false, _searching = false;
+  bool _catalogLoading = true;
+  String? _catalogError;
   bool _resolvingAddress = false;
+  bool _retryLocation = false;
+  String? _retrySearchQuery;
   int _selectionVersion = 0;
   Timer? _debounce;
   @override
@@ -59,19 +68,31 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
   }
 
   Future<void> _loadHospitals() async {
+    if (mounted) setState(() => _catalogLoading = true);
     try {
       final snapshot =
           await FirebaseFirestore.instance
               .collection('hospitals')
               .orderBy('name')
               .get();
-      _configuredHospitals =
-          snapshot.docs
-              .map(HospitalModel.fromDocument)
-              .whereType<HospitalModel>()
-              .toList();
-    } catch (_) {
-      // The OSM search and map remain usable when the optional catalog is offline.
+      if (!mounted) return;
+      setState(() {
+        _configuredHospitals =
+            snapshot.docs
+                .map(HospitalModel.fromDocument)
+                .whereType<HospitalModel>()
+                .toList();
+        _catalogLoading = false;
+        _catalogError = null;
+      });
+    } catch (error) {
+      debugPrint('Hospital catalog unavailable; using map search: $error');
+      if (mounted) {
+        setState(() {
+          _catalogLoading = false;
+          _catalogError = AppLocalizations.of(context).operationFailed;
+        });
+      }
     }
   }
 
@@ -93,6 +114,8 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
       _hospitalId = id;
       _error = null;
       _resolvingAddress = resolvedAddress.isEmpty;
+      _retryLocation = false;
+      _retrySearchQuery = null;
     });
     if (_resolvingAddress) _reverse(p, selectionVersion);
   }
@@ -124,14 +147,21 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
   }
 
   Future<void> _current() async {
+    final isUrdu = Localizations.localeOf(context).languageCode == 'ur';
+    await AppFeedback.selectionHaptic();
+    if (!mounted) return;
     setState(() {
       _locating = true;
       _error = null;
+      _retryLocation = true;
+      _retrySearchQuery = null;
     });
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
         throw StateError(
-          'Location services are disabled. Enable them or search for a place.',
+          isUrdu
+              ? 'مقام کی سروس بند ہے۔ اسے فعال کریں یا جگہ تلاش کریں۔'
+              : 'Location services are disabled. Enable them or search for a place.',
         );
       }
       var permission = await Geolocator.checkPermission();
@@ -139,11 +169,17 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied) {
-        throw StateError('Location permission was denied.');
+        throw StateError(
+          isUrdu
+              ? 'مقام کی اجازت نہیں دی گئی۔'
+              : 'Location permission was denied.',
+        );
       }
       if (permission == LocationPermission.deniedForever) {
         throw StateError(
-          'Location permission is permanently denied. Open app settings or search for a place.',
+          isUrdu
+              ? 'مقام کی اجازت مستقل طور پر بند ہے۔ ایپ کی ترتیبات کھولیں یا جگہ تلاش کریں۔'
+              : 'Location permission is permanently denied. Open app settings or search for a place.',
         );
       }
       final p = await Geolocator.getCurrentPosition(
@@ -155,9 +191,15 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
       final point = LatLng(p.latitude, p.longitude);
       _setPoint(point);
       _map.move(point, 15);
+      _retryLocation = false;
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString().replaceFirst('Bad state: ', ''));
+        setState(
+          () => _error =
+              e is StateError
+                  ? e.message.toString()
+                  : AppLocalizations.of(context).operationFailed,
+        );
       }
     }
     if (mounted) setState(() => _locating = false);
@@ -176,7 +218,11 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
   }
 
   Future<void> _searchPlaces(String query) async {
+    if (query.trim().length < 3) return;
+    final isUrdu = Localizations.localeOf(context).languageCode == 'ur';
     setState(() => _searching = true);
+    _retrySearchQuery = query;
+    _retryLocation = false;
     try {
       final catalogMatches = _configuredHospitals
           .where(
@@ -207,7 +253,9 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
           )
           .timeout(const Duration(seconds: 10));
       if (response.statusCode != 200) {
-        throw StateError('Search service unavailable.');
+        throw StateError(
+          isUrdu ? 'تلاش کی سروس دستیاب نہیں۔' : 'Search service unavailable.',
+        );
       }
       final data = jsonDecode(response.body) as List;
       final found = [
@@ -228,16 +276,21 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
           _results = found;
           _error =
               found.isEmpty
-                  ? 'No places found. Try a hospital name or broader address.'
+                  ? isUrdu
+                      ? 'جگہ نہیں ملی۔ ہسپتال کا نام یا وسیع علاقہ تلاش کریں۔'
+                      : 'No places found. Try a hospital name or broader address.'
                   : null;
         });
+        if (found.isNotEmpty) _retrySearchQuery = null;
       }
     } catch (_) {
       if (mounted) {
         setState(
           () =>
               _error =
-                  'Could not search right now. Check your connection and retry.',
+                  isUrdu
+                      ? 'ابھی تلاش ممکن نہیں۔ انٹرنیٹ چیک کریں اور دوبارہ کوشش کریں۔'
+                      : 'Could not search right now. Check your connection and retry.',
         );
       }
     }
@@ -251,7 +304,11 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
         _setPoint(_map.camera.offsetToCrs(box.globalToLocal(d.globalPosition)));
       }
     },
-    child: const Icon(Icons.location_pin, color: Colors.red, size: 52),
+    child: const Icon(
+      Icons.location_pin,
+      color: AppColors.primaryRed,
+      size: 52,
+    ),
   );
   @override
   void dispose() {
@@ -272,181 +329,237 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-            child: TextField(
-              controller: _search,
-              onChanged: _onSearchChanged,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).searchHospitalAddress,
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon:
-                    _searching
-                        ? const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                        : null,
-                border: const OutlineInputBorder(),
+      body: ResponsivePageContent(
+        maxWidth: 1120,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.md,
+                AppSpacing.md,
+                AppSpacing.xs,
               ),
-            ),
-          ),
-          if (_results.isNotEmpty)
-            SizedBox(
-              height: 150,
-              child: ListView.builder(
-                itemCount: _results.length,
-                itemBuilder:
-                    (_, i) => ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.place_outlined),
-                      title: Text(
-                        _results[i].name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: () {
-                        final r = _results[i];
-                        HospitalModel? catalog;
-                        for (final hospital in _configuredHospitals) {
-                          if (hospital.id == r.id) {
-                            catalog = hospital;
-                            break;
-                          }
-                        }
-                        _setPoint(
-                          r.point,
-                          address: catalog?.address ?? r.name,
-                          name: catalog?.name ?? r.name.split(',').first.trim(),
-                          id: r.id,
-                        );
-                        _map.move(r.point, 15);
-                        setState(() => _results = const []);
-                      },
-                    ),
-              ),
-            ),
-          Expanded(
-            child: RepaintBoundary(
-              key: _mapKey,
-              child: FlutterMap(
-                mapController: _map,
-                options: MapOptions(
-                  initialCenter: center,
-                  initialZoom: _point == null ? 5 : 15,
-                  onTap: (_, p) => _setPoint(p),
+              child: TextField(
+                controller: _search,
+                onChanged: _onSearchChanged,
+                decoration: InputDecoration(
+                  labelText: AppLocalizations.of(context).searchHospitalAddress,
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon:
+                      _searching || _catalogLoading
+                          ? const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                          : null,
                 ),
-                children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.usmanch.bloodbank',
+              ),
+            ),
+            if (_catalogError != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _catalogLoading ? null : _loadHospitals,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(
+                    dashboardText(
+                      context,
+                      'Retry hospital list',
+                      'ہسپتالوں کی فہرست دوبارہ لوڈ کریں',
+                    ),
                   ),
-                  if (_point != null)
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: _point!,
-                          width: 60,
-                          height: 60,
-                          child: _marker(),
+                ),
+              ),
+            if (_results.isNotEmpty)
+              SizedBox(
+                height: 150,
+                child: ListView.builder(
+                  itemCount: _results.length,
+                  itemBuilder:
+                      (_, i) => ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.place_outlined),
+                        title: Text(
+                          _results[i].name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
+                        onTap: () async {
+                          await AppFeedback.selectionHaptic();
+                          if (!mounted) return;
+                          final r = _results[i];
+                          HospitalModel? catalog;
+                          for (final hospital in _configuredHospitals) {
+                            if (hospital.id == r.id) {
+                              catalog = hospital;
+                              break;
+                            }
+                          }
+                          _setPoint(
+                            r.point,
+                            address: catalog?.address ?? r.name,
+                            name:
+                                catalog?.name ?? r.name.split(',').first.trim(),
+                            id: r.id,
+                          );
+                          _map.move(r.point, 15);
+                          setState(() => _results = const []);
+                        },
+                      ),
+                ),
+              ),
+            Expanded(
+              child: RepaintBoundary(
+                key: _mapKey,
+                child: FlutterMap(
+                  mapController: _map,
+                  options: MapOptions(
+                    initialCenter: center,
+                    initialZoom: _point == null ? 5 : 15,
+                    onTap: (_, p) => _setPoint(p),
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'com.usmanch.bloodbank',
+                    ),
+                    if (_point != null)
+                      MarkerLayer(
+                        markers: [
+                          Marker(
+                            point: _point!,
+                            width: 60,
+                            height: 60,
+                            child: _marker(),
+                          ),
+                        ],
+                      ),
+                    const SimpleAttributionWidget(
+                      source: Text('OpenStreetMap contributors'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _resolvingAddress
+                              ? dashboardText(
+                                context,
+                                'Resolving address...',
+                                'پتہ معلوم کیا جا رہا ہے...',
+                              )
+                              : _address.isEmpty
+                              ? dashboardText(
+                                context,
+                                'Tap the map, drag the pin, or search for a place.',
+                                'نقشے پر ٹیپ کریں، پن کھینچیں، یا جگہ تلاش کریں۔',
+                              )
+                              : _address,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _locating ? null : _current,
+                        tooltip:
+                            AppLocalizations.of(context).useCurrentLocation,
+                        icon:
+                            _locating
+                                ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                                : const Icon(Icons.my_location),
+                      ),
+                    ],
+                  ),
+                  if (_error != null)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            _error!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                        if (_retryLocation)
+                          TextButton(
+                            onPressed: _locating ? null : _current,
+                            child: Text(AppLocalizations.of(context).retry),
+                          ),
+                        if (_retrySearchQuery != null)
+                          TextButton(
+                            onPressed:
+                                _searching
+                                    ? null
+                                    : () => _searchPlaces(_retrySearchQuery!),
+                            child: Text(AppLocalizations.of(context).retry),
+                          ),
                       ],
                     ),
-                  const SimpleAttributionWidget(
-                    source: Text('OpenStreetMap contributors'),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: Text(AppLocalizations.of(context).cancel),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed:
+                              _point == null ||
+                                      !LocationHelper.inPakistan(
+                                        _point!.latitude,
+                                        _point!.longitude,
+                                      ) ||
+                                      _resolvingAddress ||
+                                      _address.isEmpty
+                                  ? null
+                                  : () async {
+                                    await AppFeedback.confirmationHaptic();
+                                    if (!mounted || !context.mounted) return;
+                                    Navigator.pop(
+                                      context,
+                                      LocationSelection(
+                                        point: _point!,
+                                        address: _address,
+                                        hospitalName: _name,
+                                        hospitalId: _hospitalId,
+                                      ),
+                                    );
+                                  },
+                          child: Text(
+                            AppLocalizations.of(context).confirmLocation,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _resolvingAddress
-                            ? 'Resolving address...'
-                            : _address.isEmpty
-                            ? 'Tap the map, drag the pin, or search for a place.'
-                            : _address,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: _locating ? null : _current,
-                      tooltip: AppLocalizations.of(context).useCurrentLocation,
-                      icon:
-                          _locating
-                              ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                              : const Icon(Icons.my_location),
-                    ),
-                  ],
-                ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: Text(AppLocalizations.of(context).cancel),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed:
-                            _point == null ||
-                                    !LocationHelper.inPakistan(
-                                      _point!.latitude,
-                                      _point!.longitude,
-                                    ) ||
-                                    _resolvingAddress ||
-                                    _address.isEmpty
-                                ? null
-                                : () => Navigator.pop(
-                                  context,
-                                  LocationSelection(
-                                    point: _point!,
-                                    address: _address,
-                                    hospitalName: _name,
-                                    hospitalId: _hospitalId,
-                                  ),
-                                ),
-                        child: Text(
-                          AppLocalizations.of(context).confirmLocation,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

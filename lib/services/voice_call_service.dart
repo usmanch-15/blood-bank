@@ -29,31 +29,26 @@ class VoiceCallSession {
 }
 
 class VoiceCallService {
-  static final _functions = WorkflowService.functions;
-
   static Future<VoiceCallSession> create({
     required String requestId,
     required String calleeId,
   }) async {
-    final result = await _functions
-        .httpsCallable('createVoiceCallSession')
-        .call({'requestId': requestId, 'calleeId': calleeId});
-    return VoiceCallSession.fromMap(
-      Map<String, dynamic>.from(result.data as Map),
-    );
+    final result = await WorkflowService.call('createVoiceCallSession', {
+      'requestId': requestId,
+      'calleeId': calleeId,
+    });
+    return VoiceCallSession.fromMap(result);
   }
 
   static Future<VoiceCallSession> token(String sessionId) async {
-    final result = await _functions.httpsCallable('getVoiceCallToken').call({
+    final result = await WorkflowService.call('getVoiceCallToken', {
       'sessionId': sessionId,
     });
-    return VoiceCallSession.fromMap(
-      Map<String, dynamic>.from(result.data as Map),
-    );
+    return VoiceCallSession.fromMap(result);
   }
 
   static Future<void> update(String sessionId, String status) async {
-    await _functions.httpsCallable('updateVoiceCallSession').call({
+    await WorkflowService.call('updateVoiceCallSession', {
       'sessionId': sessionId,
       'status': status,
     });

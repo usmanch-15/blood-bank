@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/donor_model.dart';
 import '../utils/location_helper.dart';
@@ -65,6 +66,12 @@ class GeoLocationService {
             distanceKm: (d['distanceKm'] as num).toDouble(),
           );
         }).toList();
+    if (kDebugMode) {
+      debugPrint(
+        '[donor-search] resultCount=${donors.length} '
+        'radiusKm=$maxRadiusKm hasMore=${result['cursor'] != null}',
+      );
+    }
     return DonorSearchPage(
       donors: donors,
       cursor: result['cursor']?.toString(),

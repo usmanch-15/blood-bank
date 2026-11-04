@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../constants/app_spacing.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/voice_call_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../widgets/premium_states.dart';
 import 'dart:async';
+import '../../utils/feedback.dart';
+import '../../widgets/responsive_page_content.dart';
 
 class VoiceCallScreen extends StatefulWidget {
   final String requestId;
@@ -39,10 +42,19 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
   }
 
   Future<void> _start() async {
+    if (mounted) {
+      setState(() {
+        _error = null;
+        _state = 'connecting';
+      });
+    }
     try {
       if (!_incoming && !await _microphone()) return;
+      final existingSession = _session;
       final session =
-          widget.incomingSessionId == null
+          existingSession != null
+              ? await VoiceCallService.token(existingSession.sessionId)
+              : widget.incomingSessionId == null
               ? await VoiceCallService.create(
                 requestId: widget.requestId,
                 calleeId: widget.calleeId,
@@ -52,12 +64,21 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
       if (!mounted) return;
       if (_incoming && session.status == 'ringing') {
         if (mounted) setState(() => _state = 'ringing');
-        _ringTimer = Timer(const Duration(seconds: 45), () { _end(); });
+        _ringTimer?.cancel();
+        _ringTimer = Timer(
+          const Duration(seconds: 45),
+          () => _end(withHaptic: false),
+        );
         return;
       }
       await _join(session);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() {
+          _error = AppLocalizations.of(context).callConnectionLost;
+          _state = 'failed';
+        });
+      }
     }
   }
 
@@ -67,6 +88,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
       await VoiceCallService.update(session.sessionId, 'accepted');
       _answered = true;
     }
+    if (_incoming && session.status == 'accepted') _answered = true;
     if (!mounted) return;
     await _rtc.join(
       session,
@@ -81,7 +103,12 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
           await _rtc.renewToken(refreshed.token);
           _session = refreshed;
         } catch (_) {
-          if (mounted) setState(() => _error = AppLocalizations.of(context).callConnectionLost);
+          if (mounted) {
+            setState(() {
+              _error = AppLocalizations.of(context).callConnectionLost;
+              _state = 'failed';
+            });
+          }
         }
       },
     );
@@ -102,19 +129,27 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
   Future<void> _answer() async {
     final session = _session;
     if (session == null || _ending || _answering) return;
+    await AppFeedback.confirmationHaptic();
+    if (!mounted) return;
     setState(() => _answering = true);
     try {
       await _join(session);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() {
+          _error = AppLocalizations.of(context).callConnectionLost;
+          _state = 'failed';
+        });
+      }
     } finally {
       if (mounted) setState(() => _answering = false);
     }
   }
 
-  Future<void> _end() async {
+  Future<void> _end({bool withHaptic = true}) async {
     if (_ending) return;
     _ending = true;
+    if (withHaptic) await AppFeedback.confirmationHaptic();
     _ringTimer?.cancel();
     final session = _session;
     if (session != null) {
@@ -124,10 +159,56 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
               : 'ended';
       try {
         await VoiceCallService.update(session.sessionId, status);
-      } catch (_) {}
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(AppLocalizations.of(context).callConnectionLost),
+            ),
+          );
+        }
+      }
     }
-    await _rtc.leave();
+    try {
+      await _rtc.leave();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context).callConnectionLost),
+          ),
+        );
+      }
+    }
     if (mounted) Navigator.pop(context, _state == 'connected');
+  }
+
+  Future<void> _toggleMute() async {
+    await AppFeedback.selectionHaptic();
+    if (!mounted) return;
+    final muted = !_muted;
+    try {
+      await _rtc.setMuted(muted);
+      if (mounted) setState(() => _muted = muted);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = AppLocalizations.of(context).callConnectionLost);
+      }
+    }
+  }
+
+  Future<void> _toggleSpeaker() async {
+    await AppFeedback.selectionHaptic();
+    if (!mounted) return;
+    final speaker = !_speaker;
+    try {
+      await _rtc.setSpeaker(speaker);
+      if (mounted) setState(() => _speaker = speaker);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = AppLocalizations.of(context).callConnectionLost);
+      }
+    }
   }
 
   @override
@@ -140,7 +221,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached && !_ending) _end();
+    if (state == AppLifecycleState.detached && !_ending) {
+      _end(withHaptic: false);
+    }
   }
 
   @override
@@ -148,8 +231,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
     final l = AppLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(l.callInApp)),
-      body: Center(
-        child: Padding(
+      body: ResponsivePageContent(
+        maxWidth: 480,
+        child: Center(
+          child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -158,7 +243,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
                 _error == null ? Icons.phone_in_talk : Icons.error_outline,
                 size: 72,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: AppSpacing.lg),
               Text(
                 _error ?? (_state == 'failed' ? l.callConnectionLost :
                     (_state == 'ringing'
@@ -168,21 +253,42 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
                         : l.callConnecting)),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
+              if (_error != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                TextButton(
+                  onPressed: _ending ? null : _start,
+                  child: Text(l.retry),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.xxl),
               if (_incoming && _state == 'ringing') ...[
                 FilledButton.icon(
                   onPressed: _ending || _answering ? null : _answer,
                   icon: const Icon(Icons.call),
                   label: Text(l.answerCall),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
               ],
-              if (_state == 'connected') Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                IconButton(onPressed: _ending ? null : () async { setState(() => _muted = !_muted); await _rtc.setMuted(_muted); }, icon: Icon(_muted ? Icons.mic_off : Icons.mic), tooltip: _muted ? l.unmuteCall : l.muteCall),
-                IconButton(onPressed: _ending ? null : () async { setState(() => _speaker = !_speaker); await _rtc.setSpeaker(_speaker); }, icon: Icon(_speaker ? Icons.volume_up : Icons.volume_down), tooltip: _speaker ? l.speakerOff : l.speakerOn),
-              ]),
+              if (_state == 'connected')
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    IconButton(
+                      onPressed: _ending ? null : _toggleMute,
+                      icon: Icon(_muted ? Icons.mic_off : Icons.mic),
+                      tooltip: _muted ? l.unmuteCall : l.muteCall,
+                    ),
+                    IconButton(
+                      onPressed: _ending ? null : _toggleSpeaker,
+                      icon: Icon(
+                        _speaker ? Icons.volume_up : Icons.volume_down,
+                      ),
+                      tooltip: _speaker ? l.speakerOff : l.speakerOn,
+                    ),
+                  ],
+                ),
               FilledButton.icon(
-                onPressed: _ending ? null : _end,
+                onPressed: _ending ? null : () => _end(),
                 icon: const Icon(Icons.call_end),
                 label: Text(
                   _incoming && _state == 'ringing' ? l.rejectCall : l.endCall,
@@ -192,6 +298,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
           ),
         ),
       ),
+    ),
     );
   }
 }

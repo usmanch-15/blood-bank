@@ -27,15 +27,22 @@ async function notifyRequest(request) {
   const pending = ids.filter(uid => uid !== request.auth.uid && !(r.notifiedDonors || []).includes(uid) &&
     (!Array.isArray(requested) || requested.includes(uid)));
   const recipients = pending.slice(0,200);
+  let createdCount = 0;
   for (const uid of recipients) {
     try {
       await db.doc(`notifications/request_${requestId}_${uid}`).create({
         userId:uid, title:'Blood donation request', body:'A matching request is available. Open the app for details.',
         type:'blood_request',relatedId:requestId,isRead:false,createdAt:admin.firestore.Timestamp.now(),
       });
+      createdCount++;
     } catch(e) { if(e.code !== 6) throw e; }
   }
   if (recipients.length) await ref.update({notifiedDonors: admin.firestore.FieldValue.arrayUnion(...recipients)});
+  console.info('[request-notifications] dispatch completed', {
+    matchedDonorCount: ids.length,
+    candidateCount: pending.length,
+    notificationDocumentCount: createdCount,
+  });
   return {count:recipients.length,remaining:Math.max(0,pending.length-recipients.length)};
 }
 

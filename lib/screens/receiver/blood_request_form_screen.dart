@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../l10n/app_localizations.dart';
 import '../maps/hospital_location_screen.dart';
-import '../maps/nearby_donors_map_screen.dart';
 import '../../widgets/unsaved_changes_guard.dart';
 import '../../controllers/auth_controller.dart';
 import 'package:provider/provider.dart';
@@ -10,13 +9,16 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import '../../models/blood_request_model.dart';
 import '../../services/firestore_service.dart';
+import 'request_notification_status_screen.dart';
 
 import '../../utils/validators.dart';
 import '../../utils/input_formatters.dart';
+import '../../utils/feedback.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart';
 import '../../widgets/custom_text_field.dart';
 import '../../widgets/status_badge.dart';
+import '../../widgets/dashboard_components.dart';
 // ✅ NEW — post-submit map redirect
 
 /// ✅ UI POLISH ONLY — every piece of logic below (Firestore save, geo
@@ -200,9 +202,11 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
         latitude: _currentLat,
         longitude: _currentLng,
       );
-      final requestId = await _firestoreService.createBloodRequest(request);
+      final result = await _firestoreService.createBloodRequest(request);
 
       if (mounted) {
+        await AppFeedback.confirmationHaptic();
+        if (!mounted) return;
         setState(() {
           _dirty = false;
           _isLoading = false;
@@ -214,16 +218,19 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
           ),
         );
 
-        // The map lets the receiver inspect compatible donors and widen the
-        // search radius without creating another request.
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
             builder:
-                (_) => NearbyDonorsMapScreen(
-                  requestId: requestId,
+                (_) => RequestNotificationStatusScreen(
+                  requestId: result['id'] as String,
                   bloodGroup: _selectedBloodGroup,
-                  unitsNeeded: units,
+                  units: units,
+                  initialNotifiedCount:
+                      (result['notifiedCount'] as num?)?.toInt() ?? 0,
+                  initialRadiusKm: (result['radiusKm'] as num?)?.toInt(),
+                  initialStatus:
+                      result['notificationStatus'] as String? ?? 'pending',
                 ),
           ),
         );
@@ -308,6 +315,35 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
                         ],
                       ),
                     ),
+                    if (_isLoading) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: Row(
+                            children: [
+                              const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Text(
+                                  dashboardText(
+                                    context,
+                                    'Donors notified: matching and sending alerts…',
+                                    'اطلاع دیے گئے عطیہ دہندگان: تلاش اور اطلاع جاری ہے…',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: AppSpacing.xl),
 
                     _sectionTitle('Patient Information'),
@@ -560,10 +596,14 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
             final selected = _selectedBloodGroup == bg;
             return GestureDetector(
               onTap:
-                  () => setState(() {
-                    _selectedBloodGroup = bg;
-                    _dirty = true;
-                  }),
+                  () async {
+                    await AppFeedback.selectionHaptic();
+                    if (!mounted) return;
+                    setState(() {
+                      _selectedBloodGroup = bg;
+                      _dirty = true;
+                    });
+                  },
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.md,
@@ -603,10 +643,14 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
             final selected = _selectedUrgency == u;
             return GestureDetector(
               onTap:
-                  () => setState(() {
-                    _selectedUrgency = u;
-                    _dirty = true;
-                  }),
+                  () async {
+                    await AppFeedback.selectionHaptic();
+                    if (!mounted) return;
+                    setState(() {
+                      _selectedUrgency = u;
+                      _dirty = true;
+                    });
+                  },
               child: Opacity(
                 opacity: selected ? 1 : 0.55,
                 child: UrgencyBadge(urgency: u),

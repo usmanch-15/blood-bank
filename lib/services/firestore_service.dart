@@ -1,4 +1,5 @@
 import 'workflow_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/user_model.dart';
@@ -72,7 +73,9 @@ class FirestoreService {
 
   // ==================== BLOOD REQUEST ====================
 
-  Future<String> createBloodRequest(BloodRequestModel request) async {
+  Future<Map<String, dynamic>> createBloodRequest(
+    BloodRequestModel request,
+  ) async {
     try {
       final id =
           request.id.isEmpty
@@ -87,8 +90,18 @@ class FirestoreService {
         ...data,
         'requestId': id,
       });
-      return result['id'] as String;
+      if (kDebugMode) {
+        debugPrint(
+          '[blood-request] creation completed workflow=createBloodRequest',
+        );
+      }
+      return result;
     } catch (e) {
+      if (kDebugMode) {
+        debugPrint(
+          '[blood-request] creation failed errorType=${e.runtimeType}',
+        );
+      }
       throw FirestoreException('Error creating blood request: $e');
     }
   }

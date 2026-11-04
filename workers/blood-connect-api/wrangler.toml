@@ -6,6 +6,15 @@ compatibility_date = "2025-11-18"
 ALLOWED_ORIGINS = "http://localhost:5000,http://127.0.0.1:5000"
 FIREBASE_PROJECT_ID = "blood-bank-98037"
 ENVIRONMENT = "production"
+INCLUDE_SAME_CITY_DONORS_WITHOUT_LOCATION = "true"
+REQUEST_NOTIFY_SCOPE = "nationwide"
+MAX_DONORS_NOTIFIED_PER_REQUEST = "50"
+MAX_REQUESTS_PER_DONOR_PER_DAY = "5"
+REQUEST_NOTIFY_BATCH_SIZE = "10"
+SOS_CALL_COOLDOWN_HOURS = "24"
+SOS_MAX_CALLS_PER_ALERT = "20"
+SOS_VOICE_CALLS_ENABLED = "false"
+TWILIO_WEBHOOK_BASE_URL = "https://blood-connect-api.usman4009797.workers.dev"
 
 [triggers]
 crons = ["*/15 * * * *"]

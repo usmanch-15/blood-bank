@@ -5,6 +5,9 @@ import '../../services/settings_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/input_formatters.dart';
 import '../../utils/validators.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/responsive_page_content.dart';
+import '../../constants/app_spacing.dart';
 
 /// ✅ NEW — Change Email screen.
 /// Sends a confirmation link to the new address; the email only actually
@@ -36,6 +39,8 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    await AppFeedback.confirmationHaptic();
+    if (!mounted) return;
     setState(() => _isLoading = true);
 
     try {
@@ -69,15 +74,27 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
         default:
           message = e.message ?? AppLocalizations.of(context).operationFailed;
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: SnackBarAction(
+            label: AppLocalizations.of(context).retry,
+            onPressed: _submit,
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).operationFailed),
+          action: SnackBarAction(
+            label: AppLocalizations.of(context).retry,
+            onPressed: _submit,
+          ),
+        ),
+      );
     }
   }
 
@@ -92,11 +109,13 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         foregroundColor: Theme.of(context).colorScheme.onSurface,
       ),
-      body:
-          _sent
-              ? _buildConfirmationSent(context)
-              : SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+      body: ResponsivePageContent(
+        maxWidth: 560,
+        child:
+            _sent
+                ? _buildConfirmationSent(context)
+                : SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.xl),
                 child: Form(
                   key: _formKey,
                   autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -105,10 +124,7 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
                     children: [
                       Text(
                         AppLocalizations.of(context).currentEmail(currentEmail),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 20),
                       TextFormField(
@@ -118,8 +134,7 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
                         decoration: InputDecoration(
                           labelText:
                               AppLocalizations.of(context).newEmailAddress,
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.email_outlined),
+                          prefixIcon: const Icon(Icons.email_outlined),
                         ),
                         validator: (v) {
                           final formatError = AppValidators.validateEmail(v);
@@ -144,7 +159,6 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
                         decoration: InputDecoration(
                           labelText:
                               AppLocalizations.of(context).currentPassword,
-                          border: const OutlineInputBorder(),
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: IconButton(
                             icon: Icon(
@@ -169,24 +183,14 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
                       const SizedBox(height: 8),
                       Text(
                         AppLocalizations.of(context).emailChangeSecurityNote,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 24),
                       SizedBox(
                         width: double.infinity,
                         height: 50,
-                        child: ElevatedButton(
+                        child: FilledButton(
                           onPressed: _isLoading ? null : _submit,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryRed,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
                           child:
                               _isLoading
                                   ? const SizedBox(
@@ -208,6 +212,7 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
                   ),
                 ),
               ),
+      ),
     );
   }
 
@@ -226,7 +231,7 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
             const SizedBox(height: 16),
             Text(
               AppLocalizations.of(context).confirmationLinkSent,
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 8),
             Text(
@@ -234,15 +239,11 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
                 context,
               ).emailChangeConfirmation(_newEmailController.text.trim()),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 24),
-            ElevatedButton(
+            FilledButton(
               onPressed: () => Navigator.pop(context),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryRed,
-                foregroundColor: Colors.white,
-              ),
               child: Text(AppLocalizations.of(context).done),
             ),
           ],

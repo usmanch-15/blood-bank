@@ -11,7 +11,12 @@ function isInvalidRegistrationToken(errorBody) {
   return message.includes('UNREGISTERED') || message.includes('NOT_FOUND');
 }
 
-export async function sendPush(env, token, payload, fetchImpl = fetch) {
+export async function sendPush(
+  env,
+  token,
+  payload,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+) {
   const projectId = String(env.FIREBASE_PROJECT_ID || '');
   if (!projectId) throw new Error('Firebase project configuration is missing.');
 

@@ -24,9 +24,12 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
   final _form = GlobalKey<FormState>();
   final _submissionId =
       FirebaseFirestore.instance.collection('sosRequests').doc().id;
-  final _hospital = TextEditingController(), _phone = TextEditingController();
+  final _hospital = TextEditingController(),
+      _address = TextEditingController(),
+      _phone = TextEditingController();
   final _hospitalFocusNode = FocusNode();
   LatLng? _point;
+  bool _hasVerifiedPhone = false;
   String _hospitalAddress = '';
   String _group = 'O+', _urgency = 'critical';
   String? _error;
@@ -37,19 +40,73 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
   void initState() {
     super.initState();
     _loadPhone();
+    _loadSosDefaults();
   }
 
   Future<void> _loadPhone() async {
     try {
-      final phone = await SettingsService().getPhoneOnce();
-      if (mounted && _phone.text.isEmpty) _phone.text = phone ?? '';
-    } catch (_) {}
+      final phone = await SettingsService().getVerifiedPhoneOnce();
+      if (!mounted) return;
+      setState(() {
+        _hasVerifiedPhone = phone != null;
+        if (phone != null && _phone.text.isEmpty) _phone.text = phone;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () =>
+              _error =
+                  'Could not load your saved phone. ${AppFeedback.message(error)}',
+        );
+      }
+    }
+  }
+
+  Future<void> _loadSosDefaults() async {
+    try {
+      final profile = await SettingsService().getProfileOnce();
+      final data = profile.data();
+      if (data == null || !mounted) return;
+      final group = data['bloodGroup'];
+      final latitude = data['latitude'];
+      final longitude = data['longitude'];
+      setState(() {
+        if (group is String &&
+            [
+              'A+',
+              'A-',
+              'B+',
+              'B-',
+              'AB+',
+              'AB-',
+              'O+',
+              'O-',
+            ].contains(group)) {
+          _group = group;
+        }
+        if (latitude is num && longitude is num) {
+          _point = LatLng(latitude.toDouble(), longitude.toDouble());
+          _hospital.text = 'Emergency meeting point';
+        }
+        _address.text = (data['address'] ?? data['location'] ?? '').toString();
+        _hospitalAddress = _address.text;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error =
+              'Could not load your saved emergency location. '
+              '${AppFeedback.message(error)}';
+        });
+      }
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     _hospital.dispose();
+    _address.dispose();
     _hospitalFocusNode.dispose();
     _phone.dispose();
     super.dispose();
@@ -66,6 +123,7 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
       setState(() {
         _point = selection.point;
         _hospital.text = selection.hospitalName;
+        _address.text = selection.address;
         _hospitalAddress = selection.address;
       });
       if (selection.hospitalName.isEmpty) {
@@ -74,7 +132,7 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
     }
   }
 
-  void _start() {
+  Future<void> _confirmAndStart() async {
     if (_sending || _count > 0) return;
     if (!_form.currentState!.validate()) return;
     if (_point == null) {
@@ -83,6 +141,39 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
       );
       return;
     }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: Text(
+              dashboardText(
+                context,
+                'Confirm emergency SOS',
+                'ہنگامی ایس او ایس کی تصدیق کریں',
+              ),
+            ),
+            content: Text(
+              dashboardText(
+                context,
+                'Send an urgent $_group blood alert for ${_hospital.text.trim()}? A 10-second cancel countdown starts next.',
+                'کیا ${_hospital.text.trim()} کے لیے $_group خون کا فوری الرٹ بھیجنا ہے؟ اس کے بعد 10 سیکنڈ کی منسوخی کی گنتی شروع ہوگی۔',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(dashboardText(context, 'Cancel', 'منسوخ کریں')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(dashboardText(context, 'Continue', 'جاری رکھیں')),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true || !mounted) return;
+    await AppFeedback.confirmationHaptic();
+    if (!mounted) return;
     setState(() {
       _count = 10;
       _error = null;
@@ -127,7 +218,14 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
         );
       }
     } catch (e) {
-      if (mounted) setState(() => _error = AppFeedback.message(e));
+      if (mounted) {
+        setState(
+          () =>
+              _error =
+                  'SOS could not be confirmed. ${AppFeedback.message(e)} '
+                  'Check your connection and backend configuration, then retry.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -223,29 +321,120 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
           ),
           const SizedBox(height: 16),
           TextFormField(
-            controller: _phone,
-            keyboardType: TextInputType.phone,
-            inputFormatters: AppInputFormatters.phone,
+            controller: _address,
+            maxLength: 300,
+            maxLines: 2,
             decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).contactNumber,
+              labelText: dashboardText(
+                context,
+                'Hospital / area address',
+                'ہسپتال / علاقے کا پتہ',
+              ),
             ),
-            validator: AppValidators.validatePhone,
+            onChanged: (value) => _hospitalAddress = value.trim(),
             enabled: !_sending && _count == 0,
           ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _sending || _count > 0 ? null : _pick,
-            icon: const Icon(Icons.pin_drop),
-            label: Text(
-              _point == null
-                  ? 'Select emergency location'
-                  : 'Meeting point confirmed — change',
+          const SizedBox(height: 16),
+          if (!_hasVerifiedPhone)
+            TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              inputFormatters: AppInputFormatters.phone,
+              decoration: InputDecoration(
+                labelText: AppLocalizations.of(context).contactNumber,
+                helperText: dashboardText(
+                  context,
+                  'A contact number is needed. Verify your saved number in phone settings to skip typing it.',
+                  'رابطہ نمبر ضروری ہے۔ درج کرنے سے بچنے کے لیے فون کی ترتیبات میں اپنے محفوظ نمبر کی تصدیق کریں۔',
+                ),
+              ),
+              validator: AppValidators.validatePhone,
+              enabled: !_sending && _count == 0,
+            )
+          else
+            ListTile(
+              leading: const Icon(Icons.verified_user_outlined),
+              title: Text(
+                dashboardText(
+                  context,
+                  'Verified contact will be used',
+                  'تصدیق شدہ رابطہ استعمال ہوگا',
+                ),
+              ),
             ),
-          ),
+          const SizedBox(height: 12),
+          if (_point == null)
+            Card(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: ListTile(
+                leading: const Icon(Icons.location_off_outlined),
+                title: Text(
+                  dashboardText(
+                    context,
+                    'Emergency location is missing',
+                    'ہنگامی مقام موجود نہیں',
+                  ),
+                ),
+                subtitle: Text(
+                  dashboardText(
+                    context,
+                    'Choose the hospital or meeting point so nearby donors can be matched.',
+                    'قریبی عطیہ دہندگان کی تلاش کے لیے ہسپتال یا ملاقات کی جگہ منتخب کریں۔',
+                  ),
+                ),
+                trailing: IconButton(
+                  onPressed: _sending || _count > 0 ? null : _pick,
+                  tooltip: dashboardText(
+                    context,
+                    'Select emergency location',
+                    'ہنگامی مقام منتخب کریں',
+                  ),
+                  icon: const Icon(Icons.pin_drop),
+                ),
+              ),
+            )
+          else
+            OutlinedButton.icon(
+              onPressed: _sending || _count > 0 ? null : _pick,
+              icon: const Icon(Icons.pin_drop),
+              label: Text(
+                dashboardText(
+                  context,
+                  'Meeting point confirmed — change',
+                  'ملاقات کی جگہ منظور — تبدیل کریں',
+                ),
+              ),
+            ),
           if (_error != null)
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            Column(
+              children: [
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  textAlign: TextAlign.center,
+                ),
+                if (_error!.contains('SOS could not be confirmed'))
+                  TextButton(
+                    onPressed: _sending ? null : _confirmAndStart,
+                    child: Text(
+                      dashboardText(context, 'Retry', 'دوبارہ کوشش کریں'),
+                    ),
+                  )
+                else
+                  TextButton(
+                    onPressed: () {
+                      _loadPhone();
+                      _loadSosDefaults();
+                    },
+                    child: Text(
+                      dashboardText(
+                        context,
+                        'Retry loading saved details',
+                        'محفوظ تفصیل دوبارہ لوڈ کریں',
+                      ),
+                    ),
+                  ),
+              ],
             ),
           if (_count > 0) ...[
             Text('Sending in $_count seconds', textAlign: TextAlign.center),
@@ -257,9 +446,32 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
               child: Text(AppLocalizations.of(context).cancel),
             ),
           ] else
-            FilledButton(
-              onPressed: _sending ? null : _start,
-              child: Text(_sending ? 'Saving SOS…' : 'Start SOS countdown'),
+            Semantics(
+              button: true,
+              label: dashboardText(
+                context,
+                'Send emergency SOS',
+                'ہنگامی ایس او ایس بھیجیں',
+              ),
+              child: FilledButton.icon(
+                onPressed: _sending ? null : _confirmAndStart,
+                icon: const Icon(Icons.sos),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(72),
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                  textStyle: Theme.of(context).textTheme.titleLarge,
+                ),
+                label: Text(
+                  _sending
+                      ? dashboardText(
+                        context,
+                        'Saving SOS…',
+                        'ایس او ایس محفوظ ہو رہا ہے…',
+                      )
+                      : dashboardText(context, 'Send SOS', 'ایس او ایس بھیجیں'),
+                ),
+              ),
             ),
           TextButton(
             onPressed:

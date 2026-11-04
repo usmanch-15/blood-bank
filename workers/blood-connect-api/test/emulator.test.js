@@ -176,11 +176,23 @@ test('Stage 1 creates requests, idempotently accepts same IDs, and rejects recen
   const input = stage1Request('stage1-created');
   assert.deepEqual(
     await callWorkflow('createBloodRequest', identity(stage1Receiver.uid), input, env),
-    { id: 'stage1-created', notificationStatus: 'complete' },
+    {
+      id: 'stage1-created',
+      notificationStatus: 'complete',
+      notifiedCount: 1,
+      remaining: 0,
+      radiusKm: 10,
+    },
   );
   assert.deepEqual(
     await callWorkflow('createBloodRequest', identity(stage1Receiver.uid), input, env),
-    { id: 'stage1-created', notificationStatus: 'complete' },
+    {
+      id: 'stage1-created',
+      notificationStatus: 'complete',
+      notifiedCount: 1,
+      remaining: 0,
+      radiusKm: 10,
+    },
   );
   await assert.rejects(
     callWorkflow('createBloodRequest', identity(stage1Receiver.uid), stage1Request('stage1-duplicate'), env),
@@ -205,7 +217,13 @@ test('Stage 1 returns the persisted request when FCM configuration fails and ret
     input,
     envWithoutMessagingCredentials,
   );
-  assert.deepEqual(first, { id: 'stage1-notification-retry', notificationStatus: 'pending' });
+  assert.deepEqual(first, {
+    id: 'stage1-notification-retry',
+    notificationStatus: 'pending',
+    notifiedCount: 0,
+    remaining: 1,
+    radiusKm: 10,
+  });
   assert.equal((await db.doc('blood_requests/stage1-notification-retry').get()).exists, true);
   assert.equal((await db.collection('blood_requests/stage1-notification-retry/events').get()).size, 1);
   const retry = await callWorkflow(
@@ -214,7 +232,13 @@ test('Stage 1 returns the persisted request when FCM configuration fails and ret
     input,
     envWithoutMessagingCredentials,
   );
-  assert.deepEqual(retry, { id: 'stage1-notification-retry', notificationStatus: 'pending' });
+  assert.deepEqual(retry, {
+    id: 'stage1-notification-retry',
+    notificationStatus: 'pending',
+    notifiedCount: 0,
+    remaining: 1,
+    radiusKm: 10,
+  });
   assert.equal((await db.collection('blood_requests/stage1-notification-retry/events').get()).size, 1);
   assert.deepEqual(
     (await db.doc('blood_requests/stage1-notification-retry').get()).data().notifiedDonors,
@@ -480,11 +504,11 @@ test('Stage 1 manual request notifications enforce owner access and deduplicate 
   );
   assert.deepEqual(
     await callWorkflow('notifyRequest', identity(stage1Receiver.uid), input, env),
-    { count: 1, remaining: 0 },
+    { count: 1, totalNotifiedCount: 1, remaining: 0 },
   );
   assert.deepEqual(
     await callWorkflow('notifyRequest', identity(stage1Receiver.uid), input, env),
-    { count: 0, remaining: 0 },
+    { count: 0, totalNotifiedCount: 1, remaining: 0 },
   );
   assert.deepEqual(
     (await db.doc('blood_requests/stage1-notify').get()).data().notifiedDonors,
@@ -558,6 +582,60 @@ test('Stage 3A SOS saves, matches at configured radius, notifies once, authorize
   );
   assert.equal((await db.doc(`sosRequests/${created.id}`).get()).data().status, 'cancelled');
   assert.equal((await db.doc(`blood_requests/${created.requestId}`).get()).data().status, 'cancelled');
+});
+
+test('Worker creates an accepted-participant call and handles its incoming push without Functions', async () => {
+  const voiceEnv = {
+    ...env,
+    AGORA_APP_ID: 'a'.repeat(32),
+    AGORA_APP_CERTIFICATE: 'b'.repeat(32),
+  };
+  await assert.rejects(
+    callWorkflow('createVoiceCallSession', identity(receiver.uid), {
+      requestId: 'stage2-request',
+      calleeId: outsider.uid,
+    }, voiceEnv),
+    { code: 'permission-denied' },
+  );
+
+  let sessionId;
+  try {
+    const created = await callWorkflow('createVoiceCallSession', identity(receiver.uid), {
+      requestId: 'stage2-request',
+      calleeId: donor.uid,
+    }, voiceEnv);
+    sessionId = created.sessionId;
+    assert.equal(created.appId, voiceEnv.AGORA_APP_ID);
+    assert.equal(created.status, 'ringing');
+    assert.ok(created.token.startsWith(`006${voiceEnv.AGORA_APP_ID}`));
+
+    const session = (await db.doc(`callSessions/${sessionId}`).get()).data();
+    assert.deepEqual(session.participantIds, [receiver.uid, donor.uid]);
+    assert.equal(session.status, 'ringing');
+
+    const incoming = (await db.doc(`notifications/call_${sessionId}`).get()).data();
+    assert.equal(incoming.type, 'incoming_call');
+    assert.equal(incoming.pushSentDirectly, true);
+    assert.equal(incoming.pushStatus, 'no_token');
+
+    const donorToken = await callWorkflow('getVoiceCallToken', identity(donor.uid), {
+      sessionId,
+    }, voiceEnv);
+    assert.equal(donorToken.channel, created.channel);
+    assert.equal(donorToken.status, 'ringing');
+    await callWorkflow('updateVoiceCallSession', identity(donor.uid), {
+      sessionId,
+      status: 'accepted',
+    }, voiceEnv);
+    assert.equal((await db.doc(`callSessions/${sessionId}`).get()).data().status, 'accepted');
+  } finally {
+    if (sessionId) {
+      await Promise.all([
+        db.doc(`callSessions/${sessionId}`).delete(),
+        db.doc(`notifications/call_${sessionId}`).delete(),
+      ]);
+    }
+  }
 });
 
 test('Stage 3A donation confirmation, history, acknowledgement, dispute, and contact denial work', async () => {

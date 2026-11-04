@@ -209,7 +209,11 @@ class PushNavigationService {
         return;
       }
       if (type == 'donor_invite' && validId) {
-        navigator.push(MaterialPageRoute(builder: (_) => RequestTrackingScreen(requestId: relatedId)));
+        navigator.push(
+          MaterialPageRoute(
+            builder: (_) => RequestTrackingScreen(requestId: relatedId),
+          ),
+        );
         return;
       }
       if ([
@@ -233,7 +237,8 @@ class PushNavigationService {
           !relatedId.contains('/')) {
         navigator.push(
           MaterialPageRoute(
-            builder: (_) => SosAlertDetailScreen(requestId: relatedId),
+            builder: (_) => SosAlertDetailScreen(sosId: relatedId),
+            fullscreenDialog: true,
           ),
         );
         return;

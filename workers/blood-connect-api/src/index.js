@@ -1,5 +1,11 @@
 import { bearerToken, verifyFirebaseIdToken, verifyLocalEmulatorToken } from './firebase_auth.js';
-import { expireOpenRequestsForWorker, callWorkflow } from './workflows.js';
+import {
+  expireOpenRequestsForWorker,
+  callWorkflow,
+  handleSosTwilioCallback,
+} from './workflows.js';
+import { FirestoreRestClient } from './firestore_rest.js';
+import { hasValidTwilioSignature, voiceAcknowledgement, voicePrompt } from './twilio.js';
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status,
@@ -12,13 +18,14 @@ function cors(request, env) {
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean);
-  const headers = {
-    'access-control-allow-methods': 'GET,POST,OPTIONS',
-    'access-control-allow-headers': 'Authorization,Content-Type',
-    'access-control-max-age': '86400',
-    vary: 'Origin',
-  };
-  if (allowed.includes(origin)) headers['access-control-allow-origin'] = origin;
+  const isAllowed = allowed.includes(origin)
+    || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  const headers = { vary: 'Origin' };
+  if (isAllowed) {
+    headers['access-control-allow-origin'] = origin;
+    headers['access-control-allow-headers'] = 'Authorization,Content-Type';
+    headers['access-control-allow-methods'] = 'POST, OPTIONS';
+  }
   return headers;
 }
 
@@ -68,6 +75,56 @@ function statusFor(error) {
   return 500;
 }
 
+const TWILIO_ROUTES = new Set([
+  '/twilio/voice',
+  '/twilio/voice/response',
+  '/twilio/status',
+]);
+
+async function handleTwilioRequest(request, env, url) {
+  if (!TWILIO_ROUTES.has(url.pathname)) return null;
+  const respond = (body, status, contentType = 'text/plain; charset=utf-8') =>
+    new Response(body, { status, headers: { 'content-type': contentType } });
+  if (request.method !== 'POST') return respond('Method not allowed.', 405);
+  if (!env.TWILIO_AUTH_TOKEN || !env.TWILIO_WEBHOOK_BASE_URL) {
+    return respond('Twilio webhook is not configured.', 503);
+  }
+  if (!request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded')) {
+    return respond('Invalid callback format.', 400);
+  }
+  const body = await request.text();
+  if (body.length > 32_768) return respond('Callback is too large.', 413);
+  const parameters = new URLSearchParams(body);
+  if (!await hasValidTwilioSignature(request, parameters, env)) {
+    return respond('Invalid Twilio signature.', 403);
+  }
+
+  try {
+    const db = new FirestoreRestClient(env);
+    db.operation = 'twilioSosCallback';
+    const result = await handleSosTwilioCallback(db, env, url.pathname, parameters);
+    console.info('[sos] Twilio callback processed', {
+      route: url.pathname,
+      resultType: result.type,
+      callStatus: parameters.get('CallStatus') || undefined,
+      accepted: result.type === 'acknowledgement' ? result.accepted : undefined,
+    });
+    if (result.type === 'voice') {
+      return respond(voicePrompt(env, result.sosId, result.donorId), 200, 'application/xml; charset=utf-8');
+    }
+    if (result.type === 'acknowledgement') {
+      return respond(voiceAcknowledgement(result.accepted), 200, 'application/xml; charset=utf-8');
+    }
+    return new Response(null, { status: 204 });
+  } catch (error) {
+    const status = statusFor(error);
+    if (status >= 500) {
+      console.error('[sos] Twilio callback failed', { errorType: error.name || 'Error' });
+    }
+    return respond(status >= 500 ? 'Callback failed.' : 'Callback rejected.', status);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const headers = cors(request, env);
@@ -76,6 +133,8 @@ export default {
     if (url.pathname === '/health' && request.method === 'GET') {
       return json({ ok: true }, 200, headers);
     }
+    const twilioResponse = await handleTwilioRequest(request, env, url);
+    if (twilioResponse) return twilioResponse;
 
     try {
       if (request.method !== 'POST' || !/^\/call\/[A-Za-z][A-Za-z0-9]*$/.test(url.pathname)) {
@@ -92,7 +151,11 @@ export default {
       return json({ result }, 200, headers);
     } catch (error) {
       const status = statusFor(error);
-      if (status >= 500) console.error('Blood Connect Worker request failed:', error.message);
+      if (status >= 500) {
+        console.error('Blood Connect Worker request failed:', {
+          errorType: error.name || 'Error',
+        });
+      }
       const code = error.code || (status === 401 ? 'unauthenticated' : 'internal');
       const message = status >= 500 ? 'The server could not complete this request.' : error.message;
       return json({ error: { code, message } }, status, headers);
@@ -101,7 +164,9 @@ export default {
 
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(expireOpenRequestsForWorker(env).catch((error) => {
-      console.error('Blood Connect request expiry job failed:', error.message);
+      console.error('Blood Connect request expiry job failed:', {
+        errorType: error.name || 'Error',
+      });
       throw error;
     }));
   },

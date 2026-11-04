@@ -18,7 +18,11 @@ function unauthorized(message) {
   return error;
 }
 
-export async function verifyFirebaseIdToken(token, env, fetchImpl = fetch) {
+export async function verifyFirebaseIdToken(
+  token,
+  env,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+) {
   if (!token || typeof token !== 'string') throw unauthorized('Missing bearer token.');
   const parts = token.split('.');
   if (parts.length !== 3) throw unauthorized('Malformed bearer token.');
@@ -62,6 +66,9 @@ export async function verifyFirebaseIdToken(token, env, fetchImpl = fetch) {
     return {
       uid: verified.payload.sub,
       email: typeof verified.payload.email === 'string' ? verified.payload.email : null,
+      phoneNumber: typeof verified.payload.phone_number === 'string'
+        ? verified.payload.phone_number
+        : null,
     };
   } catch {
     throw unauthorized('Invalid Firebase ID token signature or claims.');
@@ -102,5 +109,9 @@ export function verifyLocalEmulatorToken(token, env) {
     throw unauthorized('Invalid emulator ID token claims.');
   }
   if (parts[2] !== '') throw unauthorized('Unsigned emulator token has a signature.');
-  return { uid: payload.sub, email: typeof payload.email === 'string' ? payload.email : null };
+  return {
+    uid: payload.sub,
+    email: typeof payload.email === 'string' ? payload.email : null,
+    phoneNumber: typeof payload.phone_number === 'string' ? payload.phone_number : null,
+  };
 }

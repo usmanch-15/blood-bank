@@ -86,6 +86,10 @@ exports.notifyNearbyDonorsOnSOS = onDocumentCreated(
         break;
       }
     }
+    console.info('[sos-notifications] donor search completed', {
+      donorCount: donorIds.length,
+      radiusKm,
+    });
     const canSend=await db.runTransaction(async tx=>{
       const current=(await tx.get(sosRef)).data();
       const root=current?.requestId?(await tx.get(db.doc(`blood_requests/${current.requestId}`))).data():null;
@@ -100,6 +104,10 @@ exports.notifyNearbyDonorsOnSOS = onDocumentCreated(
       title: "🚨 SOS Blood Request",
       body: `Urgent: ${sos.bloodGroup} blood needed nearby. Tap to view.`,
       data: { type: "sosAlerts", relatedId: event.params.sosId },
+    });
+    console.info('[sos-notifications] push dispatch completed', {
+      donorCount: donorIds.length,
+      pushSentCount: result.sent,
     });
 
     // Push fail hui un donors ke liye SMS fallback try karo

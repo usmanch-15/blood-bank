@@ -42,6 +42,7 @@ class _FadeInAnimationState extends State<FadeInAnimation>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return FadeTransition(opacity: _opacity, child: widget.child);
   }
 }
@@ -92,6 +93,7 @@ class _SlideInAnimationState extends State<SlideInAnimation>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return SlideTransition(
       position: _offset,
       child: FadeTransition(opacity: _opacity, child: widget.child),
@@ -138,6 +140,7 @@ class _ScaleInAnimationState extends State<ScaleInAnimation>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return ScaleTransition(scale: _scale, child: widget.child);
   }
 }
@@ -178,6 +181,16 @@ class _PulseAnimationState extends State<PulseAnimation>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
@@ -185,6 +198,7 @@ class _PulseAnimationState extends State<PulseAnimation>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return ScaleTransition(scale: _scale, child: widget.child);
   }
 }
@@ -228,6 +242,7 @@ class _BounceAnimationState extends State<BounceAnimation>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return ScaleTransition(scale: _scale, child: widget.child);
   }
 }

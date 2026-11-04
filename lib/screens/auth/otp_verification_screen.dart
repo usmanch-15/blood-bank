@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../l10n/app_localizations.dart';
-import '../../constants/app_colors.dart';
 import '../../services/auth_service.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/responsive_page_content.dart';
+import '../../constants/app_spacing.dart';
 
 /// Standalone phone-number OTP verification screen.
 /// Firebase Console mein Authentication -> Sign-in method -> Phone
@@ -61,7 +63,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       onError: (err) {
         if (!mounted) return;
         setState(() {
-          _error = err;
+          _error = AppLocalizations.of(context).otpVerifyFailed;
           _isLoading = false;
         });
       },
@@ -72,7 +74,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         } catch (e) {
           if (mounted) {
             setState(() {
-              _error = e.toString();
+              _error = AppLocalizations.of(context).otpVerifyFailed;
               _isLoading = false;
             });
           }
@@ -83,9 +85,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
   Future<void> _verifyCode() async {
     if (_verificationId == null || _codeController.text.trim().length < 6) {
-      setState(() => _error = 'Poora 6-digit code darj karein.');
+      setState(() => _error = AppLocalizations.of(context).otpInvalidCode);
       return;
     }
+    await AppFeedback.confirmationHaptic();
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -100,7 +104,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = AppLocalizations.of(context).otpVerifyFailed;
         _isLoading = false;
       });
     }
@@ -116,77 +120,84 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context).verifyPhone),
-        backgroundColor: AppColors.primaryRed,
-        foregroundColor: Colors.white,
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 20),
-            Icon(Icons.sms_outlined, size: 56, color: AppColors.primaryRed),
-            const SizedBox(height: 16),
-            Text(
-              _codeSent
-                  ? 'Enter the 6-digit code sent to ${widget.phoneNumber}'
-                  : 'Sending code to ${widget.phoneNumber}...',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 15),
+      appBar: AppBar(title: Text(AppLocalizations.of(context).verifyPhone)),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.xxl),
+          child: ResponsivePageContent(
+            maxWidth: 480,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: AppSpacing.lg),
+                Icon(Icons.sms_outlined, size: AppSpacing.iconXl),
+                const SizedBox(height: AppSpacing.lg),
+                Text(
+                  _codeSent
+                      ? AppLocalizations.of(
+                        context,
+                      ).otpCodeSent(widget.phoneNumber)
+                      : AppLocalizations.of(
+                        context,
+                      ).otpSendingCode(widget.phoneNumber),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyLarge,
+                ),
+                const SizedBox(height: AppSpacing.xxl),
+                TextField(
+                  controller: _codeController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  maxLength: 6,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge,
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: AppLocalizations.of(context).verificationCode,
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.xl),
+                FilledButton(
+                  onPressed: _isLoading ? null : _verifyCode,
+                  child:
+                      _isLoading
+                          ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
+                          )
+                          : Text(AppLocalizations.of(context).verify),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextButton(
+                  onPressed:
+                      _isLoading || _resendSeconds > 0
+                          ? null
+                          : () async {
+                            await AppFeedback.selectionHaptic();
+                            if (mounted) await _sendCode();
+                          },
+                  child: Text(
+                    _resendSeconds > 0
+                        ? AppLocalizations.of(context).resendIn(_resendSeconds)
+                        : AppLocalizations.of(context).resendCode,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 24),
-            TextField(
-              controller: _codeController,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              maxLength: 6,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 22, letterSpacing: 8),
-              decoration: InputDecoration(
-                counterText: '',
-                border: OutlineInputBorder(),
-                hintText: AppLocalizations.of(context).verificationCode,
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: Colors.red)),
-            ],
-            const SizedBox(height: 20),
-            ElevatedButton(
-              onPressed: _isLoading ? null : _verifyCode,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryRed,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              child:
-                  _isLoading
-                      ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
-                      )
-                      : const Text(
-                        'Verify',
-                        style: TextStyle(color: Colors.white, fontSize: 16),
-                      ),
-            ),
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: _isLoading || _resendSeconds > 0 ? null : _sendCode,
-              child: Text(
-                _resendSeconds > 0
-                    ? 'Resend in $_resendSeconds s'
-                    : 'Resend Code',
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

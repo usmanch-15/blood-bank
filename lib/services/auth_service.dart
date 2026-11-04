@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../utils/account_policy.dart';
+import '../utils/firestore_diagnostics.dart';
 import '../utils/validators.dart';
 import 'notification_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -36,9 +37,20 @@ class AuthService {
       // ✅ admin approval is no longer required before login, so this is
       // now how admins see real activity: a timestamp of each user's most
       // recent successful login, shown in AdminWebUsers.
-      await _firestore.collection('users').doc(credential.user!.uid).update({
-        'lastLoginAt': FieldValue.serverTimestamp(),
-      });
+      final userPath = 'users/${credential.user!.uid}';
+      try {
+        await _firestore.doc(userPath).update({
+          'lastLoginAt': FieldValue.serverTimestamp(),
+        });
+      } on FirebaseException catch (error) {
+        logFirestorePermissionDenied(
+          error,
+          operation: 'update',
+          path: userPath,
+          fields: const ['lastLoginAt'],
+        );
+        rethrow;
+      }
 
       return credential;
     } on FirebaseAuthException catch (e) {
@@ -124,6 +136,7 @@ class AuthService {
         'isDonor': true,
         'isReceiver': true,
         'isAvailable': true,
+        // Location is opt-in; the donor dashboard prompts them to enable it.
         'locationSharingEnabled': false,
         'bloodGroup': bloodGroup,
         'status': 'approved',
@@ -242,10 +255,20 @@ class AuthService {
 
   // ✅ Firestore se user data lao
   Future<Map<String, dynamic>?> getUserData(String uid) async {
+    final userPath = 'users/$uid';
     try {
-      final doc = await _firestore.collection('users').doc(uid).get();
+      final doc = await _firestore.doc(userPath).get();
       return doc.exists ? doc.data() : null;
     } catch (e) {
+      if (e is FirebaseException) {
+        logFirestorePermissionDenied(
+          e,
+          operation: 'read',
+          path: userPath,
+          fields: const ['role', 'status'],
+        );
+        if (e.code == 'permission-denied') rethrow;
+      }
       throw 'User data load nahi hua: $e';
     }
   }
@@ -347,18 +370,39 @@ class AuthService {
     try {
       await user.reload();
       await user.getIdToken(true);
-      final doc = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .get(const GetOptions(source: Source.server))
-          .timeout(const Duration(seconds: 15));
+      final userPath = 'users/${user.uid}';
+      DocumentSnapshot<Map<String, dynamic>> doc;
+      try {
+        doc = await _firestore
+            .doc(userPath)
+            .get(const GetOptions(source: Source.server))
+            .timeout(const Duration(seconds: 15));
+      } on FirebaseException catch (error) {
+        logFirestorePermissionDenied(
+          error,
+          operation: 'read',
+          path: userPath,
+          fields: const ['email', 'role', 'status'],
+        );
+        rethrow;
+      }
       final data = doc.data();
       if (!AccountPolicy.isActive(data)) {
         throw StateError('This account is unavailable or suspended.');
       }
       final email = _auth.currentUser?.email;
       if (email != null && email != data!['email']) {
-        await doc.reference.update({'email': email});
+        try {
+          await doc.reference.update({'email': email});
+        } on FirebaseException catch (error) {
+          logFirestorePermissionDenied(
+            error,
+            operation: 'update',
+            path: userPath,
+            fields: const ['email'],
+          );
+          rethrow;
+        }
         data['email'] = email;
       }
       await NotificationService().init();

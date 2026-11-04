@@ -19,6 +19,7 @@ service cloud.firestore {
       return d.name is string && d.name.size() >= 2 && d.name.size() <= 100
         && bloodGroup(d.bloodGroup) && d.isDonor is bool && d.isReceiver is bool
         && d.isAvailable is bool && d.locationSharingEnabled is bool
+        && (!d.keys().hasAny(['allowEmergencyPhoneCalls']) || d.allowEmergencyPhoneCalls is bool)
         && (d.role != 'donor' || d.isDonor) && (d.role != 'receiver' || d.isReceiver)
         && (!d.keys().hasAny(['phoneNumber','cnic','fcmToken','phoneVerified']))
         && (d.locationSharingEnabled || (d.latitude == null && d.longitude == null))
@@ -47,7 +48,12 @@ service cloud.firestore {
           'email','name','bloodGroup','role','isDonor','isReceiver','isAvailable','availabilityUpdatedAt',
           'locationSharingEnabled','latitude','longitude','location','locationUpdatedAt',
           'profileImageUrl','address','updatedAt','lastLoginAt','declinedRequestIds',
-          'notificationsEnabled','notificationPrefs']));
+          'notificationsEnabled','notificationPrefs','allowEmergencyPhoneCalls'])
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['allowEmergencyPhoneCalls'])
+          || request.resource.data.allowEmergencyPhoneCalls == false
+          || get(/databases/$(database)/documents/users/$(uid)/private/contact).data
+            .get('phoneNumber', '') == request.auth.token.phone_number));
       allow delete: if false; // Cleanup goes through the authenticated callable.
       match /devices/{deviceId} {
         allow read, delete: if owner(uid) && active();
@@ -134,17 +140,9 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if active()
           && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
-        allow create: if active()
-          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds
-          && !(request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('blockedUserIds', []))
-          && liveChat(conversationId)
-          && request.resource.data.keys().hasOnly(['senderId','body','createdAt'])
-          && request.resource.data.senderId == request.auth.uid
-          && request.resource.data.body is string
-          && request.resource.data.body.size() > 0
-          && request.resource.data.body.size() <= 2000
-          && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        // Worker-authenticated chat writes enforce accepted participation,
+        // blocking, length, and per-user spam limits server-side.
+        allow create, update, delete: if false;
       }
     }
     match /callSessions/{sessionId} {

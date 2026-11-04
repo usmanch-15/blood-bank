@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart'; // ✅ light-touch polish
 import '../../constants/app_constants.dart';
 import '../../services/auth_service.dart';
 import '../../utils/input_formatters.dart';
 import '../../utils/validators.dart';
 import '../../l10n/app_localizations.dart';
+import '../../utils/feedback.dart';
+import '../../utils/app_animations.dart';
+import '../../widgets/responsive_page_content.dart';
+import '../../widgets/dashboard_components.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -14,8 +19,7 @@ class SignUpScreen extends StatefulWidget {
   State<SignUpScreen> createState() => _SignUpScreenState();
 }
 
-class _SignUpScreenState extends State<SignUpScreen>
-    with TickerProviderStateMixin {
+class _SignUpScreenState extends State<SignUpScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
@@ -31,31 +35,30 @@ class _SignUpScreenState extends State<SignUpScreen>
   String? _selectedBloodGroup;
   String _selectedRole = 'donor';
 
-  late AnimationController _fadeCtrl;
-  late AnimationController _slideCtrl;
-  late Animation<double> _fadeAnim;
-  late Animation<Offset> _slideAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-    _slideCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 700),
-    );
-    _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
-    _slideAnim = Tween<Offset>(
-      begin: const Offset(0, 0.06),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _slideCtrl, curve: Curves.easeOutCubic));
-    _fadeCtrl.forward();
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (mounted) _slideCtrl.forward();
-    });
+  String? _localizedValidator(String? error) {
+    if (error == null) return null;
+    const translations = <String, String>{
+      'Name required': 'نام درج کریں',
+      'Name must be at most 100 characters': 'نام زیادہ سے زیادہ 100 حروف کا ہو سکتا ہے',
+      'Enter a valid name using letters and spaces': 'درست نام درج کریں',
+      'Email required': 'ای میل درج کریں',
+      'Enter a valid email': 'درست ای میل درج کریں',
+      'Phone number required': 'فون نمبر درج کریں',
+      'Enter a Pakistani mobile number (03xx xxxxxxx)': 'پاکستانی موبائل نمبر درج کریں',
+      'CNIC must be 13 digits (e.g. 12345-1234567-1)': 'شناختی کارڈ نمبر 13 ہندسوں کا ہونا چاہیے',
+      'Password required': 'پاس ورڈ درج کریں',
+      'Password must be at least 10 characters': 'پاس ورڈ کم از کم 10 حروف کا ہونا چاہیے',
+      'Include an uppercase letter': 'ایک بڑا انگریزی حرف شامل کریں',
+      'Include a lowercase letter': 'ایک چھوٹا انگریزی حرف شامل کریں',
+      'Include a number': 'ایک عدد شامل کریں',
+      'Include a special character': 'ایک خاص علامت شامل کریں',
+      'Confirm your password': 'پاس ورڈ کی تصدیق کریں',
+      'Passwords do not match': 'پاس ورڈ ایک جیسے نہیں ہیں',
+    };
+    final translation = translations[error];
+    return translation == null
+        ? dashboardText(context, error, 'درج کی گئی معلومات درست کریں')
+        : dashboardText(context, error, translation);
   }
 
   @override
@@ -66,13 +69,13 @@ class _SignUpScreenState extends State<SignUpScreen>
     _cnicController.dispose(); // ✅ NEW
     _passwordController.dispose();
     _confirmPasswordController.dispose();
-    _fadeCtrl.dispose();
-    _slideCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _handleSignUp() async {
     if (!_formKey.currentState!.validate()) return;
+    await AppFeedback.confirmationHaptic();
+    if (!mounted) return;
     FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
 
@@ -97,14 +100,22 @@ class _SignUpScreenState extends State<SignUpScreen>
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    e.toString().replaceFirst('Exception: ', ''),
+                    dashboardText(
+                      context,
+                      e.toString().replaceFirst('Exception: ', ''),
+                      'اکاؤنٹ نہیں بن سکا۔ معلومات چیک کر کے دوبارہ کوشش کریں۔',
+                    ),
                     style: const TextStyle(fontSize: 13),
                   ),
                 ),
               ],
             ),
-            backgroundColor: const Color(0xFFC62828),
+            backgroundColor: AppColors.primaryRed,
             behavior: SnackBarBehavior.floating,
+            action: SnackBarAction(
+              label: AppLocalizations.of(context).retry,
+              onPressed: _handleSignUp,
+            ),
             margin: const EdgeInsets.all(AppSpacing.lg),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
@@ -121,85 +132,55 @@ class _SignUpScreenState extends State<SignUpScreen>
     showDialog(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black87,
       builder:
-          (ctx) => Dialog(
-            backgroundColor: const Color(0xFF1A1A1A),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+          (ctx) => AlertDialog(
+            icon: const Icon(
+              Icons.check_circle_outline_rounded,
+              size: 52,
+              color: AppColors.success,
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 78,
-                    height: 78,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: const Color(0xFFFFB300).withValues(alpha: 0.1),
-                      border: Border.all(
-                        color: const Color(0xFFFFB300).withValues(alpha: 0.3),
-                        width: 2,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.check_circle_outline_rounded,
-                      size: 38,
-                      color: Color(0xFFFFB300),
-                    ),
+            contentPadding: const EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              AppSpacing.sm,
+              AppSpacing.xl,
+              AppSpacing.md,
+            ),
+            titlePadding: const EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              AppSpacing.lg,
+              AppSpacing.xl,
+              0,
+            ),
+            actionsPadding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.lg,
+            ),
+            title: Text(
+              AppLocalizations.of(context).registrationSuccessful,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            content: Text(
+              AppLocalizations.of(context).accountReady,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            actions: [
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(context).pop();
+                  },
+                  child: Text(
+                    dashboardText(context, 'Go to Login', 'لاگ ان پر جائیں'),
                   ),
-                  const SizedBox(height: 22),
-                  Text(
-                    AppLocalizations.of(context).registrationSuccessful,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    AppLocalizations.of(context).accountReady,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFF9E9E9E),
-                      height: 1.6,
-                    ),
-                  ),
-                  const SizedBox(height: 26),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        Navigator.of(context).pop();
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFB71C1C),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: const Text(
-                        'Go to Login',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
     );
   }
@@ -214,25 +195,24 @@ class _SignUpScreenState extends State<SignUpScreen>
     );
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0D0D0D),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         children: [
           // Background glow blobs
           Positioned(
             top: -60,
             left: -60,
-            child: _glowBlob(220, const Color(0xFFB71C1C), 0.25),
+            child: _glowBlob(220, AppColors.primaryRed, 0.25),
           ),
           Positioned(
             bottom: 0,
             right: -80,
-            child: _glowBlob(200, const Color(0xFF7B0000), 0.18),
+            child: _glowBlob(200, AppColors.primaryDarkRed, 0.18),
           ),
 
           // Content
           SafeArea(
-            child: FadeTransition(
-              opacity: _fadeAnim,
+            child: FadeInAnimation(
               child: Column(
                 children: [
                   // ── Top bar ──────────────────────────────────────
@@ -256,14 +236,9 @@ class _SignUpScreenState extends State<SignUpScreen>
 
                   Expanded(
                     child: SingleChildScrollView(
-                      padding: EdgeInsets.symmetric(
-                        horizontal:
-                            MediaQuery.sizeOf(context).width > 560
-                                ? (MediaQuery.sizeOf(context).width - 504) / 2
-                                : 24,
-                      ),
-                      child: SlideTransition(
-                        position: _slideAnim,
+                      padding: const EdgeInsets.all(AppSpacing.xxl),
+                      child: ResponsivePageContent(
+                        maxWidth: 504,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -274,27 +249,27 @@ class _SignUpScreenState extends State<SignUpScreen>
                               children: [
                                 _buildMiniLogo(),
                                 const SizedBox(width: 16),
-                                const Expanded(
+                                Expanded(
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        'Create Account',
-                                        style: TextStyle(
-                                          fontSize: 26,
-                                          fontWeight: FontWeight.w800,
-                                          color: Colors.white,
-                                          letterSpacing: -0.5,
+                                        dashboardText(
+                                          context,
+                                          'Create Account',
+                                          'اکاؤنٹ بنائیں',
                                         ),
+                                        style: Theme.of(context).textTheme.headlineSmall,
                                       ),
                                       SizedBox(height: 4),
                                       Text(
-                                        'Join the lifesaving community',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: Color(0xFFBFC6CC),
+                                        dashboardText(
+                                          context,
+                                          'Join the lifesaving community',
+                                          'زندگی بچانے والی کمیونٹی میں شامل ہوں',
                                         ),
+                                        style: Theme.of(context).textTheme.bodySmall,
                                       ),
                                     ],
                                   ),
@@ -312,7 +287,9 @@ class _SignUpScreenState extends State<SignUpScreen>
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   // Full Name
-                                  _buildLabel('Full Name'),
+                                  _buildLabel(
+                                    dashboardText(context, 'Full Name', 'پورا نام'),
+                                  ),
                                   const SizedBox(height: 8),
                                   _buildField(
                                     controller: _nameController,
@@ -321,12 +298,16 @@ class _SignUpScreenState extends State<SignUpScreen>
                                     textInputAction: TextInputAction.next,
                                     autofillHints: const [AutofillHints.name],
                                     inputFormatters: AppInputFormatters.name,
-                                    validator: AppValidators.validateName,
+                                    validator: (value) => _localizedValidator(
+                                      AppValidators.validateName(value),
+                                    ),
                                   ),
                                   const SizedBox(height: 18),
 
                                   // Email
-                                  _buildLabel('Email Address'),
+                                  _buildLabel(
+                                    dashboardText(context, 'Email Address', 'ای میل پتہ'),
+                                  ),
                                   const SizedBox(height: 8),
                                   _buildField(
                                     controller: _emailController,
@@ -336,12 +317,16 @@ class _SignUpScreenState extends State<SignUpScreen>
                                     textInputAction: TextInputAction.next,
                                     autofillHints: const [AutofillHints.email],
                                     inputFormatters: AppInputFormatters.email,
-                                    validator: AppValidators.validateEmail,
+                                    validator: (value) => _localizedValidator(
+                                      AppValidators.validateEmail(value),
+                                    ),
                                   ),
                                   const SizedBox(height: 18),
 
                                   // Phone
-                                  _buildLabel('Phone Number'),
+                                  _buildLabel(
+                                    dashboardText(context, 'Phone Number', 'فون نمبر'),
+                                  ),
                                   const SizedBox(height: 8),
                                   _buildField(
                                     controller: _phoneController,
@@ -353,12 +338,20 @@ class _SignUpScreenState extends State<SignUpScreen>
                                     autofillHints: const [
                                       AutofillHints.telephoneNumber,
                                     ],
-                                    validator: AppValidators.validatePhone,
+                                    validator: (value) => _localizedValidator(
+                                      AppValidators.validatePhone(value),
+                                    ),
                                   ),
                                   const SizedBox(height: 18),
 
                                   // ✅ NEW — CNIC (National ID)
-                                  _buildLabel('CNIC (National ID)'),
+                                  _buildLabel(
+                                    dashboardText(
+                                      context,
+                                      'CNIC (National ID)',
+                                      'شناختی کارڈ نمبر',
+                                    ),
+                                  ),
                                   const SizedBox(height: 8),
                                   _buildField(
                                     controller: _cnicController,
@@ -367,7 +360,9 @@ class _SignUpScreenState extends State<SignUpScreen>
                                     keyboardType: TextInputType.number,
                                     textInputAction: TextInputAction.next,
                                     inputFormatters: AppInputFormatters.cnic,
-                                    validator: AppValidators.validateCnic,
+                                    validator: (value) => _localizedValidator(
+                                      AppValidators.validateCnic(value),
+                                    ),
                                   ),
                                   const SizedBox(height: 4),
                                   Padding(
@@ -381,7 +376,11 @@ class _SignUpScreenState extends State<SignUpScreen>
                                         ),
                                         const SizedBox(width: 6),
                                         Text(
-                                          'Used only to verify identity — kept private.',
+                                          dashboardText(
+                                            context,
+                                            'Used only to verify identity — kept private.',
+                                            'صرف شناخت کی تصدیق کے لیے استعمال ہوگا اور نجی رکھا جائے گا۔',
+                                          ),
                                           style: TextStyle(
                                             fontSize: 11.5,
                                             color: Colors.grey[600],
@@ -422,18 +421,26 @@ class _SignUpScreenState extends State<SignUpScreen>
                                             ),
                                   ),
                                   const SizedBox(height: 18),
-                                  _buildLabel('Blood Group'),
+                                  _buildLabel(
+                                    dashboardText(context, 'Blood Group', 'خون کا گروپ'),
+                                  ),
                                   const SizedBox(height: 8),
                                   _buildDropdown(),
                                   const SizedBox(height: 18),
 
                                   // Password
-                                  _buildLabel('Password'),
+                                  _buildLabel(
+                                    dashboardText(context, 'Password', 'پاس ورڈ'),
+                                  ),
                                   const SizedBox(height: 8),
                                   _buildField(
                                     controller: _passwordController,
                                     hint:
-                                        '10+ characters, uppercase, lowercase, number and symbol',
+                                        dashboardText(
+                                          context,
+                                          '10+ characters, uppercase, lowercase, number and symbol',
+                                          'کم از کم 10 حروف، بڑے اور چھوٹے حروف، عدد اور علامت',
+                                        ),
                                     icon: Icons.lock_outline,
                                     obscureText: _obscurePassword,
                                     textInputAction: TextInputAction.next,
@@ -455,16 +462,24 @@ class _SignUpScreenState extends State<SignUpScreen>
                                         size: 20,
                                       ),
                                     ),
-                                    validator: AppValidators.validatePassword,
+                                    validator: (value) => _localizedValidator(
+                                      AppValidators.validatePassword(value),
+                                    ),
                                   ),
                                   const SizedBox(height: 18),
 
                                   // Confirm Password
-                                  _buildLabel('Confirm Password'),
+                                  _buildLabel(
+                                    dashboardText(
+                                      context,
+                                      'Confirm Password',
+                                      'پاس ورڈ کی تصدیق',
+                                    ),
+                                  ),
                                   const SizedBox(height: 8),
                                   _buildField(
                                     controller: _confirmPasswordController,
-                                    hint: 'Re-enter password',
+                                    hint: dashboardText(context, 'Re-enter password', 'پاس ورڈ دوبارہ درج کریں'),
                                     icon: Icons.lock_outline,
                                     obscureText: _obscureConfirmPassword,
                                     textInputAction: TextInputAction.done,
@@ -486,12 +501,12 @@ class _SignUpScreenState extends State<SignUpScreen>
                                         size: 20,
                                       ),
                                     ),
-                                    validator:
-                                        (v) =>
-                                            AppValidators.validateConfirmPassword(
-                                              v,
-                                              _passwordController.text,
-                                            ),
+                                    validator: (value) => _localizedValidator(
+                                      AppValidators.validateConfirmPassword(
+                                        value,
+                                        _passwordController.text,
+                                      ),
+                                    ),
                                   ),
                                   const SizedBox(height: 28),
 
@@ -511,9 +526,13 @@ class _SignUpScreenState extends State<SignUpScreen>
                                     crossAxisAlignment:
                                         WrapCrossAlignment.center,
                                     children: [
-                                      const Text(
-                                        'Already have an account? ',
-                                        style: TextStyle(
+                                      Text(
+                                        dashboardText(
+                                          context,
+                                          'Already have an account? ',
+                                          'پہلے سے اکاؤنٹ ہے؟ ',
+                                        ),
+                                        style: const TextStyle(
                                           color: Color(0xFFBFC6CC),
                                           fontSize: 14,
                                         ),
@@ -521,8 +540,8 @@ class _SignUpScreenState extends State<SignUpScreen>
                                       GestureDetector(
                                         onTap:
                                             () => Navigator.of(context).pop(),
-                                        child: const Text(
-                                          'Sign In',
+                                        child: Text(
+                                          dashboardText(context, 'Sign In', 'سائن ان'),
                                           style: TextStyle(
                                             color: Color(0xFFEF5350),
                                             fontSize: 14,
@@ -564,21 +583,12 @@ class _SignUpScreenState extends State<SignUpScreen>
   }
 
   Widget _backButton() {
-    return GestureDetector(
-      onTap: () => Navigator.of(context).pop(),
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: const Color(0xFF1C1C1C),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFF2A2A2A)),
-        ),
-        child: const Icon(
-          Icons.arrow_back_ios_rounded,
-          color: Colors.white70,
-          size: 16,
-        ),
+    return IconButton(
+      onPressed: () => Navigator.of(context).pop(),
+      icon: const Icon(
+        Icons.arrow_back_ios_rounded,
+        color: Colors.white70,
+        size: 16,
       ),
     );
   }
@@ -589,8 +599,8 @@ class _SignUpScreenState extends State<SignUpScreen>
       width: active ? 20 : 8,
       height: 8,
       decoration: BoxDecoration(
-        color: active ? const Color(0xFFB71C1C) : const Color(0xFF2A2A2A),
-        borderRadius: BorderRadius.circular(4),
+        color: active ? AppColors.primaryRed : AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
       ),
     );
   }
@@ -600,15 +610,11 @@ class _SignUpScreenState extends State<SignUpScreen>
       width: 52,
       height: 52,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFD32F2F), Color(0xFF7B0000)],
-        ),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+        gradient: AppColors.primaryGradient,
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFB71C1C).withValues(alpha: 0.45),
+            color: AppColors.primaryRed.withValues(alpha: 0.45),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
@@ -621,12 +627,7 @@ class _SignUpScreenState extends State<SignUpScreen>
   Widget _buildLabel(String text) {
     return Text(
       text,
-      style: const TextStyle(
-        color: Color(0xFFBDBDBD),
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.5,
-      ),
+      style: Theme.of(context).textTheme.labelLarge,
     );
   }
 
@@ -650,49 +651,11 @@ class _SignUpScreenState extends State<SignUpScreen>
       inputFormatters: inputFormatters,
       textInputAction: textInputAction,
       autofillHints: autofillHints,
-      style: const TextStyle(color: Colors.white, fontSize: 15),
+      style: Theme.of(context).textTheme.bodyLarge,
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: const TextStyle(color: Color(0xFFBFC6CC), fontSize: 15),
-        filled: true,
-        fillColor: const Color(0xFF1C1C1C),
-        prefixIcon: Icon(icon, color: const Color(0xFFBFC6CC), size: 20),
-        suffixIcon:
-            suffix != null
-                ? Padding(
-                  padding: const EdgeInsets.only(right: 14),
-                  child: suffix,
-                )
-                : null,
-        suffixIconConstraints: const BoxConstraints(
-          minWidth: 48,
-          minHeight: 48,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFB71C1C), width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFEF5350)),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFEF5350), width: 1.5),
-        ),
-        errorStyle: const TextStyle(color: Color(0xFFEF5350), fontSize: 12),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 18,
-        ),
+        prefixIcon: Icon(icon),
+        suffixIcon: suffix,
       ),
     );
   }
@@ -700,43 +663,12 @@ class _SignUpScreenState extends State<SignUpScreen>
   Widget _buildDropdown() {
     return DropdownButtonFormField<String>(
       initialValue: _selectedBloodGroup,
-      dropdownColor: const Color(0xFF1E1E1E),
-      style: const TextStyle(color: Colors.white, fontSize: 15),
-      icon: const Icon(
-        Icons.keyboard_arrow_down_rounded,
-        color: Color(0xFFBFC6CC),
-      ),
+      dropdownColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+      style: Theme.of(context).textTheme.bodyLarge,
+      icon: const Icon(Icons.keyboard_arrow_down_rounded),
       decoration: InputDecoration(
-        hintText: 'Select blood group',
-        hintStyle: const TextStyle(color: Color(0xFFBFC6CC), fontSize: 15),
-        filled: true,
-        fillColor: const Color(0xFF1C1C1C),
-        prefixIcon: const Icon(
-          Icons.bloodtype_outlined,
-          color: Color(0xFFBFC6CC),
-          size: 20,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFB71C1C), width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFEF5350)),
-        ),
-        errorStyle: const TextStyle(color: Color(0xFFEF5350), fontSize: 12),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 18,
-        ),
+        hintText: dashboardText(context, 'Select blood group', 'خون کا گروپ منتخب کریں'),
+        prefixIcon: const Icon(Icons.bloodtype_outlined),
       ),
       items:
           AppConstants.bloodGroups
@@ -745,85 +677,33 @@ class _SignUpScreenState extends State<SignUpScreen>
                   value: group,
                   child: Text(
                     group,
-                    style: const TextStyle(color: Colors.white),
+                    style: Theme.of(context).textTheme.bodyLarge,
                   ),
                 ),
               )
               .toList(),
       onChanged: (value) => setState(() => _selectedBloodGroup = value),
-      validator: (v) => (v == null || v.isEmpty) ? 'Select blood group' : null,
+      validator:
+          (v) =>
+              (v == null || v.isEmpty)
+                  ? dashboardText(context, 'Select blood group', 'خون کا گروپ منتخب کریں')
+                  : null,
     );
   }
 
   Widget _buildSignUpButton() {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 54),
-      child: ElevatedButton(
+    return SizedBox(
+      height: 54,
+      child: FilledButton.icon(
         onPressed: _isLoading ? null : _handleSignUp,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          disabledBackgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          elevation: 0,
-          padding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-        child: Ink(
-          decoration: BoxDecoration(
-            gradient:
-                _isLoading
-                    ? const LinearGradient(
-                      colors: [Color(0xFF5D0000), Color(0xFF4A0000)],
-                    )
-                    : const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFFD32F2F), Color(0xFF8B0000)],
-                    ),
-            borderRadius: BorderRadius.circular(14),
-            boxShadow:
-                _isLoading
-                    ? []
-                    : [
-                      BoxShadow(
-                        color: const Color(0xFFB71C1C).withValues(alpha: 0.5),
-                        blurRadius: 20,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-          ),
-          child: Container(
-            alignment: Alignment.center,
-            child:
-                _isLoading
-                    ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        color: Colors.white54,
-                        strokeWidth: 2,
-                      ),
-                    )
-                    : const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.favorite, color: Colors.white70, size: 18),
-                        SizedBox(width: 10),
-                        Text(
-                          'Create Account',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                      ],
-                    ),
-          ),
-        ),
+        icon:
+            _isLoading
+                ? const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+                : const Icon(Icons.favorite),
+        label: Text(dashboardText(context, 'Create Account', 'اکاؤنٹ بنائیں')),
       ),
     );
   }

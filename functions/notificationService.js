@@ -72,7 +72,10 @@ async function sendPushToUser(uid, { title, body, data = {}, record = true }) {
   if(record){
     const key=require('node:crypto').createHash('sha256').update(uid+':'+(data.type||'general')+':'+(data.relatedId||data.requestId||title+body)).digest('hex');
     inbox=db.doc('notifications/'+key);
-    try {await inbox.create({userId:uid,title,body,type:data.type||'general',relatedId:data.relatedId||data.requestId||null,isRead:false,createdAt:admin.firestore.Timestamp.now(),pushSentDirectly:true,pushStatus:'pending'});}
+    try {
+      await inbox.create({userId:uid,title,body,type:data.type||'general',relatedId:data.relatedId||data.requestId||null,isRead:false,createdAt:admin.firestore.Timestamp.now(),pushSentDirectly:true,pushStatus:'pending'});
+      console.info('[notifications] document created', {category:data.type||'general'});
+    }
     catch(e){if(e.code!==6)throw e;if((await inbox.get()).data()?.pushStatus==='sent')return {uid,sent:true,reason:'already-sent'};}
   }
   if(!isNotificationAllowed(user,data.type)){if(inbox)await inbox.update({pushStatus:'opted_out'});return {uid,sent:false,reason:'user-opted-out'};}
@@ -95,6 +98,11 @@ async function sendPushToUser(uid, { title, body, data = {}, record = true }) {
     }
   }
   if(inbox)await inbox.update({pushStatus:sent?'sent':attempted?'failed':'no_token'});
+  console.info('[fcm] notification delivery completed', {
+    category:data.type||'general',
+    sent,
+    reason:sent?'sent':attempted?'max-retries-exceeded':'no-token',
+  });
   return {uid,sent,reason:sent?'sent':attempted?'max-retries-exceeded':'no-token'};
 }
 

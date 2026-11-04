@@ -5,7 +5,7 @@ const {active} = require('./donationPolicy');
 // notifications trigger handles preferences, devices and delivery.
 async function notifyChatMessage(event) {
   const message = event.data?.data();
-  if (!message || typeof message.senderId !== 'string') return;
+  if (!message || message.source === 'cloudflare' || typeof message.senderId !== 'string') return;
   const db = admin.firestore();
   const {conversationId, messageId} = event.params;
   await db.runTransaction(async tx => {

@@ -2,7 +2,7 @@ const {HttpsError} = require('firebase-functions/v2/https');
 const {defineString, defineSecret} = require('firebase-functions/params');
 const admin = require('./firebaseAdmin');
 const {RtcRole, RtcTokenBuilder} = require('agora-token');
-const {compatible, eligible, distanceKm} = require('./donationPolicy');
+const {compatible, eligible} = require('./donationPolicy');
 
 const {assignments, actionable} = require('./requestPolicy');
 const db = admin.firestore();
@@ -64,11 +64,8 @@ async function createVoiceCallSession(request) {
     throw new HttpsError('invalid-argument', 'A different call participant is required.');
   }
   const {data, donorIds} = await participantsFor(requestId, uid);
-  const calleeUser = (await db.doc(`users/${calleeId}`).get()).data();
-  const preAccept = uid === data.requesterId && calleeUser?.isDonor === true && calleeUser.status === 'approved' && calleeUser.isAvailable === true &&
-    compatible(calleeUser.bloodGroup, data.bloodGroup) && eligible(calleeUser, Date.now()) && Number.isFinite(data.latitude) && Number.isFinite(data.longitude) && Number.isFinite(calleeUser.latitude) && Number.isFinite(calleeUser.longitude) && distanceKm(data.latitude, data.longitude, calleeUser.latitude, calleeUser.longitude) <= 1000;
   const participants = new Set([data.requesterId, ...donorIds]);
-  if (!participants.has(calleeId) && !preAccept || (uid !== data.requesterId && calleeId !== data.requesterId)) {
+  if (!participants.has(calleeId) || (uid !== data.requesterId && calleeId !== data.requesterId)) {
     throw new HttpsError('permission-denied', 'Calls must connect the requester and an assigned donor.');
   }
   const activeCalls = await db.collection('callSessions').where('participantIds','array-contains',calleeId).where('status','in',['ringing','accepted']).limit(10).get();

@@ -15,6 +15,8 @@ import '../../utils/validators.dart';
 import '../../utils/input_formatters.dart';
 import '../../widgets/custom_text_field.dart';
 import '../../widgets/custom_button.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/responsive_page_content.dart';
 import '../../services/storage_service.dart';
 import '../auth/otp_verification_screen.dart';
 
@@ -53,6 +55,40 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
   final StorageService _storageService = StorageService();
   String? _uploadedImageUrl;
   bool _uploadingPhoto = false;
+
+  String _profileText(String value) {
+    const translations = <String, String>{
+      'Donor': 'عطیہ دہندہ',
+      'Profile photo updated!': 'پروفائل تصویر اپ ڈیٹ ہو گئی!',
+      'Blood Group:': 'خون کا گروپ:',
+      'Personal Information': 'ذاتی معلومات',
+      'Full Name': 'پورا نام',
+      'Email': 'ای میل',
+      'Phone Number': 'فون نمبر',
+      'Not added': 'درج نہیں',
+      'Verify Now': 'ابھی تصدیق کریں',
+      'CNIC': 'شناختی کارڈ نمبر',
+      'City / general area': 'شہر / عمومی علاقہ',
+      'Update approximate location': 'تقریبی مقام اپ ڈیٹ کریں',
+      'Verify a new phone number': 'نئے فون نمبر کی تصدیق کریں',
+      'Mobile number': 'موبائل نمبر',
+      'Cancel': 'منسوخ کریں',
+      'Send verification code': 'تصدیقی کوڈ بھیجیں',
+      'Approximate location updated.': 'تقریبی مقام اپ ڈیٹ ہو گیا۔',
+      'App settings': 'ایپ کی ترتیبات',
+      'CNIC (unverified, optional)':
+          'شناختی کارڈ نمبر (غیر تصدیق شدہ، اختیاری)',
+      'Change your number using SMS verification below.':
+          'نیچے SMS تصدیق کے ذریعے اپنا نمبر تبدیل کریں۔',
+      'Change phone with verification': 'تصدیق کے ساتھ فون تبدیل کریں',
+      'Address / general area': 'پتہ / عمومی علاقہ',
+      'Visible to signed-in users. Avoid a precise home address.':
+          'یہ سائن اِن صارفین کو نظر آئے گا۔ گھر کا مکمل پتہ درج نہ کریں۔',
+      'Verified': 'تصدیق شدہ',
+      'Unverified': 'غیر تصدیق شدہ',
+    };
+    return dashboardText(context, value, translations[value] ?? value);
+  }
 
   @override
   void initState() {
@@ -144,8 +180,8 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Profile photo updated!'),
+          SnackBar(
+            content: Text(_profileText('Profile photo updated!')),
             backgroundColor: AppColors.success,
           ),
         );
@@ -154,15 +190,25 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       if (!mounted) return;
       setState(() => _uploadingPhoto = false);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not upload photo: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              dashboardText(
+                context,
+                'Could not upload photo.',
+                'تصویر اپ لوڈ نہیں ہو سکی۔',
+              ),
+            ),
+          ),
+        );
       }
     }
   }
 
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
+    await AppFeedback.confirmationHaptic();
+    if (!mounted) return;
     setState(() => _isLoading = true);
 
     try {
@@ -189,8 +235,14 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profile updated successfully!'),
+        SnackBar(
+          content: Text(
+            dashboardText(
+              context,
+              'Profile updated successfully!',
+              'پروفائل کامیابی سے اپ ڈیٹ ہو گیا!',
+            ),
+          ),
           backgroundColor: AppColors.success,
         ),
       );
@@ -198,7 +250,15 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       if (!mounted) return;
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text(
+            dashboardText(
+              context,
+              'Profile update failed: $e',
+              'پروفائل اپ ڈیٹ نہیں ہو سکا۔ دوبارہ کوشش کریں۔',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -221,15 +281,29 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
           context: context,
           builder:
               (ctx) => AlertDialog(
-                title: Text('Discard profile changes?'),
+                title: Text(
+                  dashboardText(
+                    context,
+                    'Discard profile changes?',
+                    'پروفائل کی تبدیلیاں مسترد کریں؟',
+                  ),
+                ),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
-                    child: Text('Keep editing'),
+                    child: Text(
+                      dashboardText(
+                        context,
+                        'Keep editing',
+                        'ترمیم جاری رکھیں',
+                      ),
+                    ),
                   ),
                   TextButton(
                     onPressed: () => Navigator.pop(ctx, true),
-                    child: Text('Discard'),
+                    child: Text(
+                      dashboardText(context, 'Discard', 'مسترد کریں'),
+                    ),
                   ),
                 ],
               ),
@@ -244,7 +318,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
-          title: Text('My Profile'),
+          title: Text(dashboardText(context, 'My Profile', 'میری پروفائل')),
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
           foregroundColor: Theme.of(context).colorScheme.onSurface,
           centerTitle: true,
@@ -254,7 +328,11 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
               IconButton(
                 icon: Icon(Icons.edit_rounded),
                 onPressed: () => setState(() => _isEditing = true),
-                tooltip: 'Edit Profile',
+                tooltip: dashboardText(
+                  context,
+                  'Edit Profile',
+                  'پروفائل میں ترمیم',
+                ),
               )
             else
               TextButton(
@@ -274,213 +352,226 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
                           });
                           _loadOwnPrivateInfo();
                         },
-                child: Text('Cancel', style: TextStyle(color: Colors.white)),
+                child: Text(
+                  dashboardText(context, 'Cancel', 'منسوخ کریں'),
+                  style: TextStyle(color: Colors.white),
+                ),
               ),
           ],
         ),
-        body: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Column(
-            children: [
-              // ── Header banner with avatar ──
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.xl,
-                  AppSpacing.xxl,
-                  AppSpacing.xl,
-                  AppSpacing.xxxl,
-                ),
-                decoration: BoxDecoration(
-                  gradient: AppColors.primaryGradient,
-                  borderRadius: BorderRadius.vertical(
-                    bottom: Radius.circular(AppSpacing.radiusXl),
+        body: ResponsivePageContent(
+          maxWidth: 760,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
+              children: [
+                // ── Header banner with avatar ──
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.xl,
+                    AppSpacing.xxl,
+                    AppSpacing.xl,
+                    AppSpacing.xxxl,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(AppSpacing.radiusXl),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Container(
+                            width: 112,
+                            height: 112,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 3),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.15),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            child: CircleAvatar(
+                              radius: 53,
+                              backgroundColor: Colors.white,
+                              child: ClipOval(
+                                child:
+                                    profileImageUrl != null &&
+                                            profileImageUrl
+                                                .toString()
+                                                .isNotEmpty
+                                        ? Image.network(
+                                          profileImageUrl,
+                                          width: 106,
+                                          height: 106,
+                                          fit: BoxFit.cover,
+                                          errorBuilder:
+                                              (_, error, stack) =>
+                                                  Icon(Icons.person, size: 54),
+                                        )
+                                        : Icon(Icons.person, size: 54),
+                              ),
+                            ),
+                          ),
+                          if (_isEditing)
+                            Positioned(
+                              bottom: 0,
+                              right: 0,
+                              child: GestureDetector(
+                                onTap:
+                                    _uploadingPhoto
+                                        ? null
+                                        : _pickAndUploadPhoto,
+                                child: Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: AppColors.primaryRed,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child:
+                                      _uploadingPhoto
+                                          ? Padding(
+                                            padding: EdgeInsets.all(9),
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: AppColors.primaryRed,
+                                            ),
+                                          )
+                                          : Icon(
+                                            Icons.camera_alt_rounded,
+                                            color: AppColors.primaryRed,
+                                            size: 18,
+                                          ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        _nameController.text.isEmpty
+                            ? _profileText('Donor')
+                            : _nameController.text,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        email,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Colors.white.withValues(alpha: 0.85),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.lg,
+                          vertical: AppSpacing.sm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(
+                            AppSpacing.radiusFull,
+                          ),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.water_drop_rounded,
+                              color: Colors.white,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '${_profileText('Blood Group:')} $bloodGroup',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: Column(
-                  children: [
-                    Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Container(
-                          width: 112,
-                          height: 112,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 3),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.15),
-                                blurRadius: 16,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: CircleAvatar(
-                            radius: 53,
-                            backgroundColor: Colors.white,
-                            child: ClipOval(
-                              child:
-                                  profileImageUrl != null &&
-                                          profileImageUrl.toString().isNotEmpty
-                                      ? Image.network(
-                                        profileImageUrl,
-                                        width: 106,
-                                        height: 106,
-                                        fit: BoxFit.cover,
-                                        errorBuilder:
-                                            (_, error, stack) =>
-                                                Icon(Icons.person, size: 54),
-                                      )
-                                      : Icon(Icons.person, size: 54),
-                            ),
-                          ),
-                        ),
-                        if (_isEditing)
-                          Positioned(
-                            bottom: 0,
-                            right: 0,
-                            child: GestureDetector(
-                              onTap:
-                                  _uploadingPhoto ? null : _pickAndUploadPhoto,
-                              child: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppColors.primaryRed,
-                                    width: 2,
-                                  ),
-                                ),
-                                child:
-                                    _uploadingPhoto
-                                        ? Padding(
-                                          padding: EdgeInsets.all(9),
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: AppColors.primaryRed,
-                                          ),
-                                        )
-                                        : Icon(
-                                          Icons.camera_alt_rounded,
-                                          color: AppColors.primaryRed,
-                                          size: 18,
-                                        ),
-                              ),
-                            ),
-                          ),
-                      ],
+
+                Transform.translate(
+                  offset: const Offset(0, -AppSpacing.xxl),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.lg,
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      _nameController.text.isEmpty
-                          ? 'Donor'
-                          : _nameController.text,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      email,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.white.withValues(alpha: 0.85),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                        vertical: AppSpacing.sm,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(
-                          AppSpacing.radiusFull,
-                        ),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    child: Form(
+                      key: _formKey,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      child: Column(
                         children: [
-                          Icon(
-                            Icons.water_drop_rounded,
-                            color: Colors.white,
-                            size: 16,
+                          // ── Personal Info Card ──
+                          _SectionCard(
+                            title: _profileText('Personal Information'),
+                            icon: Icons.badge_outlined,
+                            child:
+                                _isEditing
+                                    ? _buildEditFields()
+                                    : _buildReadOnlyFields(
+                                      email,
+                                      phoneVerified,
+                                    ),
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Blood Group: $bloodGroup',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                          const SizedBox(height: AppSpacing.lg),
+
+                          if (_isEditing)
+                            CustomButton(
+                              text: 'Save Changes',
+                              onPressed:
+                                  _isLoading ||
+                                          _loadingPrivate ||
+                                          _privateError != null ||
+                                          _uploadingPhoto
+                                      ? null
+                                      : _handleSave,
+                              isLoading: _isLoading,
+                              backgroundColor: AppColors.primaryRed,
+                              height: 54,
+                              borderRadius: 12,
+                              textStyle: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              loadingColor: Colors.white,
                             ),
-                          ),
+
+                          const SizedBox(height: AppSpacing.xxl),
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-
-              Transform.translate(
-                offset: const Offset(0, -AppSpacing.xxl),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.lg,
-                  ),
-                  child: Form(
-                    key: _formKey,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    child: Column(
-                      children: [
-                        // ── Personal Info Card ──
-                        _SectionCard(
-                          title: 'Personal Information',
-                          icon: Icons.badge_outlined,
-                          child:
-                              _isEditing
-                                  ? _buildEditFields()
-                                  : _buildReadOnlyFields(email, phoneVerified),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-
-                        if (_isEditing)
-                          CustomButton(
-                            text: 'Save Changes',
-                            onPressed:
-                                _isLoading ||
-                                        _loadingPrivate ||
-                                        _privateError != null ||
-                                        _uploadingPhoto
-                                    ? null
-                                    : _handleSave,
-                            isLoading: _isLoading,
-                            backgroundColor: AppColors.primaryRed,
-                            height: 54,
-                            borderRadius: 12,
-                            textStyle: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            loadingColor: Colors.white,
-                          ),
-
-                        const SizedBox(height: AppSpacing.xxl),
-                      ],
-                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -493,7 +584,10 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       return Column(
         children: [
           Text(_privateError!),
-          TextButton(onPressed: _loadOwnPrivateInfo, child: Text('Retry')),
+          TextButton(
+            onPressed: _loadOwnPrivateInfo,
+            child: Text(AppLocalizations.of(context).retry),
+          ),
         ],
       );
     }
@@ -516,16 +610,20 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       children: [
         _InfoRow(
           icon: Icons.person_outline_rounded,
-          label: 'Full Name',
+          label: _profileText('Full Name'),
           value: _nameController.text.isEmpty ? '—' : _nameController.text,
         ),
-        _InfoRow(icon: Icons.email_outlined, label: 'Email', value: email),
+        _InfoRow(
+          icon: Icons.email_outlined,
+          label: _profileText('Email'),
+          value: email,
+        ),
         _InfoRow(
           icon: Icons.phone_outlined,
-          label: 'Phone Number',
+          label: _profileText('Phone Number'),
           value:
               _phoneController.text.isEmpty
-                  ? 'Not added'
+                  ? _profileText('Not added')
                   : _phoneController.text,
           trailing: _VerifiedChip(verified: phoneVerified),
         ),
@@ -535,7 +633,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
             child: TextButton.icon(
               onPressed: _verifyPhone,
               icon: Icon(Icons.verified_user_outlined, size: 16),
-              label: Text('Verify Now'),
+              label: Text(_profileText('Verify Now')),
               style: TextButton.styleFrom(
                 foregroundColor: AppColors.primaryRed,
               ),
@@ -543,21 +641,23 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
           ),
         _InfoRow(
           icon: Icons.badge_outlined,
-          label: 'CNIC',
+          label: _profileText('CNIC'),
           value:
-              _cnicController.text.isEmpty ? 'Not added' : _cnicController.text,
+              _cnicController.text.isEmpty
+                  ? _profileText('Not added')
+                  : _cnicController.text,
         ),
         _InfoRow(
           icon: Icons.location_on_outlined,
-          label: 'City / general area',
+          label: _profileText('City / general area'),
           trailing: IconButton(
             onPressed: _updateLocation,
             icon: Icon(Icons.my_location),
-            tooltip: 'Update approximate location',
+            tooltip: _profileText('Update approximate location'),
           ),
           value:
               _locationController.text.isEmpty
-                  ? 'Not added'
+                  ? _profileText('Not added')
                   : _locationController.text,
           isLast: true,
         ),
@@ -587,7 +687,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       context: context,
       builder:
           (ctx) => AlertDialog(
-            title: const Text('Verify a new phone number'),
+            title: Text(_profileText('Verify a new phone number')),
             content: Form(
               key: form,
               autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -596,13 +696,15 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
                 keyboardType: TextInputType.phone,
                 inputFormatters: AppInputFormatters.phone,
                 validator: AppValidators.validatePhone,
-                decoration: const InputDecoration(labelText: 'Mobile number'),
+                decoration: InputDecoration(
+                  labelText: _profileText('Mobile number'),
+                ),
               ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
+                child: Text(_profileText('Cancel')),
               ),
               TextButton(
                 onPressed: () {
@@ -613,7 +715,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
                     );
                   }
                 },
-                child: const Text('Send verification code'),
+                child: Text(_profileText('Send verification code')),
               ),
             ],
           ),
@@ -646,7 +748,9 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Approximate location updated.')),
+          SnackBar(
+            content: Text(_profileText('Approximate location updated.')),
+          ),
         );
       }
     } catch (e) {
@@ -659,7 +763,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
                 : e.toString(),
           ),
           action: SnackBarAction(
-            label: 'App settings',
+            label: _profileText('App settings'),
             onPressed: Geolocator.openAppSettings,
           ),
         ),
@@ -673,7 +777,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       children: [
         CustomTextField(
           controller: _nameController,
-          label: 'Full Name',
+          label: _profileText('Full Name'),
           prefixIcon: Icons.person_outline_rounded,
           enabled: true,
           validator: AppValidators.validateName,
@@ -682,28 +786,30 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
         const SizedBox(height: AppSpacing.lg),
         CustomTextField(
           controller: _emailController,
-          label: 'Email',
+          label: _profileText('Email'),
           prefixIcon: Icons.email_outlined,
           enabled: false,
         ),
         const SizedBox(height: AppSpacing.lg),
         CustomTextField(
           controller: _phoneController,
-          label: 'Phone Number',
+          label: _profileText('Phone Number'),
           prefixIcon: Icons.phone_outlined,
           enabled: false,
-          helperText: 'Change your number using SMS verification below.',
+          helperText: _profileText(
+            'Change your number using SMS verification below.',
+          ),
           keyboardType: TextInputType.phone,
         ),
         TextButton.icon(
           onPressed: _isLoading ? null : _changePhone,
           icon: const Icon(Icons.verified_user_outlined),
-          label: const Text('Change phone with verification'),
+          label: Text(_profileText('Change phone with verification')),
         ),
         const SizedBox(height: AppSpacing.lg),
         CustomTextField(
           controller: _cnicController,
-          label: 'CNIC (unverified, optional)',
+          label: _profileText('CNIC (unverified, optional)'),
           hint: '12345-1234567-1',
           prefixIcon: Icons.badge_outlined,
           enabled: true,
@@ -714,14 +820,14 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
         const SizedBox(height: AppSpacing.lg),
         CustomTextField(
           controller: _locationController,
-          label: 'City / general area',
+          label: _profileText('City / general area'),
           inputFormatters: AppInputFormatters.address,
           validator:
               (value) => AppValidators.validateAddress(value, required: false),
           suffixIcon: IconButton(
             onPressed: _updateLocation,
             icon: Icon(Icons.my_location),
-            tooltip: 'Update approximate location',
+            tooltip: _profileText('Update approximate location'),
           ),
           prefixIcon: Icons.location_on_outlined,
           enabled: true,
@@ -748,11 +854,12 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
         const SizedBox(height: AppSpacing.lg),
         CustomTextField(
           controller: _addressController,
-          label: 'Address / general area',
+          label: _profileText('Address / general area'),
           inputFormatters: AppInputFormatters.address,
           validator: AppValidators.validateAddress,
-          helperText:
-              'Visible to signed-in users. Avoid a precise home address.',
+          helperText: _profileText(
+            'Visible to signed-in users. Avoid a precise home address.',
+          ),
         ),
       ],
     );
@@ -773,40 +880,24 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadowLight,
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: AppColors.primaryRed),
-              const SizedBox(width: AppSpacing.sm),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          child,
-        ],
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: AppColors.primaryRed),
+                const SizedBox(width: AppSpacing.sm),
+                Text(title, style: Theme.of(context).textTheme.titleMedium),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            child,
+          ],
+        ),
       ),
     );
   }
@@ -856,18 +947,13 @@ class _InfoRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
-                ),
+                Text(label, style: Theme.of(context).textTheme.labelMedium),
                 const SizedBox(height: 2),
                 Text(
                   value,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ],
             ),
@@ -904,11 +990,14 @@ class _VerifiedChip extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           Text(
-            verified ? 'Verified' : 'Unverified',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
+            dashboardText(
+              context,
+              verified ? 'Verified' : 'Unverified',
+              verified ? 'تصدیق شدہ' : 'غیر تصدیق شدہ',
+            ),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: verified ? AppColors.success : AppColors.warning,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],

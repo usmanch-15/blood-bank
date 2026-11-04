@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'workflow_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,6 +8,7 @@ import 'geo_location_service.dart';
 import '../utils/location_helper.dart';
 import '../utils/validators.dart';
 import '../constants/app_constants.dart';
+import '../utils/firestore_diagnostics.dart';
 
 class SettingsService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -44,6 +46,17 @@ class SettingsService {
     final doc = await _privateContactDoc.get();
     if (!doc.exists) return null;
     return doc.data()?['phoneNumber'] as String?;
+  }
+
+  Future<String?> getVerifiedPhoneOnce() async {
+    final savedPhone = await getPhoneOnce();
+    final verifiedPhone = _auth.currentUser?.phoneNumber;
+    if (savedPhone == null || verifiedPhone == null) return null;
+    final savedNormalized = AppValidators.normalizePhone(savedPhone);
+    final verifiedNormalized = AppValidators.normalizePhone(verifiedPhone);
+    return savedNormalized.isNotEmpty && savedNormalized == verifiedNormalized
+        ? verifiedNormalized
+        : null;
   }
 
   Future<void> updateProfile({
@@ -106,6 +119,21 @@ class SettingsService {
     });
   }
 
+  Future<void> setEmergencyPhoneCallsAllowed(bool allowed) async {
+    const fields = ['allowEmergencyPhoneCalls'];
+    try {
+      await _userDoc.update({fields.first: allowed});
+    } on FirebaseException catch (error) {
+      logFirestorePermissionDenied(
+        error,
+        operation: 'update',
+        path: _userDoc.path,
+        fields: fields,
+      );
+      rethrow;
+    }
+  }
+
   Future<void> setLocationSharing(bool enabled) async {
     final data = <String, dynamic>{'locationSharingEnabled': enabled};
     if (enabled) {
@@ -122,6 +150,12 @@ class SettingsService {
       data['longitude'] = null;
     }
     await _userDoc.update(data);
+    if (kDebugMode) {
+      debugPrint(
+        '[donor-location] sharing=${enabled ? 'enabled' : 'disabled'} '
+        'coordinates=${enabled ? 'saved-approximately' : 'cleared'}',
+      );
+    }
   }
 
   Future<void> logout() async {

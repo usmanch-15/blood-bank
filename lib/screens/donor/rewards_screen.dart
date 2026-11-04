@@ -5,7 +5,45 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../controllers/reward_controller.dart';
 import '../../models/reward_model.dart';
 import '../../constants/app_colors.dart';
+import '../../constants/app_spacing.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/responsive_page_content.dart';
+import '../../widgets/dashboard_components.dart';
+
+String _localizedRewardText(BuildContext context, String text) {
+  const translations = <String, String>{
+    'Bronze': 'کانسی',
+    'Silver': 'چاندی',
+    'Gold': 'سونا',
+    'Platinum': 'پلاٹینم',
+    'Total Points': 'کل پوائنٹس',
+    'pts': 'پوائنٹس',
+    'Tier Progress': 'درجہ کی پیش رفت',
+    'You have reached the highest tier!': 'آپ اعلیٰ ترین درجے پر پہنچ گئے ہیں!',
+    'How to Earn Points': 'پوائنٹس کیسے حاصل کریں',
+    'Donate Blood': 'خون عطیہ کریں',
+    'First Donation': 'پہلا عطیہ',
+    'Blood Donation Certificate': 'خون عطیہ کرنے کا سرٹیفکیٹ',
+    'Donation Certificate': 'عطیہ سرٹیفکیٹ',
+    'Donation acknowledgement': 'عطیہ کی رسید',
+  };
+  if (text.startsWith('Blood Group:')) {
+    return dashboardText(
+      context,
+      text,
+      'خون کا گروپ: ${text.substring('Blood Group:'.length).trim()}',
+    );
+  }
+  if (text.startsWith('Blood group:')) {
+    return dashboardText(
+      context,
+      text,
+      'خون کا گروپ: ${text.substring('Blood group:'.length).trim()}',
+    );
+  }
+  return dashboardText(context, text, translations[text] ?? text);
+}
 
 class RewardsScreen extends StatefulWidget {
   const RewardsScreen({super.key});
@@ -62,12 +100,9 @@ class _RewardsScreenState extends State<RewardsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text(
-          'My Rewards',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
+        title: Text(dashboardText(context, 'My Rewards', 'میرے انعامات')),
         flexibleSpace: Container(
           decoration: const BoxDecoration(gradient: AppColors.primaryGradient),
         ),
@@ -75,103 +110,127 @@ class _RewardsScreenState extends State<RewardsScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
       ),
-      body: Consumer<RewardController>(
-        builder: (context, controller, _) {
-          if (controller.isLoading) {
-            return const Center(
-              child: CircularProgressIndicator(color: AppColors.primaryRed),
-            );
-          }
+      body: ResponsivePageContent(
+        maxWidth: 840,
+        child: Consumer<RewardController>(
+          builder: (context, controller, _) {
+            if (controller.isLoading) {
+              return const Center(
+                child: CircularProgressIndicator(color: AppColors.primaryRed),
+              );
+            }
 
-          final reward = controller.reward;
-          if (controller.error != null) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+            final reward = controller.reward;
+            if (controller.error != null) {
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      dashboardText(
+                        context,
+                        controller.error!,
+                        AppLocalizations.of(context).responsesLoadFailed,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        final uid = FirebaseAuth.instance.currentUser?.uid;
+                        if (uid != null) controller.loadReward(uid);
+                      },
+                      child: Text(AppLocalizations.of(context).retry),
+                    ),
+                  ],
+                ),
+              );
+            }
+            final points = controller.totalPoints;
+            final tier = controller.tier;
+            final config = _tiers[tier] ?? _tiers['bronze']!;
+
+            return RefreshIndicator(
+              color: AppColors.primaryRed,
+              onRefresh: () async {
+                final uid = FirebaseAuth.instance.currentUser?.uid;
+                if (uid != null) await controller.loadReward(uid);
+              },
+              child: ListView(
+                padding: const EdgeInsets.all(24),
                 children: [
-                  Text(controller.error!),
-                  TextButton(
-                    onPressed: () {
-                      final uid = FirebaseAuth.instance.currentUser?.uid;
-                      if (uid != null) controller.loadReward(uid);
-                    },
-                    child: Text(AppLocalizations.of(context).retry),
-                  ),
+                  // ── Points & Tier Card ──
+                  _PointsCard(points: points, tier: tier, config: config),
+                  const SizedBox(height: 16),
+
+                  // ── Tier Progress ──
+                  _TierProgressCard(points: points, tier: tier, config: config),
+                  const SizedBox(height: 16),
+
+                  // ── How to Earn ──
+                  _HowToEarnCard(),
+                  const SizedBox(height: 16),
+
+                  // ── Certificates ──
+                  if (reward != null && reward.certificates.isNotEmpty) ...[
+                    Text(
+                      dashboardText(
+                        context,
+                        'My Certificates',
+                        'میرے سرٹیفکیٹس',
+                      ),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ...reward.certificates.map(
+                      (cert) => _CertificateCard(certificate: cert),
+                    ),
+                  ] else ...[
+                    _EmptyCertificates(),
+                  ],
+                  if (controller.hasMore)
+                    TextButton(
+                      onPressed:
+                          controller.loadingMore
+                              ? null
+                              : () async {
+                                try {
+                                  await controller.loadMore();
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          dashboardText(
+                                            context,
+                                            'Could not load older certificates: $e',
+                                            'پرانے سرٹیفکیٹس لوڈ نہیں ہو سکے۔ دوبارہ کوشش کریں۔',
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                      child: Text(
+                        controller.loadingMore
+                            ? dashboardText(
+                              context,
+                              'Loading…',
+                              'لوڈ ہو رہا ہے…',
+                            )
+                            : dashboardText(
+                              context,
+                              'Load older certificates',
+                              'پرانے سرٹیفکیٹس لوڈ کریں',
+                            ),
+                      ),
+                    ),
                 ],
               ),
             );
-          }
-          final points = controller.totalPoints;
-          final tier = controller.tier;
-          final config = _tiers[tier] ?? _tiers['bronze']!;
-
-          return RefreshIndicator(
-            color: AppColors.primaryRed,
-            onRefresh: () async {
-              final uid = FirebaseAuth.instance.currentUser?.uid;
-              if (uid != null) await controller.loadReward(uid);
-            },
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                // ── Points & Tier Card ──
-                _PointsCard(points: points, tier: tier, config: config),
-                const SizedBox(height: 16),
-
-                // ── Tier Progress ──
-                _TierProgressCard(points: points, tier: tier, config: config),
-                const SizedBox(height: 16),
-
-                // ── How to Earn ──
-                _HowToEarnCard(),
-                const SizedBox(height: 16),
-
-                // ── Certificates ──
-                if (reward != null && reward.certificates.isNotEmpty) ...[
-                  Text(
-                    'My Certificates',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  ...reward.certificates.map(
-                    (cert) => _CertificateCard(certificate: cert),
-                  ),
-                ] else ...[
-                  _EmptyCertificates(),
-                ],
-                if (controller.hasMore)
-                  TextButton(
-                    onPressed:
-                        controller.loadingMore
-                            ? null
-                            : () async {
-                              try {
-                                await controller.loadMore();
-                              } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        'Could not load older certificates: $e',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                    child: Text(
-                      controller.loadingMore
-                          ? 'Loading…'
-                          : 'Load older certificates',
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -192,14 +251,14 @@ class _PointsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(AppSpacing.xl),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [AppColors.primaryRed, AppColors.primaryDarkRed],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         boxShadow: [
           BoxShadow(
             color: AppColors.primaryRed.withValues(alpha: 0.3),
@@ -213,10 +272,12 @@ class _PointsCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Flexible(
+              Flexible(
                 child: Text(
-                  'Total Points',
-                  style: TextStyle(color: Colors.white70, fontSize: 14),
+                  _localizedRewardText(context, 'Total Points'),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(color: Colors.white70),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -235,7 +296,7 @@ class _PointsCard extends StatelessWidget {
                     Icon(config.icon, color: config.color, size: 16),
                     const SizedBox(width: 4),
                     Text(
-                      config.label,
+                      _localizedRewardText(context, config.label),
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w600,
@@ -261,8 +322,8 @@ class _PointsCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'pts',
+          Text(
+            _localizedRewardText(context, 'pts'),
             style: TextStyle(color: Colors.white60, fontSize: 16),
           ),
         ],
@@ -294,119 +355,111 @@ class _TierProgressCard extends StatelessWidget {
                 .clamp(0.0, 1.0);
     final remaining = isPlatinum ? 0 : config.nextPoints - points;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.trending_up,
-                color: AppColors.primaryRed,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'Tier Progress',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: AppColors.textPrimary,
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.trending_up,
+                  color: AppColors.primaryRed,
+                  size: 20,
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          // Tier steps row — connecting line + circular badges instead of
-          // bare icons, so it reads as a proper progress stepper.
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children:
-                ['bronze', 'silver', 'gold', 'platinum'].map((t) {
-                  final tc = _RewardsScreen._tiers[t]!;
-                  final isActive = _tierIndex(tier) >= _tierIndex(t);
-                  final isCurrent = tier == t;
-                  return Column(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color:
-                              isActive
-                                  ? tc.color.withValues(alpha: 0.15)
-                                  : Colors.grey[100],
-                          border: Border.all(
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  _localizedRewardText(context, 'Tier Progress'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children:
+                  ['bronze', 'silver', 'gold', 'platinum'].map((t) {
+                    final tc = _RewardsScreen._tiers[t]!;
+                    final isActive = _tierIndex(tier) >= _tierIndex(t);
+                    final isCurrent = tier == t;
+                    return Column(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
                             color:
-                                isCurrent
-                                    ? tc.color
-                                    : (isActive
-                                        ? tc.color.withValues(alpha: 0.4)
-                                        : Colors.grey[300]!),
-                            width: isCurrent ? 2 : 1,
+                                isActive
+                                    ? tc.color.withValues(alpha: 0.15)
+                                    : Colors.grey[100],
+                            border: Border.all(
+                              color:
+                                  isCurrent
+                                      ? tc.color
+                                      : (isActive
+                                          ? tc.color.withValues(alpha: 0.4)
+                                          : Colors.grey[300]!),
+                              width: isCurrent ? 2 : 1,
+                            ),
+                          ),
+                          child: Icon(
+                            tc.icon,
+                            color: isActive ? tc.color : Colors.grey[400],
+                            size: 20,
                           ),
                         ),
-                        child: Icon(
-                          tc.icon,
-                          color: isActive ? tc.color : Colors.grey[400],
-                          size: 20,
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          _localizedRewardText(context, tc.label),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.labelSmall?.copyWith(
+                            fontWeight:
+                                isCurrent ? FontWeight.w700 : FontWeight.w500,
+                            color: isActive ? tc.color : Colors.grey[400],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        tc.label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight:
-                              isCurrent ? FontWeight.w700 : FontWeight.w500,
-                          color: isActive ? tc.color : Colors.grey[400],
-                        ),
-                      ),
-                    ],
-                  );
-                }).toList(),
-          ),
-          const SizedBox(height: 16),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 10,
-              backgroundColor: Colors.grey[200],
-              valueColor: AlwaysStoppedAnimation<Color>(config.color),
+                      ],
+                    );
+                  }).toList(),
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Icon(Icons.flag_rounded, size: 14, color: Colors.grey[500]),
-              const SizedBox(width: 6),
-              Text(
-                isPlatinum
-                    ? 'You have reached the highest tier!'
-                    : '$remaining more points to ${_nextTierLabel(tier)}',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary,
-                ),
+            const SizedBox(height: AppSpacing.md),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 10,
+                backgroundColor:
+                    Theme.of(context).colorScheme.surfaceContainerHighest,
+                valueColor: AlwaysStoppedAnimation<Color>(config.color),
               ),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Icon(Icons.flag_rounded, size: 14, color: Colors.grey[500]),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    isPlatinum
+                        ? _localizedRewardText(
+                          context,
+                          'You have reached the highest tier!',
+                        )
+                        : dashboardText(
+                          context,
+                          '$remaining more points to ${_nextTierLabel(tier)}',
+                          'اگلے درجے ${_localizedRewardText(context, _nextTierLabel(tier))} کے لیے مزید $remaining پوائنٹس درکار ہیں',
+                        ),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -435,83 +488,66 @@ class _HowToEarnCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.emoji_events, color: AppColors.primaryRed, size: 20),
-              SizedBox(width: 8),
-              Text(
-                'How to Earn Points',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: AppColors.textPrimary,
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.emoji_events,
+                  color: AppColors.primaryRed,
+                  size: 20,
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ..._perks.map(
-            (p) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryRed.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(p.icon, color: AppColors.primaryRed, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      p.label,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textPrimary,
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  _localizedRewardText(context, 'How to Earn Points'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            ..._perks.map(
+              (perk) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryRed.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusSm,
+                        ),
+                      ),
+                      child: Icon(
+                        perk.icon,
+                        color: AppColors.primaryRed,
+                        size: 18,
                       ),
                     ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 3,
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Text(
+                        _localizedRewardText(context, perk.label),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
                     ),
-                    decoration: BoxDecoration(
-                      color: AppColors.success.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      p.points,
-                      style: const TextStyle(
+                    Text(
+                      dashboardText(context, perk.points, '+50 پوائنٹس'),
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
                         color: AppColors.success,
                         fontWeight: FontWeight.w600,
-                        fontSize: 12,
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -525,129 +561,131 @@ class _CertificateCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.primaryRed.withValues(alpha: 0.15)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppColors.primaryRed, AppColors.primaryDarkRed],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+    return Card(
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                gradient: AppColors.primaryGradient,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
               ),
-              borderRadius: BorderRadius.circular(10),
+              child: const Icon(
+                Icons.workspace_premium,
+                color: Colors.white,
+                size: 26,
+              ),
             ),
-            child: const Icon(
-              Icons.workspace_premium,
-              color: Colors.white,
-              size: 26,
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _localizedRewardText(context, certificate.title),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    _localizedRewardText(context, certificate.description),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    _formatDate(certificate.issuedDate),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  certificate.title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
-                  ),
+            if (certificate.imageUrl == null)
+              IconButton(
+                tooltip: dashboardText(
+                  context,
+                  'Generate certificate',
+                  'سرٹیفکیٹ بنائیں',
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  certificate.description,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _formatDate(certificate.issuedDate),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textLight,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (certificate.imageUrl == null)
-            IconButton(
-              tooltip: 'Generate certificate',
-              icon:
-                  context.watch<RewardController>().generating(certificate.id)
-                      ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                      : const Icon(Icons.description_outlined),
-              onPressed:
-                  context.watch<RewardController>().generating(certificate.id)
-                      ? null
-                      : () async {
-                        try {
-                          await context
-                              .read<RewardController>()
-                              .generateCertificate(certificate.id);
-                        } catch (_) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Unable to create the certificate. Please try again.',
+                icon:
+                    context.watch<RewardController>().generating(certificate.id)
+                        ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                        : const Icon(Icons.description_outlined),
+                onPressed:
+                    context.watch<RewardController>().generating(certificate.id)
+                        ? null
+                        : () async {
+                          try {
+                            await AppFeedback.confirmationHaptic();
+                            if (!context.mounted) return;
+                            await context
+                                .read<RewardController>()
+                                .generateCertificate(certificate.id);
+                          } catch (error) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    dashboardText(
+                                      context,
+                                      'Unable to create the certificate: $error',
+                                      'سرٹیفکیٹ نہیں بن سکا۔ دوبارہ کوشش کریں۔',
+                                    ),
+                                  ),
+                                  action: SnackBarAction(
+                                    label: AppLocalizations.of(context).retry,
+                                    onPressed:
+                                        () => context
+                                            .read<RewardController>()
+                                            .generateCertificate(
+                                              certificate.id,
+                                            ),
+                                  ),
                                 ),
-                              ),
-                            );
+                              );
+                            }
                           }
-                        }
-                      },
-            ),
-          if (certificate.imageUrl != null)
-            IconButton(
-              icon: const Icon(
-                Icons.download,
-                color: AppColors.primaryRed,
-                size: 22,
+                        },
               ),
-              onPressed: () async {
-                final url = Uri.parse(certificate.imageUrl!);
-                if (!await launchUrl(
-                  url,
-                  mode: LaunchMode.externalApplication,
-                )) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Could not open certificate.'),
-                      ),
-                    );
+            if (certificate.imageUrl != null)
+              IconButton(
+                icon: const Icon(Icons.download, color: AppColors.primaryRed),
+                onPressed: () async {
+                  await AppFeedback.selectionHaptic();
+                  final url = Uri.parse(certificate.imageUrl!);
+                  if (!await launchUrl(
+                    url,
+                    mode: LaunchMode.externalApplication,
+                  )) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            dashboardText(
+                              context,
+                              'Could not open certificate.',
+                              'سرٹیفکیٹ نہیں کھل سکا۔',
+                            ),
+                          ),
+                        ),
+                      );
+                    }
                   }
-                }
-              },
-              tooltip: 'Download Certificate',
-            ),
-        ],
+                },
+                tooltip: dashboardText(
+                  context,
+                  'Download Certificate',
+                  'سرٹیفکیٹ ڈاؤن لوڈ کریں',
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -661,50 +699,45 @@ class _CertificateCard extends StatelessWidget {
 class _EmptyCertificates extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: AppColors.primaryRed.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: AppColors.primaryRed.withValues(alpha: 0.08),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.card_membership,
+                size: 34,
+                color: AppColors.primaryRed.withValues(alpha: 0.6),
+              ),
             ),
-            child: Icon(
-              Icons.card_membership,
-              size: 34,
-              color: AppColors.primaryRed.withValues(alpha: 0.6),
+            const SizedBox(height: 14),
+            Text(
+              dashboardText(
+                context,
+                'No certificates yet',
+                'ابھی کوئی سرٹیفکیٹ نہیں',
+              ),
+              style: Theme.of(context).textTheme.titleSmall,
             ),
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'No certificates yet',
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 15,
-              color: AppColors.textSecondary,
+            const SizedBox(height: 6),
+            Text(
+              dashboardText(
+                context,
+                'Donate blood to earn your first certificate!',
+                'اپنا پہلا سرٹیفکیٹ حاصل کرنے کے لیے خون عطیہ کریں!',
+              ),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Donate blood to earn your first certificate!',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppColors.textLight),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

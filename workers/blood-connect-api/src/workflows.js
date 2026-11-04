@@ -1,11 +1,16 @@
 import { sendPush } from './fcm.js';
 import { FieldValue, FirestoreRestClient, FirestoreTimestamp } from './firestore_rest.js';
+import { sendSosSms, startSosVoiceCall } from './twilio.js';
+import { buildAgoraRtcToken } from './agora_token.js';
 
 const OPEN_STATUSES = ['pending', 'accepted', 'partially_fulfilled'];
 const ASSIGNMENT_STATUSES = ['accepted', 'agreed', 'awaiting_confirmation'];
 export const SOS_RADIUS_STEPS_KM = [5, 10, 25, 50];
+export const SOS_VOICE_CALL_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+export const SOS_VOICE_CALL_LIMIT = 20;
 const ELIGIBILITY_MS = 90 * 86_400_000;
 const DONATION_POINTS = 50;
+const VOICE_CALL_TTL_MS = 60 * 60 * 1000;
 const GROUPS = {
   'A+': ['A+', 'A-', 'O+', 'O-'],
   'A-': ['A-', 'O-'],
@@ -16,6 +21,11 @@ const GROUPS = {
   'O+': ['O+', 'O-'],
   'O-': ['O-'],
 };
+const CITY_COMPONENTS_IGNORED = new Set([
+  'pakistan', 'punjab', 'sindh', 'balochistan', 'khyber pakhtunkhwa',
+  'azad kashmir', 'gilgit baltistan',
+]);
+const CITY_ONLY_DONOR_SCAN_LIMIT = 1000;
 
 class CallableError extends Error {
   constructor(code, message) {
@@ -45,6 +55,53 @@ export const isCompatible = (donorGroup, recipientGroup) =>
   (GROUPS[recipientGroup] || []).includes(donorGroup);
 const inPakistan = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
   && lat >= 23.5 && lat <= 37.1 && lng >= 60.8 && lng <= 77.9;
+
+function sosCallCooldownMs(env) {
+  const raw = env.SOS_CALL_COOLDOWN_HOURS;
+  const hours = raw == null ? 24 : Number(raw);
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new Error('Invalid SOS_CALL_COOLDOWN_HOURS configuration.');
+  }
+  return hours * 60 * 60 * 1000;
+}
+
+function sosMaxCallsPerAlert(env) {
+  const raw = env.SOS_MAX_CALLS_PER_ALERT;
+  const limit = raw == null ? 20 : Number(raw);
+  if (!Number.isInteger(limit) || limit < 0) {
+    throw new Error('Invalid SOS_MAX_CALLS_PER_ALERT configuration.');
+  }
+  return limit;
+}
+
+function boundedConfig(env, key, fallback, maximum) {
+  const raw = env[key];
+  const value = raw == null ? fallback : Number(raw);
+  if (!Number.isInteger(value) || value < 0 || value > maximum) {
+    throw new Error(`Invalid ${key} configuration.`);
+  }
+  return value;
+}
+
+function requestNotifyScope(env) {
+  const scope = env.REQUEST_NOTIFY_SCOPE || 'radius';
+  if (!['radius', 'city', 'nationwide'].includes(scope)) {
+    throw new Error('Invalid REQUEST_NOTIFY_SCOPE configuration.');
+  }
+  return scope;
+}
+
+function requestNotifyBatchSize(env) {
+  return Math.max(1, boundedConfig(env, 'REQUEST_NOTIFY_BATCH_SIZE', 10, 25));
+}
+
+function maxDonorsPerRequest(env) {
+  return Math.max(1, boundedConfig(env, 'MAX_DONORS_NOTIFIED_PER_REQUEST', 50, 100));
+}
+
+function maxRequestsPerDonorPerDay(env) {
+  return boundedConfig(env, 'MAX_REQUESTS_PER_DONOR_PER_DAY', 5, 100);
+}
 
 export function distanceKm(lat1, lng1, lat2, lng2) {
   const radians = (degrees) => degrees * Math.PI / 180;
@@ -123,6 +180,34 @@ function validateCoordinates(data) {
   }
 }
 
+function areaComponents(value) {
+  if (typeof value !== 'string') return [];
+  return [...new Set(value.split(/[,،]/)
+    .map((part) => part.trim().toLocaleLowerCase().replace(/\s+/g, ' '))
+    .filter((part) => part.length >= 3 && !CITY_COMPONENTS_IGNORED.has(part)))];
+}
+
+function cityArea(value) {
+  const components = areaComponents(value);
+  return components.length ? components[components.length - 1].slice(0, 80) : '';
+}
+
+function publicCityArea(value) {
+  if (typeof value !== 'string') return '';
+  const candidate = value.split(/[,،]/).map((part) => part.trim()).filter(Boolean).at(-1) || '';
+  if (candidate.length > 40 || /\d/.test(candidate)
+      || /\b(?:house|street|road|lane|plot|flat|apartment|sector|block|floor|near|opposite)\b/i.test(candidate)) {
+    return '';
+  }
+  return candidate.replace(/\s+/g, ' ');
+}
+
+export function isSameCityArea(donorLocation, requestAddress) {
+  const donorAreas = areaComponents(donorLocation);
+  const requestAreas = new Set(areaComponents(requestAddress));
+  return donorAreas.some((area) => requestAreas.has(area));
+}
+
 function radiusKm(value) {
   if (value == null) return 5;
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -145,6 +230,7 @@ function requestSummary(request, requestId, viewer) {
     id: requestId,
     bloodGroup: request.bloodGroup,
     hospitalName: request.hospitalName,
+    cityArea: publicCityArea(request.hospitalAddress || request.location),
     quantity: request.quantity,
     donatedUnits: request.donatedUnits || 0,
     remainingUnits: request.remainingUnits ?? request.quantity,
@@ -205,6 +291,7 @@ function liveChat(conversation, request, senderId) {
     && ids.includes(senderId)
     && ids.includes(request.requesterId)
     && !(conversation.blockedUserIds || []).includes(senderId)
+    && !conversation.blocks?.[senderId]
     && ASSIGNMENT_STATUSES.includes(assignment?.status);
 }
 
@@ -223,6 +310,29 @@ async function chatContext(db, identity, data) {
     ? (await db.doc(`blood_requests/${conversation.requestId}`).get()).data()
     : null;
   return { user, conversationId, conversation, ref, otherId, request };
+}
+
+async function getChatDetails(db, identity, data) {
+  const { user, conversation, otherId, request } = await chatContext(
+    db,
+    identity,
+    data,
+  );
+  const donorId = conversation.participantIds.find((id) => id !== request?.requesterId);
+  const assignment = assignments(request)[donorId];
+  if (!request || !actionable(request) && !['accepted', 'agreed', 'awaiting_confirmation', 'completed']
+      .includes(assignment?.status)
+      || (user.uid !== request.requesterId && user.uid !== donorId)
+      || !['accepted', 'agreed', 'awaiting_confirmation', 'completed'].includes(assignment?.status)) {
+    fail('permission-denied', 'Only accepted request participants can view chat details.');
+  }
+  const donor = (await db.doc(`users/${donorId}`).get()).data() || {};
+  return {
+    donorFirstName: String(donor.name || 'Donor').trim().split(/\s+/)[0],
+    donorBloodGroup: donor.bloodGroup || '',
+    participantFirstName: String(user.name || 'Participant').trim().split(/\s+/)[0],
+    participantBloodGroup: user.bloodGroup || '',
+  };
 }
 
 function notificationId(value) {
@@ -258,6 +368,9 @@ export async function notify(db, env, userId, payload, options = {}) {
     if (!existing.exists) {
       try {
         await ref.create(notificationRecord(userId, payload));
+        console.info('[notifications] document created', {
+          category: payload.type || 'general',
+        });
       } catch (error) {
         if (error.status !== 409 && error.code !== 'ALREADY_EXISTS') throw error;
       }
@@ -287,13 +400,17 @@ export async function notify(db, env, userId, payload, options = {}) {
     const devices = await userRef.collection('devices').get();
     const legacy = await userRef.collection('private').doc('device').get();
     const refs = [...devices.docs, ...(legacy.exists ? [legacy] : [])];
-    const tokens = new Set();
-    let attempted = false;
-    let sent = false;
+    const tokenDevices = new Map();
     for (const device of refs) {
       const token = device.data()?.fcmToken;
-      if (typeof token !== 'string' || !token || tokens.has(token)) continue;
-      tokens.add(token);
+      if (typeof token !== 'string' || !token) continue;
+      const tokenRefs = tokenDevices.get(token) || [];
+      tokenRefs.push(device.ref);
+      tokenDevices.set(token, tokenRefs);
+    }
+    let attempted = false;
+    let sent = false;
+    for (const [token, tokenRefs] of tokenDevices) {
       attempted = true;
       for (let attempt = 0; attempt < 3; attempt++) {
         let result;
@@ -313,17 +430,28 @@ export async function notify(db, env, userId, payload, options = {}) {
           break;
         }
         if (result?.invalidToken) {
-          const current = (await device.ref.get()).data();
-          if (current?.fcmToken === token) await device.ref.delete();
+          for (const tokenRef of tokenRefs) {
+            const current = (await tokenRef.get()).data();
+            if (current?.fcmToken === token) await tokenRef.delete();
+          }
           break;
         }
         if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500 * (2 ** attempt)));
-        else if (sendError) console.warn('FCM delivery failed after retries:', sendError.message);
+        else if (sendError) {
+          console.warn('[fcm] delivery failed after retries', {
+            errorType: sendError.name || 'Error',
+          });
+        }
         else if (!result?.delivered) console.warn('FCM delivery failed after retries with HTTP status:', result?.status);
       }
     }
     const reason = sent ? 'sent' : attempted ? 'max-retries-exceeded' : 'no-token';
     await ref.update({ pushStatus: sent ? 'sent' : attempted ? 'failed' : 'no_token' });
+    console.info('[fcm] notification delivery completed', {
+      category: payload.type || 'general',
+      sent,
+      reason,
+    });
     return { notificationId: id, sent, reason };
   } catch (error) {
     await ref.update({ pushStatus: 'failed' });
@@ -382,6 +510,70 @@ async function notifyChatMessage(db, env, identity, data) {
   return { notified: true, sent: delivery.sent };
 }
 
+async function sendChatMessage(db, env, identity, data) {
+  const { user, conversationId, ref, otherId } = await chatContext(
+    db,
+    identity,
+    data,
+  );
+  const messageId = validateId(data?.messageId, 'message ID');
+  const body = typeof data?.body === 'string' ? data.body.trim() : '';
+  if (!body || body.length > 2000) {
+    fail('invalid-argument', 'Message must contain 1–2000 characters.');
+  }
+  const messageRef = ref.collection('messages').doc(messageId);
+  const notificationKey = `chat_${conversationId}_${messageId}`;
+  await rateLimit(db, `chat_messages_${user.uid}`, 30, 60_000);
+  const created = await db.runTransaction(async (tx) => {
+    const conversationSnapshot = await tx.get(ref);
+    const conversation = conversationSnapshot.data();
+    if (!conversation?.requestId) {
+      fail('permission-denied', 'Conversation is unavailable.');
+    }
+    const [requestSnapshot, senderSnapshot, recipientSnapshot, existing] =
+      await Promise.all([
+        tx.get(db.doc(`blood_requests/${conversation.requestId}`)),
+        tx.get(db.doc(`users/${user.uid}`)),
+        tx.get(db.doc(`users/${otherId}`)),
+        tx.get(messageRef),
+      ]);
+    const request = requestSnapshot.data();
+    if (!isActive(senderSnapshot.data()) || !isActive(recipientSnapshot.data())
+        || !liveChat(conversation, request, user.uid)) {
+      fail('permission-denied', 'Conversation is read-only.');
+    }
+    if (existing.exists) {
+      const current = existing.data();
+      if (current.senderId !== user.uid || current.body !== body) {
+        fail('already-exists', 'Message identifier is already in use.');
+      }
+      return false;
+    }
+    tx.create(messageRef, {
+      senderId: user.uid,
+      body,
+      createdAt: now(),
+      source: 'cloudflare',
+    });
+    tx.update(ref, { [`unread.${otherId}`]: FieldValue.increment(1) });
+    await notify(db, env, otherId, {
+      type: 'chat_message',
+      relatedId: conversationId,
+      title: 'New message',
+      body: 'Open the app to view your message.',
+    }, { id: notificationKey, transaction: tx });
+    return true;
+  });
+  const delivery = await notify(db, env, otherId, {
+    type: 'chat_message',
+    relatedId: conversationId,
+    title: 'New message',
+    body: 'Open the app to view your message.',
+  }, { id: notificationKey, record: false });
+  if (delivery.sent) await messageRef.update({ deliveredAt: now() });
+  return { messageId, sent: true, alreadySent: !created };
+}
+
 async function blockUser(db, identity, data) {
   const { user, ref, otherId } = await chatContext(db, identity, data);
   await ref.update({
@@ -405,6 +597,13 @@ async function unblockUser(db, identity, data) {
 
 async function markConversationRead(db, identity, data) {
   const { user, ref } = await chatContext(db, identity, data);
+  const messages = await ref.collection('messages')
+    .orderBy('createdAt', 'desc')
+    .limit(100)
+    .get();
+  await Promise.all(messages.docs
+    .filter((message) => message.data().senderId !== user.uid && !message.data().readAt)
+    .map((message) => message.ref.update({ readAt: now() })));
   await ref.update({ [`unread.${user.uid}`]: 0 });
   return { read: true };
 }
@@ -435,6 +634,7 @@ async function reportConversation(db, identity, data) {
 async function sharePhoneNumber(db, env, identity, data) {
   if (data?.confirm !== true) fail('failed-precondition', 'Explicit confirmation is required.');
   const { user, conversationId, ref, otherId } = await chatContext(db, identity, data);
+  await rateLimit(db, `phone_shares_${user.uid}`, 5);
   const messageId = crypto.randomUUID();
   const messageRef = ref.collection('messages').doc(messageId);
   const notificationKey = `chat_${conversationId}_${messageId}`;
@@ -457,7 +657,9 @@ async function sharePhoneNumber(db, env, identity, data) {
       fail('permission-denied', 'Conversation is read-only.');
     }
     const contact = contactSnapshot.data();
-    if (!contact?.phoneNumber) fail('failed-precondition', 'No verified phone number is available.');
+    if (!contact?.phoneNumber || identity.phoneNumber !== contact.phoneNumber) {
+      fail('failed-precondition', 'No verified phone number is available.');
+    }
     if (existing.exists) return;
     tx.create(messageRef, {
       senderId: user.uid,
@@ -600,6 +802,122 @@ export async function matchingDonors(
   return { matches, cursor: cursor && hasMore ? `${cursor.latitude}|${cursor.id}` : null, scannedPages };
 }
 
+export async function matchingCityOnlyDonors(db, requestData) {
+  const requestAreas = new Set(areaComponents(
+    requestData.hospitalAddress || requestData.location,
+  ));
+  if (!requestAreas.size) return [];
+
+  const query = db.collection('users')
+    .where('isDonor', '==', true)
+    .where('isAvailable', '==', true)
+    .where('status', '==', 'approved')
+    .where('locationSharingEnabled', '==', false)
+    .orderBy('__name__')
+    .limit(200);
+  const matches = [];
+  let cursor = null;
+  for (let pageNumber = 0; pageNumber < CITY_ONLY_DONOR_SCAN_LIMIT / 200; pageNumber++) {
+    const page = await (cursor ? query.startAfter(cursor) : query).get();
+    for (const doc of page.docs) {
+      cursor = doc.id;
+      const donor = doc.data();
+      let staleActiveRequest = false;
+      if (donor.activeRequestId) {
+        const activeRequest = (await db.doc(`blood_requests/${donor.activeRequestId}`).get()).data();
+        staleActiveRequest = !activeRequest
+          || !OPEN_STATUSES.includes(activeRequest.status)
+          || isExpired(activeRequest);
+        if (staleActiveRequest) {
+          await doc.ref.update({ activeRequestId: FieldValue.delete() });
+        }
+      }
+      const donorAreas = areaComponents(donor.location);
+      if (donorAreas.some((area) => requestAreas.has(area))
+          && isCompatible(donor.bloodGroup, requestData.bloodGroup)
+          && isEligible(donor) && donor.isEligible !== false
+          && (!donor.activeRequestId || staleActiveRequest)) {
+        matches.push(doc.id);
+      }
+    }
+    if (page.size < 200) break;
+  }
+  return matches;
+}
+
+async function requestDonorCandidates(
+  db,
+  requestData,
+  scope,
+  radius,
+  notificationCategory = 'blood_request',
+) {
+  const query = db.collection('users')
+    .where('isDonor', '==', true)
+    .where('isAvailable', '==', true)
+    .where('status', '==', 'approved')
+    .orderBy('__name__')
+    .limit(200);
+  const includeUnsharedSameCity = db.env?.INCLUDE_SAME_CITY_DONORS_WITHOUT_LOCATION === 'true';
+  const targetCity = cityArea(requestData.hospitalAddress || requestData.location);
+  const matches = [];
+  let cursor = null;
+  let scanned = 0;
+  for (let pageNumber = 0; pageNumber < 5; pageNumber++) {
+    const page = await (cursor ? query.startAfter(cursor) : query).get();
+    for (const doc of page.docs) {
+      cursor = doc.id;
+      scanned++;
+      const donor = doc.data();
+      if (doc.id === requestData.requesterId
+          || donor.notificationsEnabled === false
+          || donor.notificationPrefs?.[notificationCategory] === false
+          || !isCompatible(donor.bloodGroup, requestData.bloodGroup)
+          || !isEligible(donor)
+          || donor.isEligible === false
+          || donor.activeRequestId) continue;
+
+      const locationShared = donor.locationSharingEnabled === true
+        && inPakistan(donor.latitude, donor.longitude);
+      const distance = locationShared && inPakistan(requestData.latitude, requestData.longitude)
+        ? distanceKm(
+          requestData.latitude,
+          requestData.longitude,
+          donor.latitude,
+          donor.longitude,
+        )
+        : null;
+      const donorCity = cityArea(donor.city || donor.location);
+      const sameCity = targetCity.length > 0 && donorCity === targetCity;
+      const scopeMatch = scope === 'nationwide'
+        || (scope === 'city' && sameCity
+          && (locationShared || includeUnsharedSameCity))
+        || (scope === 'radius' && (
+          (locationShared && distance <= radius)
+          || (!locationShared && includeUnsharedSameCity && sameCity)
+        ));
+      if (!scopeMatch) continue;
+      matches.push({
+        uid: doc.id,
+        distanceKm: distance,
+        location: locationShared
+          ? {
+            latitude: Math.round(donor.latitude * 100) / 100,
+            longitude: Math.round(donor.longitude * 100) / 100,
+          }
+          : null,
+      });
+    }
+    if (page.size < 200) break;
+  }
+  matches.sort((left, right) => {
+    if (left.distanceKm == null) return right.distanceKm == null ? 0 : 1;
+    if (right.distanceKm == null) return -1;
+    return left.distanceKm - right.distanceKm;
+  });
+  return { matches, scanned };
+}
+
 function notificationAllowed(user, category) {
   if (!isActive(user) || user.notificationsEnabled === false) return false;
   if (!category) return true;
@@ -645,44 +963,207 @@ async function notifyRequest(db, env, identity, data) {
     fail('permission-denied', 'An active request belonging to you is required.');
   }
   const radius = radiusKm(data.radiusKm);
+  const scope = requestNotifyScope(env);
   const requested = data.userIds;
   if (requested != null && (!Array.isArray(requested) || requested.length > 1000
       || requested.some((id) => typeof id !== 'string'))) {
     fail('invalid-argument', 'Select at most 1000 donors per notification request.');
   }
   await rateLimit(db, `notify_${uid}`, 20);
-  const donorIds = (await matchingDonors(db, request.latitude, request.longitude, request.bloodGroup, radius))
-    .matches.map((donor) => donor.uid);
-  const pending = donorIds.filter((donorId) => donorId !== uid
-    && !(request.notifiedDonors || []).includes(donorId)
-    && (!Array.isArray(requested) || requested.includes(donorId)));
-  const recipients = pending.slice(0, 200);
-  const completed = [];
-  for (const donorId of recipients) {
-    const delivery = await notifyUser(db, env, donorId, {
-      title: 'Blood donation request',
-      body: 'A matching request is available. Open the app for details.',
-      data: {
-        type: 'blood_request',
-        relatedId: requestId,
-        requestId,
-        hospitalName: request.hospitalName,
-        hospitalLocation: request.hospitalAddress || request.location || '',
-        bloodGroup: request.bloodGroup,
-        urgency: request.urgency,
-      },
-    });
-    if (delivery.reason !== 'delivery-failed' && delivery.reason !== 'already-processing'
-        && delivery.reason !== 'user-not-found') {
-      completed.push(donorId);
+  const { matches, scanned } = await requestDonorCandidates(db, request, scope, radius);
+  const priorStatuses = Array.isArray(request.notifiedDonorStatuses)
+    ? request.notifiedDonorStatuses
+    : [];
+  const previouslyNotified = new Set([
+    ...(request.notifiedDonors || []),
+    ...priorStatuses
+      .filter((entry) => entry.notifiedAt != null)
+      .map((entry) => entry.donorId),
+  ]);
+  const eligibleByScope = matches
+    .filter((entry) => !previouslyNotified.has(entry.uid))
+    .filter((entry) => !Array.isArray(requested) || requested.includes(entry.uid));
+  const batchSize = requestNotifyBatchSize(env);
+  const maxDaily = maxRequestsPerDonorPerDay(env);
+  const day = new Date().toISOString().slice(0, 10);
+  const dailyStatusSnapshots = await db.getMany(
+    eligibleByScope.map(({ uid: donorId }) =>
+      `rate_limits/request_daily_${donorId}_${day}`),
+  );
+  const eligible = [];
+  let skippedDailyLimitCount = 0;
+  for (let index = 0; index < eligibleByScope.length; index++) {
+    const count = Number(dailyStatusSnapshots[index].data()?.count) || 0;
+    if (count >= maxDaily) {
+      skippedDailyLimitCount++;
+    } else {
+      eligible.push(eligibleByScope[index]);
     }
   }
-  if (completed.length) {
-    await ref.update({ notifiedDonors: FieldValue.arrayUnion(...completed) });
+  const remainingSlots = Math.max(0, maxDonorsPerRequest(env) - previouslyNotified.size);
+  const selected = eligible.slice(0, remainingSlots);
+  const queued = [];
+  const hospitalArea = cityArea(request.hospitalAddress || request.location);
+
+  for (let offset = 0; offset < selected.length; offset += batchSize) {
+    if (previouslyNotified.size + queued.length >= maxDonorsPerRequest(env)) break;
+    const batch = selected.slice(offset, offset + batchSize);
+    const notificationRefs = batch.map(({ uid: donorId }) =>
+      db.doc(`notifications/request_${requestId}_${donorId}`));
+    const dailyRefs = batch.map(({ uid: donorId }) =>
+      db.doc(`rate_limits/request_daily_${donorId}_${day}`));
+    const inviteRefs = batch.map(({ uid: donorId }) =>
+      db.doc(`blood_requests/${requestId}/invites/${donorId}`));
+    const committed = await db.runTransaction(async (tx) => {
+      const snapshots = await tx.getMany([
+        ref,
+        ...notificationRefs,
+        ...dailyRefs,
+        ...inviteRefs,
+      ]);
+      const requestInTransaction = snapshots[0].data();
+      if (!requestInTransaction || !actionable(requestInTransaction)
+          || requestInTransaction.requesterId !== uid) {
+        fail('failed-precondition', 'This request is no longer open.');
+      }
+      const notificationSnapshots = snapshots.slice(1, batch.length + 1);
+      const dailySnapshots = snapshots.slice(batch.length + 1);
+      const inviteSnapshots = snapshots.slice(batch.length * 2 + 1);
+      const statuses = Array.isArray(requestInTransaction.notifiedDonorStatuses)
+        ? [...requestInTransaction.notifiedDonorStatuses]
+        : [];
+      const notified = new Set([
+        ...(requestInTransaction.notifiedDonors || []),
+        ...statuses
+          .filter((entry) => entry.notifiedAt != null)
+          .map((entry) => entry.donorId),
+      ]);
+      for (const donorId of notified) {
+        if (!statuses.some((entry) => entry.donorId === donorId)) {
+          statuses.push({
+            donorId,
+            status: 'notified',
+            notifiedAt: requestInTransaction.updatedAt
+              || requestInTransaction.createdAt
+              || now(),
+          });
+        }
+      }
+      const additions = [];
+      let skipped = 0;
+      for (let index = 0; index < batch.length; index++) {
+        const candidate = batch[index];
+        if (notified.size >= maxDonorsPerRequest(env)) break;
+        const prior = statuses.find((entry) => entry.donorId === candidate.uid);
+        if (prior || notified.has(candidate.uid)) continue;
+        const statusTime = now();
+        const existingInvite = inviteSnapshots[index].data() || {};
+        if (['confirmed', 'declined'].includes(existingInvite.status)) {
+          statuses.push({
+            donorId: candidate.uid,
+            status: existingInvite.status === 'confirmed' ? 'accepted' : 'declined',
+            notifiedAt: existingInvite.notifiedAt || existingInvite.updatedAt || statusTime,
+            ...(existingInvite.status === 'confirmed'
+              ? { acceptedAt: existingInvite.acceptedAt || existingInvite.updatedAt || statusTime }
+              : { declinedAt: existingInvite.declinedAt || existingInvite.updatedAt || statusTime }),
+          });
+          notified.add(candidate.uid);
+          additions.push(candidate.uid);
+          continue;
+        }
+        if (notificationSnapshots[index].exists) {
+          tx.set(inviteRefs[index], {
+            donorId: candidate.uid,
+            requesterId: uid,
+            status: 'invited',
+            notifiedAt: statusTime,
+            updatedAt: statusTime,
+          }, { merge: true });
+          statuses.push({
+            donorId: candidate.uid,
+            status: 'notified',
+            notifiedAt: statusTime,
+          });
+          notified.add(candidate.uid);
+          additions.push(candidate.uid);
+          continue;
+        }
+        const daily = dailySnapshots[index].data() || {};
+        const count = Number(daily.count) || 0;
+        if (count >= maxDaily) {
+          skipped++;
+          continue;
+        }
+        tx.create(notificationRefs[index], {
+          userId: candidate.uid,
+          relatedId: requestId,
+          type: 'blood_request',
+          title: `${request.bloodGroup} blood donation request`,
+          body: `${request.quantity} unit(s) needed at ${request.hospitalName}${hospitalArea ? `, ${hospitalArea}` : ''}.`,
+          isRead: false,
+          createdAt: statusTime,
+        });
+        tx.set(dailyRefs[index], {
+          count: count + 1,
+          day,
+          updatedAt: statusTime,
+        });
+        tx.set(inviteRefs[index], {
+          donorId: candidate.uid,
+          requesterId: uid,
+          status: 'invited',
+          notifiedAt: statusTime,
+          updatedAt: statusTime,
+        }, { merge: true });
+        statuses.push({
+          donorId: candidate.uid,
+          status: 'notified',
+          notifiedAt: statusTime,
+        });
+        notified.add(candidate.uid);
+        additions.push(candidate.uid);
+      }
+      if (additions.length) {
+        tx.update(ref, {
+          notifiedDonors: [...notified],
+          notifiedDonorStatuses: statuses,
+          updatedAt: now(),
+        });
+      }
+      return { queued: additions, skipped };
+    });
+    queued.push(...committed.queued);
+    skippedDailyLimitCount += committed.skipped;
   }
+  const totalNotifiedCount = new Set([
+    ...(request.notifiedDonors || []),
+    ...priorStatuses
+      .filter((entry) => entry.notifiedAt != null)
+      .map((entry) => entry.donorId),
+    ...queued,
+  ]).size;
+  const remaining = Math.max(
+    0,
+    Math.min(
+      matches.filter((entry) => !previouslyNotified.has(entry.uid)).length
+        - queued.length,
+      maxDonorsPerRequest(env) - totalNotifiedCount,
+    ),
+  );
+  console.info('[request-notifications] dispatch completed', {
+    scope,
+    scannedDonorCount: scanned,
+    candidateCount: matches.length,
+    queuedCount: queued.length,
+    skippedDailyLimitCount,
+    batchCount: Math.ceil(selected.length / batchSize),
+  });
   return {
-    count: completed.length,
-    remaining: Math.max(0, pending.length - completed.length),
+    count: queued.length,
+    totalNotifiedCount,
+    remaining,
+    skippedDailyLimitCount,
+    scope,
   };
 }
 
@@ -736,6 +1217,7 @@ export function validateRequest(data, user) {
     acceptedDonorIds: [],
     commitments: {},
     notifiedDonors: [],
+    notifiedDonorStatuses: [],
     schemaVersion: 2,
     source: 'cloudflare',
     ...( ['urgent', 'critical', 'life_threatening'].includes(urgency) ? { reviewStatus: 'pending_review' } : {}),
@@ -771,7 +1253,13 @@ async function createBloodRequest(db, env, identity, input) {
   if (existing.exists) {
     if (existing.data().requesterId !== user.uid) fail('permission-denied', 'Request belongs to another account.');
     const notificationStatus = await matchAndNotifySafely(db, env, identity, requestId, existing.data());
-    return { id: requestId, notificationStatus };
+    return {
+      id: requestId,
+      notificationStatus: notificationStatus.status,
+      notifiedCount: notificationStatus.notifiedCount,
+      remaining: notificationStatus.remaining,
+      radiusKm: notificationStatus.radiusKm,
+    };
   }
   const cutoff = FirestoreTimestamp.fromMillis(Date.now() - 30 * 60_000);
   await db.runTransaction(async (tx) => {
@@ -802,22 +1290,49 @@ async function createBloodRequest(db, env, identity, input) {
   });
 
   const notificationStatus = await matchAndNotifySafely(db, env, identity, requestId, requestData);
-  return { id: requestId, notificationStatus };
+  console.info('[blood-request] creation completed', {
+    workflow: 'createBloodRequest',
+    notificationStatus,
+  });
+  return {
+    id: requestId,
+    notificationStatus: notificationStatus.status,
+    notifiedCount: notificationStatus.notifiedCount,
+    remaining: notificationStatus.remaining,
+    radiusKm: notificationStatus.radiusKm,
+  };
 }
 
 async function matchAndNotifySafely(db, env, identity, requestId, requestData) {
   try {
     const result = await matchAndNotify(db, env, identity, requestId, requestData);
-    return result.remaining > 0 ? 'pending' : 'complete';
+    return {
+      status: result.remaining > 0 ? 'pending' : 'complete',
+      notifiedCount: result.totalNotifiedCount ?? result.count,
+      remaining: result.remaining,
+      radiusKm: result.radiusKm,
+    };
   } catch (error) {
     console.error('Blood request was saved; donor notification dispatch is pending.', {
       code: typeof error?.code === 'string' ? error.code : 'internal',
     });
-    return 'pending';
+    return {
+      status: 'pending',
+      notifiedCount: 0,
+      remaining: null,
+      radiusKm: null,
+    };
   }
 }
 
 async function matchAndNotify(db, env, identity, requestId, requestData) {
+  const scope = requestNotifyScope(env);
+  if (scope !== 'radius') {
+    return notifyRequest(db, env, identity, {
+      requestId,
+      radiusKm: 50,
+    });
+  }
   let selectedRadius = 5;
   let recipients = [];
   for (const radius of [5, 10, 25, 50]) {
@@ -826,12 +1341,50 @@ async function matchAndNotify(db, env, identity, requestId, requestData) {
       db, requestData.latitude, requestData.longitude, requestData.bloodGroup, radius,
     ))
       .matches.map((donor) => donor.uid).filter((donorId) => donorId !== identity.uid);
+    if (env.INCLUDE_SAME_CITY_DONORS_WITHOUT_LOCATION === 'true') {
+      recipients = [...new Set([
+        ...recipients,
+        ...(await matchingCityOnlyDonors(db, requestData))
+          .filter((donorId) => donorId !== identity.uid),
+      ])];
+    }
     if (recipients.length) break;
   }
   if (recipients.length) {
-    return notifyRequest(db, env, identity, { requestId, radiusKm: selectedRadius, userIds: recipients });
+    const result = await notifyRequest(db, env, identity, {
+      requestId,
+      radiusKm: selectedRadius,
+      userIds: recipients,
+    });
+    return { ...result, radiusKm: selectedRadius };
   }
-  return { count: 0, remaining: 0 };
+  return {
+    count: 0,
+    totalNotifiedCount: Array.isArray(requestData.notifiedDonors)
+      ? requestData.notifiedDonors.length
+      : 0,
+    remaining: 0,
+    radiusKm: selectedRadius,
+  };
+}
+
+function updateDonorNotificationStatus(request, donorId, status, timestamp) {
+  const statuses = Array.isArray(request.notifiedDonorStatuses)
+    ? [...request.notifiedDonorStatuses]
+    : [];
+  const index = statuses.findIndex((entry) => entry.donorId === donorId);
+  const previous = index >= 0 ? statuses[index] : { donorId };
+  const updated = {
+    ...previous,
+    donorId,
+    status,
+    ...(status === 'notified'
+      ? { notifiedAt: previous.notifiedAt || timestamp }
+      : { [`${status}At`]: timestamp }),
+  };
+  if (index >= 0) statuses[index] = updated;
+  else statuses.push(updated);
+  return statuses;
 }
 
 async function acceptDonation(db, identity, data) {
@@ -868,13 +1421,20 @@ async function acceptDonation(db, identity, data) {
     if ((request.donatedUnits || 0) + accepted.length >= request.quantity) {
       fail('failed-precondition', 'All remaining units have donor commitments.');
     }
-    commitments[caller] = { status: 'accepted', name: donor.name || 'Donor', acceptedAt: now(), units: 1 };
+    const acceptedAt = now();
+    commitments[caller] = { status: 'accepted', name: donor.name || 'Donor', acceptedAt, units: 1 };
     tx.update(ref, {
       commitments,
       acceptedDonorIds: [...accepted, caller],
       participantIds: [...new Set([...participants(request), caller])],
       status: request.donatedUnits ? 'partially_fulfilled' : 'accepted',
-      updatedAt: now(),
+      notifiedDonorStatuses: updateDonorNotificationStatus(
+        request,
+        caller,
+        'accepted',
+        acceptedAt,
+      ),
+      updatedAt: acceptedAt,
     });
     tx.set(db.doc(`conversations/${requestId}_${caller}`), {
       requestId,
@@ -882,7 +1442,11 @@ async function acceptDonation(db, identity, data) {
       updatedAt: now(),
     }, { merge: true });
     tx.update(donorSnapshot.ref, { activeRequestId: requestId });
-    tx.set(db.doc(`blood_requests/${requestId}/invites/${caller}`), { status: 'confirmed', updatedAt: now() }, { merge: true });
+    tx.set(db.doc(`blood_requests/${requestId}/invites/${caller}`), {
+      status: 'confirmed',
+      acceptedAt,
+      updatedAt: acceptedAt,
+    }, { merge: true });
     addNotification(tx, `accepted_${requestId}_${caller}`, request.requesterId, requestId,
       'Donor accepted', `${donor.name || 'A donor'} committed one unit. Open request tracking.`);
     addEvent(tx, ref, caller, 'accepted');
@@ -909,8 +1473,22 @@ async function declineRequest(db, identity, data) {
     const declined = [...(user.declinedRequestIds || [])];
     if (declined.includes(requestId)) return { declined: true, alreadyDeclined: true };
     declined.push(requestId);
+    const declinedAt = now();
     tx.update(db.doc(`users/${user.uid}`), { declinedRequestIds: declined });
-    tx.set(db.doc(`blood_requests/${requestId}/invites/${user.uid}`), { status: 'declined', updatedAt: now() }, { merge: true });
+    tx.update(ref, {
+      notifiedDonorStatuses: updateDonorNotificationStatus(
+        request,
+        user.uid,
+        'declined',
+        declinedAt,
+      ),
+      updatedAt: declinedAt,
+    });
+    tx.set(db.doc(`blood_requests/${requestId}/invites/${user.uid}`), {
+      status: 'declined',
+      declinedAt,
+      updatedAt: declinedAt,
+    }, { merge: true });
     return { declined: true };
   });
 }
@@ -1029,10 +1607,131 @@ async function getRequest(db, identity, data) {
     } : {},
   } : null;
   return {
-    ...(privateOwner ? serialize(request) : serialize(donorView) || requestSummary(request, requestId)),
+    ...(privateOwner
+      ? serialize(request)
+      : serialize(donorView) || requestSummary(request, requestId, user)),
     id: requestId,
     canViewPrivate: privateOwner,
   };
+}
+
+async function getRequestDonorStatuses(db, identity, data) {
+  const user = await actor(db, identity);
+  const requestId = validateId(data?.requestId, 'request ID');
+  const ref = db.doc(`blood_requests/${requestId}`);
+  const snapshot = await ref.get();
+  const request = snapshot.data();
+  if (!request || (request.requesterId !== user.uid && user.role !== 'admin')) {
+    fail('permission-denied', 'Only the request owner can view notified donor status.');
+  }
+  const timestamp = now();
+  let statuses = Array.isArray(request.notifiedDonorStatuses)
+    ? request.notifiedDonorStatuses
+    : (request.notifiedDonors || []).map((donorId) => ({
+      donorId,
+      status: 'notified',
+      notifiedAt: request.updatedAt || request.createdAt || timestamp,
+    }));
+  const notifiedIds = new Set(request.notifiedDonors || []);
+  const statusByDonor = new Map(
+    statuses
+      .filter((entry) => entry.notifiedAt != null || notifiedIds.has(entry.donorId))
+      .map((entry) => [entry.donorId, entry]),
+  );
+  for (const donorId of notifiedIds) {
+    if (!statusByDonor.has(donorId)) {
+      statusByDonor.set(donorId, {
+        donorId,
+        status: 'notified',
+        notifiedAt: request.updatedAt || request.createdAt || timestamp,
+      });
+    }
+  }
+  statuses = [...statusByDonor.values()];
+  const noResponseIds = statuses
+    .filter((entry) => entry.status === 'notified'
+      && millis(entry.notifiedAt) > 0
+      && millis(entry.notifiedAt) <= Date.now() - 24 * 60 * 60 * 1000)
+    .map((entry) => entry.donorId);
+  if (noResponseIds.length) {
+    const updated = statuses.map((entry) => noResponseIds.includes(entry.donorId)
+      ? { ...entry, status: 'no-response', noResponseAt: timestamp }
+      : entry);
+    await ref.update({ notifiedDonorStatuses: updated, updatedAt: timestamp });
+    statuses = updated;
+  }
+  const profileSnapshots = await db.getMany(
+    statuses.map((entry) => `users/${validateId(entry.donorId, 'donor ID')}`),
+  );
+  const donors = statuses.map((entry, index) => {
+    const donor = profileSnapshots[index].data() || {};
+    const sharesLocation = donor.locationSharingEnabled === true
+      && inPakistan(donor.latitude, donor.longitude);
+    const distance = sharesLocation && inPakistan(request.latitude, request.longitude)
+      ? distanceKm(
+        request.latitude,
+        request.longitude,
+        donor.latitude,
+        donor.longitude,
+      )
+      : null;
+    return {
+      id: entry.donorId,
+      firstName: String(donor.name || 'Donor').trim().split(/\s+/)[0],
+      bloodGroup: donor.bloodGroup || '',
+      city: publicCityArea(donor.city || donor.location),
+      status: entry.status,
+      notifiedAt: millis(entry.notifiedAt) || null,
+      acceptedAt: millis(entry.acceptedAt) || null,
+      declinedAt: millis(entry.declinedAt) || null,
+      noResponseAt: millis(entry.noResponseAt) || null,
+      latitude: sharesLocation ? Math.round(donor.latitude * 100) / 100 : null,
+      longitude: sharesLocation ? Math.round(donor.longitude * 100) / 100 : null,
+      distanceKm: distance == null ? null : Math.round(distance * 10) / 10,
+    };
+  });
+  return {
+    requestId,
+    donors,
+    notifiedCount: donors.length,
+    acceptedCount: donors.filter((entry) => entry.status === 'accepted').length,
+    declinedCount: donors.filter((entry) => entry.status === 'declined').length,
+    noResponseCount: donors.filter((entry) => entry.status === 'no-response').length,
+    locationHiddenCount: donors.filter((entry) => entry.latitude == null).length,
+  };
+}
+
+async function remindRequestDonor(db, env, identity, data) {
+  const user = await actor(db, identity);
+  const requestId = validateId(data?.requestId, 'request ID');
+  const donorId = validateId(data?.donorId, 'donor ID');
+  const ref = db.doc(`blood_requests/${requestId}`);
+  const request = (await ref.get()).data();
+  if (!request || request.requesterId !== user.uid || !actionable(request)) {
+    fail('permission-denied', 'An active request belonging to you is required.');
+  }
+  const donorStatus = (request.notifiedDonorStatuses || [])
+    .find((entry) => entry.donorId === donorId);
+  if (!donorStatus || !['notified', 'no-response'].includes(donorStatus.status)) {
+    fail('failed-precondition', 'Only a notified donor who has not responded can be reminded.');
+  }
+  const donor = (await db.doc(`users/${donorId}`).get()).data();
+  if (!isActive(donor) || donor.notificationsEnabled === false
+      || donor.notificationPrefs?.blood_request === false
+      || donor.notificationPrefs?.request_reminder === false) {
+    fail('failed-precondition', 'This donor cannot receive a reminder.');
+  }
+  await rateLimit(db, `request_reminder_${requestId}_${donorId}`, 1, 10 * 60_000);
+  const result = await notify(db, env, donorId, {
+    title: 'Blood request reminder / خون کی درخواست کی یاددہانی',
+    body: `${request.bloodGroup} blood is needed at ${request.hospitalName}. Please open the app to respond.`,
+    type: 'request_reminder',
+    relatedId: requestId,
+    data: { type: 'blood_request', relatedId: requestId, requestId },
+  }, {
+    id: `request_reminder_${requestId}_${donorId}_${Math.floor(Date.now() / 600_000)}`,
+  });
+  return { sent: result.sent === true, reason: result.reason };
 }
 
 async function discoverRequests(db, identity, data) {
@@ -1104,6 +1803,10 @@ async function findDonors(db, identity, data) {
       };
     })
     .sort((left, right) => right.matchScore - left.matchScore);
+  console.info('[donor-search] query completed', {
+    resultCount: donors.length,
+    scannedPages: page.scannedPages,
+  });
   return {
     donors,
     cursor: page.cursor,
@@ -1173,10 +1876,19 @@ async function createSosAlert(db, env, identity, data) {
       notifiedDonors: [],
       source: 'cloudflare',
     });
+    tx.create(db.doc(`audit_logs/sos_created_${sosId}`), {
+      action: 'sos_created',
+      relatedId: sosId,
+      actorId: user.uid,
+      createdAt: now(),
+    });
     return { id: sosId, requestId: requestRef.id, created: true };
   });
-  if (result.created) await notifyNearbyDonorsOnSOS(db, env, sosId);
-  return { id: result.id, requestId: result.requestId };
+  const dispatch = result.created
+    ? await notifyNearbyDonorsOnSOS(db, env, sosId)
+    : {};
+  console.info('[sos] creation completed', { workflow: 'createSosAlert' });
+  return { id: result.id, requestId: result.requestId, ...dispatch };
 }
 
 async function notifyNearbyDonorsOnSOS(db, env, sosId) {
@@ -1192,6 +1904,7 @@ async function notifyNearbyDonorsOnSOS(db, env, sosId) {
 
   let donorIds = [];
   let radiusKm = 50;
+  const searchSteps = [];
   for (const radius of SOS_RADIUS_STEPS_KM) {
     donorIds = (await matchingDonors(
       db,
@@ -1199,59 +1912,463 @@ async function notifyNearbyDonorsOnSOS(db, env, sosId) {
       sos.longitude,
       sos.bloodGroup,
       radius,
-    )).matches.map(({ uid }) => uid);
+    )).matches
+      .filter(({ uid, data }) => uid !== sos.receiverId
+        && notificationAllowed(data, 'sosAlerts'))
+      .map(({ uid }) => uid);
+    searchSteps.push({ radiusKm: radius, donorCount: donorIds.length });
     if (donorIds.length) {
       radiusKm = radius;
       break;
     }
   }
+  if (!donorIds.length) {
+    const nationwide = await requestDonorCandidates(db, {
+      ...sos,
+      requesterId: sos.receiverId,
+      hospitalAddress: sos.hospitalAddress || sos.location || '',
+    }, 'nationwide', 50, 'sosAlerts');
+    donorIds = nationwide.matches.map(({ uid }) => uid).slice(0, maxDonorsPerRequest(env));
+    searchSteps.push({ scope: 'nationwide', donorCount: donorIds.length });
+  } else {
+    donorIds = donorIds.slice(0, maxDonorsPerRequest(env));
+  }
+  const requestRef = sos.requestId ? db.doc(`blood_requests/${sos.requestId}`) : null;
   const canNotify = await db.runTransaction(async (tx) => {
     const current = (await tx.get(sosRef)).data();
-    const root = current?.requestId
-      ? (await tx.get(db.doc(`blood_requests/${current.requestId}`))).data()
+    const rootSnapshot = current?.requestId
+      ? await tx.get(db.doc(`blood_requests/${current.requestId}`))
       : null;
+    const root = rootSnapshot?.data();
     if (!current || current.isResolved || current.reviewStatus === 'rejected'
         || (current.requestId && !actionable(root))) return false;
-    tx.update(sosRef, { notifiedDonors: donorIds, radiusKm, status: 'processed' });
+    tx.update(sosRef, {
+    notifiedDonors: donorIds,
+    radiusKm,
+    searchSteps,
+    voiceCallCount: 0,
+    status: 'processed',
+    processedAt: now(),
+    });
+    if (requestRef && rootSnapshot?.exists) {
+      const statuses = Array.isArray(root.notifiedDonorStatuses)
+        ? [...root.notifiedDonorStatuses]
+        : [];
+      const statusMap = new Map(statuses.map((entry) => [entry.donorId, entry]));
+      for (const donorId of donorIds) {
+        if (!statusMap.has(donorId)) {
+          statusMap.set(donorId, {
+            donorId,
+            status: 'notified',
+            notifiedAt: now(),
+          });
+        }
+      }
+      tx.update(requestRef, {
+        notifiedDonors: [...new Set([...(root.notifiedDonors || []), ...donorIds])],
+        notifiedDonorStatuses: [...statusMap.values()],
+        updatedAt: now(),
+      });
+    }
     return true;
   });
   if (!canNotify) return { notified: 0 };
 
-  const results = await Promise.all(donorIds.map((donorId) => notify(db, env, donorId, {
-    title: '🚨 SOS Blood Request',
-    body: `Urgent: ${sos.bloodGroup} blood needed nearby. Tap to view.`,
-    type: 'sosAlerts',
-    relatedId: sosId,
-    data: { type: 'sosAlerts', relatedId: sosId },
-  }, { id: `sos_${sosId}_${donorId}` })));
+  const results = [];
+  for (let offset = 0; offset < donorIds.length; offset += requestNotifyBatchSize(env)) {
+    const batch = donorIds.slice(offset, offset + requestNotifyBatchSize(env));
+    results.push(...await Promise.all(batch.map(async (donorId) => {
+      try {
+        const result = await notify(db, env, donorId, {
+          title: 'Urgent blood request / خون کی فوری درخواست',
+          body: `${sos.bloodGroup} blood is needed nearby. Open the app to respond.`,
+          type: 'sosAlerts',
+          relatedId: sosId,
+          data: { type: 'sosAlerts', relatedId: sosId },
+        }, { id: `sos_${sosId}_${donorId}` });
+        await db.doc(`audit_logs/sos_notified_${sosId}_${donorId}`).set({
+          action: 'sos_donor_notified',
+          relatedId: sosId,
+          actorId: 'system',
+          targetId: donorId,
+          pushSent: result.sent === true,
+          createdAt: now(),
+        });
+        return result;
+      } catch (error) {
+        console.error('[sos] push dispatch failed', { errorType: error.name || 'Error' });
+        return { sent: false, reason: 'dispatch-error' };
+      }
+    })));
+  }
+  let calledCount = 0;
+  if (env.SOS_VOICE_CALLS_ENABLED === 'true') {
+    const calls = [];
+    for (let offset = 0; offset < donorIds.length; offset += requestNotifyBatchSize(env)) {
+      const batch = donorIds.slice(offset, offset + requestNotifyBatchSize(env));
+      calls.push(...await Promise.all(batch.map(async (donorId) => {
+      const index = donorIds.indexOf(donorId);
+    try {
+      const initiated = await startSosVoiceCallForDonor(db, env, sosId, donorId);
+      if (results[index].reason === 'no-token') {
+        try {
+          await sendSosSmsFallback(db, env, sosId, donorId, 'no-push-token');
+        } catch (error) {
+          console.error('[sos] no-token SMS fallback failed', {
+            errorType: error.name || 'Error',
+          });
+        }
+      }
+      return initiated;
+    } catch (error) {
+      console.error('[sos] voice call dispatch failed', { errorType: error.name || 'Error' });
+      try {
+        await sendSosSmsFallback(db, env, sosId, donorId, 'call-failed');
+      } catch (fallbackError) {
+        console.error('[sos] call-failure SMS fallback failed', {
+          errorType: fallbackError.name || 'Error',
+        });
+      }
+      return false;
+    }
+    })));
+    }
+    calledCount = calls.filter(Boolean).length;
+  }
+  const pushSentCount = results.filter((result) => result.sent).length;
+  await sosRef.update({
+    pushSentCount,
+    callStartedCount: calledCount,
+    dispatchCompletedAt: now(),
+  });
+  console.info('[sos-notifications] dispatch completed', {
+    donorCount: donorIds.length,
+    pushSentCount,
+    voiceCallCount: calledCount,
+  });
   return {
     notified: donorIds.length,
     radiusKm,
-    sent: results.filter((result) => result.sent).length,
+    searchSteps,
+    pushSentCount,
+    calledCount,
   };
+}
+
+async function startSosVoiceCallForDonor(db, env, sosId, donorId) {
+  const sosRef = db.doc(`sosRequests/${sosId}`);
+  const donorRef = db.doc(`users/${donorId}`);
+  const contactRef = donorRef.collection('private').doc('contact');
+  const cooldownRef = db.doc(`sos_call_cooldowns/${donorId}`);
+  const callRef = sosRef.collection('calls').doc(donorId);
+  const reservation = await db.runTransaction(async (tx) => {
+    const [sosSnapshot, donorSnapshot, contactSnapshot, cooldownSnapshot, callSnapshot] =
+    await Promise.all([
+      tx.get(sosRef),
+      tx.get(donorRef),
+      tx.get(contactRef),
+      tx.get(cooldownRef),
+      tx.get(callRef),
+    ]);
+    const sos = sosSnapshot.data();
+    const donor = donorSnapshot.data();
+    const phoneNumber = contactSnapshot.data()?.phoneNumber;
+    if (!sos || sos.isResolved || !sos.notifiedDonors?.includes(donorId)
+      || donor?.allowEmergencyPhoneCalls !== true
+      || donor?.phoneVerified !== true
+      || typeof phoneNumber !== 'string' || !/^\+[1-9]\d{7,14}$/.test(phoneNumber)) {
+    return null;
+    }
+    if (callSnapshot.exists) return null;
+    const lastCallAt = millis(cooldownSnapshot.data()?.lastCallAt);
+    const cooldownMs = sosCallCooldownMs(env);
+    const maxCalls = sosMaxCallsPerAlert(env);
+    if ((cooldownMs > 0 && lastCallAt > Date.now() - cooldownMs)
+      || (sos.voiceCallCount || 0) >= maxCalls) {
+    return null;
+    }
+    tx.create(callRef, {
+    donorId,
+    status: 'queued',
+    createdAt: now(),
+    smsFallbackStatus: 'not-needed',
+    });
+    tx.set(cooldownRef, { lastCallAt: now(), sosId });
+    tx.update(sosRef, { voiceCallCount: FieldValue.increment(1) });
+    tx.create(db.doc(`audit_logs/sos_voice_${sosId}_${donorId}`), {
+    action: 'sos_voice_call_queued',
+    relatedId: sosId,
+    actorId: 'system',
+    targetId: donorId,
+    createdAt: now(),
+    });
+    return { phoneNumber };
+  });
+  if (!reservation) return false;
+
+  try {
+    const result = await startSosVoiceCall(env, {
+    sosId,
+    donorId,
+    phoneNumber: reservation.phoneNumber,
+    });
+    await callRef.update({
+    status: 'initiated',
+    callSid: result.sid || null,
+    updatedAt: now(),
+    });
+    return true;
+  } catch (error) {
+    await callRef.update({ status: 'failed', updatedAt: now() });
+    throw error;
+  }
+}
+
+async function sendSosSmsFallback(db, env, sosId, donorId, reason) {
+  const sosRef = db.doc(`sosRequests/${sosId}`);
+  const donorRef = db.doc(`users/${donorId}`);
+  const contactRef = donorRef.collection('private').doc('contact');
+  const callRef = sosRef.collection('calls').doc(donorId);
+  const reservation = await db.runTransaction(async (tx) => {
+    const [sosSnapshot, donorSnapshot, contactSnapshot, callSnapshot] = await Promise.all([
+    tx.get(sosRef),
+    tx.get(donorRef),
+    tx.get(contactRef),
+    tx.get(callRef),
+    ]);
+    const sos = sosSnapshot.data();
+    const donor = donorSnapshot.data();
+    const phoneNumber = contactSnapshot.data()?.phoneNumber;
+    const call = callSnapshot.data();
+    if (!sos || sos.isResolved || !sos.notifiedDonors?.includes(donorId)
+      || donor?.allowEmergencyPhoneCalls !== true
+      || donor?.phoneVerified !== true
+      || typeof phoneNumber !== 'string' || !/^\+[1-9]\d{7,14}$/.test(phoneNumber)
+      || ['accepted', 'declined'].includes(call?.status)
+      || ['sending', 'sent'].includes(call?.smsFallbackStatus)) {
+    return null;
+    }
+    if (callSnapshot.exists) {
+    tx.update(callRef, { smsFallbackStatus: 'sending', smsFallbackReason: reason });
+    } else {
+    tx.create(callRef, {
+      donorId,
+      status: 'not-called',
+      createdAt: now(),
+      smsFallbackStatus: 'sending',
+      smsFallbackReason: reason,
+    });
+    }
+    return { phoneNumber, bloodGroup: sos.bloodGroup };
+  });
+  if (!reservation) return false;
+
+  try {
+    await sendSosSms(env, reservation);
+    await callRef.update({ smsFallbackStatus: 'sent', smsSentAt: now() });
+    await db.doc(`audit_logs/sos_sms_${sosId}_${donorId}`).set({
+    action: 'sos_sms_fallback_sent',
+    relatedId: sosId,
+    actorId: 'system',
+    targetId: donorId,
+    createdAt: now(),
+    });
+    return true;
+  } catch (error) {
+    await callRef.update({ smsFallbackStatus: 'failed', updatedAt: now() });
+    console.error('[sos] SMS fallback failed', { errorType: error.name || 'Error' });
+    return false;
+  }
 }
 
 async function getSos(db, identity, data) {
   const user = await actor(db, identity);
   const sosId = validateId(data?.sosId, 'SOS ID');
-  const snapshot = await db.doc(`sosRequests/${sosId}`).get();
+  const sosRef = db.doc(`sosRequests/${sosId}`);
+  const snapshot = await sosRef.get();
   const sos = snapshot.data();
   if (!sos) fail('not-found', 'SOS no longer exists.');
   const linked = sos.requestId
     ? (await db.doc(`blood_requests/${sos.requestId}`).get()).data()
     : null;
   const participant = linked && participants(linked).includes(user.uid);
-  if (sos.receiverId !== user.uid && user.role !== 'admin' && !participant) {
+  const owner = sos.receiverId === user.uid || user.role === 'admin';
+  const alerted = Array.isArray(sos.notifiedDonors) && sos.notifiedDonors.includes(user.uid);
+  if (!owner && !participant && !alerted) {
     fail('permission-denied', 'SOS unavailable.');
   }
-  return {
+  const callSnapshot = await sosRef.collection('calls').get();
+  const acceptedDonorIds = linked
+    ? Object.entries(assignments(linked))
+    .filter(([, assignment]) => ['accepted', 'agreed', 'awaiting_confirmation', 'completed']
+      .includes(assignment.status))
+    .map(([uid]) => uid)
+    : [];
+  const acceptedByMe = acceptedDonorIds.includes(user.uid);
+  const result = {
     id: sosId,
     requestId: sos.requestId,
     bloodGroup: sos.bloodGroup,
     urgency: sos.urgency,
     status: sos.status,
     isResolved: sos.isResolved,
+    radiusKm: sos.radiusKm || null,
+    searchSteps: sos.searchSteps || [],
+    notifiedCount: (sos.notifiedDonors || []).length,
+    pushSentCount: sos.pushSentCount || 0,
+    calledCount: callSnapshot.docs.filter((doc) => doc.data().status !== 'not-called').length,
+    acceptedCount: acceptedDonorIds.length,
+    canRespond: !owner && alerted && !sos.isResolved,
+    acceptedByMe,
+    declinedByMe: Array.isArray(sos.declinedDonors) && sos.declinedDonors.includes(user.uid),
+    hospitalName: linked?.hospitalName || '',
+    hospitalAddress: linked?.hospitalAddress || linked?.location || '',
+    quantity: linked?.quantity || 1,
+    createdAt: linked?.createdAt || sos.triggerTime,
+    requiredBy: linked?.requiredBy || sos.requiredBy,
   };
+  if (owner) {
+    result.acceptedDonors = await Promise.all(acceptedDonorIds.map(async (donorId) => {
+    const donorRef = db.doc(`users/${donorId}`);
+    const [profile, contact] = await Promise.all([
+      donorRef.get(),
+      donorRef.collection('private').doc('contact').get(),
+    ]);
+    const donor = profile.data() || {};
+    return {
+      firstName: String(donor.name || 'Donor').trim().split(/\s+/)[0],
+      bloodGroup: donor.bloodGroup || '',
+      phoneNumber: sos.receiverId === user.uid ? contact.data()?.phoneNumber || null : null,
+    };
+    }));
+  }
+  return result;
+}
+
+async function acceptSosAlert(db, identity, data) {
+  const donorId = actorId(identity);
+  const sosId = validateId(data?.sosId, 'SOS ID');
+  const sos = (await db.doc(`sosRequests/${sosId}`).get()).data();
+  if (!sos || sos.isResolved || !sos.notifiedDonors?.includes(donorId) || !sos.requestId) {
+    fail('permission-denied', 'This SOS alert is no longer available.');
+  }
+  await acceptDonation(db, identity, { requestId: sos.requestId });
+  await db.runTransaction(async (tx) => {
+    const ref = db.doc(`sosRequests/${sosId}`);
+    const current = (await tx.get(ref)).data();
+    if (!current || current.isResolved || !current.notifiedDonors?.includes(donorId)) {
+      fail('failed-precondition', 'This SOS has already closed.');
+    }
+    tx.update(ref, {
+      acceptedDonorIds: FieldValue.arrayUnion(donorId),
+      status: 'accepted',
+      acceptedAt: now(),
+    });
+    tx.set(db.doc(`audit_logs/sos_accepted_${sosId}_${donorId}`), {
+      action: 'sos_accepted',
+      relatedId: sosId,
+      actorId: donorId,
+      createdAt: now(),
+    });
+  });
+  return { accepted: true };
+}
+
+async function declineSosAlert(db, identity, data) {
+  const donorId = actorId(identity);
+  const sosId = validateId(data?.sosId, 'SOS ID');
+  const ref = db.doc(`sosRequests/${sosId}`);
+  await db.runTransaction(async (tx) => {
+    const sos = (await tx.get(ref)).data();
+    const requestRef = sos?.requestId
+      ? db.doc(`blood_requests/${sos.requestId}`)
+      : null;
+    const request = requestRef ? (await tx.get(requestRef)).data() : null;
+    if (!sos || sos.isResolved || !sos.notifiedDonors?.includes(donorId)) {
+      fail('permission-denied', 'This SOS alert is no longer available.');
+    }
+    if (sos.acceptedDonorIds?.includes(donorId)) {
+      fail('failed-precondition', 'You have already accepted this SOS.');
+    }
+    const declinedAt = now();
+    tx.update(ref, { declinedDonors: FieldValue.arrayUnion(donorId) });
+    if (request) {
+      tx.update(requestRef, {
+        notifiedDonorStatuses: updateDonorNotificationStatus(
+          request,
+          donorId,
+          'declined',
+          declinedAt,
+        ),
+        updatedAt: declinedAt,
+      });
+    }
+    tx.set(db.doc(`audit_logs/sos_declined_${sosId}_${donorId}`), {
+      action: 'sos_declined',
+      relatedId: sosId,
+      actorId: donorId,
+      createdAt: now(),
+    });
+  });
+  return { declined: true };
+}
+
+export async function handleSosTwilioCallback(db, env, pathname, parameters) {
+  const sosId = validateId(parameters.get('sosId'), 'SOS ID');
+  const donorId = validateId(parameters.get('donorId'), 'donor ID');
+  const sosRef = db.doc(`sosRequests/${sosId}`);
+  const callRef = sosRef.collection('calls').doc(donorId);
+  const call = (await callRef.get()).data();
+  if (!call) fail('not-found', 'SOS call no longer exists.');
+
+  if (pathname === '/twilio/voice') {
+    return { type: 'voice', sosId, donorId };
+  }
+
+  if (pathname === '/twilio/voice/response') {
+    const digits = parameters.get('Digits');
+    let accepted = false;
+    if (digits === '1') {
+      try {
+        await acceptSosAlert(db, { uid: donorId }, { sosId });
+        accepted = true;
+      } catch (error) {
+        console.warn('[sos] voice acceptance was rejected', {
+          errorType: error.name || 'Error',
+        });
+        accepted = false;
+      }
+    }
+    await callRef.update({
+      status: accepted ? 'accepted' : 'declined',
+      respondedAt: now(),
+    });
+    return { type: 'acknowledgement', accepted };
+  }
+
+  if (pathname === '/twilio/status') {
+    const status = parameters.get('CallStatus');
+    if (!['queued', 'initiated', 'ringing', 'in-progress', 'completed', 'busy', 'failed', 'no-answer', 'canceled'].includes(status)) {
+      fail('invalid-argument', 'Invalid Twilio call status.');
+    }
+    const storedStatus = status === 'in-progress' ? 'answered' : status;
+    const shouldFallback = await db.runTransaction(async (tx) => {
+      const current = (await tx.get(callRef)).data();
+      if (!current) fail('not-found', 'SOS call no longer exists.');
+      const responded = ['accepted', 'declined'].includes(current.status);
+      tx.update(callRef, {
+        status: responded ? current.status : storedStatus,
+        updatedAt: now(),
+      });
+      return !responded
+        && ['busy', 'failed', 'no-answer', 'canceled'].includes(status);
+    });
+    if (shouldFallback) {
+      await sendSosSmsFallback(db, env, sosId, donorId, `call-${status}`);
+    }
+    return { type: 'status' };
+  }
+  fail('not-found', 'Twilio route not found.');
 }
 
 async function resolveSos(db, identity, data) {
@@ -1519,6 +2636,214 @@ async function getDonorContact(db, identity) {
   fail('permission-denied', 'Automatic phone disclosure is disabled. Use in-app communication.');
 }
 
+function validVoiceCallParticipantPair(request, participantIds) {
+  if (!Array.isArray(participantIds) || participantIds.length !== 2
+      || new Set(participantIds).size !== 2
+      || !participantIds.includes(request.requesterId)) return false;
+  const donorId = participantIds.find((id) => id !== request.requesterId);
+  return ASSIGNMENT_STATUSES.includes(assignments(request)[donorId]?.status);
+}
+
+async function createVoiceCallSession(db, env, identity, data) {
+  const user = await actor(db, identity);
+  const uid = user.uid;
+  const requestId = validateId(data?.requestId, 'request ID');
+  const calleeId = validateId(data?.calleeId, 'call participant ID');
+  if (calleeId === uid) fail('invalid-argument', 'A different call participant is required.');
+
+  const requestRef = db.doc(`blood_requests/${requestId}`);
+  const request = (await requestRef.get()).data();
+  if (!request) fail('not-found', 'Request not found.');
+  if (!actionable(request)) fail('failed-precondition', 'Request is closed.');
+
+  let donorId;
+  if (uid === request.requesterId && calleeId !== request.requesterId) {
+    donorId = calleeId;
+  } else if (calleeId === request.requesterId && uid !== request.requesterId) {
+    donorId = uid;
+  } else {
+    fail('permission-denied', 'Calls must connect the requester and an accepted donor.');
+  }
+  if (!ASSIGNMENT_STATUSES.includes(assignments(request)[donorId]?.status)) {
+    fail('permission-denied', 'Only an accepted donor can join this call.');
+  }
+  const callee = (await db.doc(`users/${calleeId}`).get()).data();
+  if (!isActive(callee)) fail('permission-denied', 'Active account required.');
+
+  const callRef = db.collection('callSessions').doc();
+  const sessionId = callRef.id;
+  const channel = `bc_${sessionId}`;
+  const issued = await buildAgoraRtcToken(env, channel, uid);
+  const timestamp = now();
+  const expiresAt = FirestoreTimestamp.fromMillis(Date.now() + VOICE_CALL_TTL_MS);
+  const notificationId = `call_${sessionId}`;
+  const notification = {
+    title: 'Incoming blood-request call',
+    body: 'A participant is calling about your accepted blood request.',
+    type: 'incoming_call',
+    relatedId: sessionId,
+    data: { requestId },
+  };
+  const activeCalls = db.collection('callSessions')
+    .where('participantIds', 'array-contains', calleeId)
+    .where('status', 'in', ['ringing', 'accepted'])
+    .limit(10);
+
+  await db.runTransaction(async (tx) => {
+    const requestSnapshot = await tx.get(requestRef);
+    const currentRequest = requestSnapshot.data();
+    const [callerSnapshot, calleeSnapshot] = await tx.getMany([
+      db.doc(`users/${uid}`),
+      db.doc(`users/${calleeId}`),
+    ]);
+    const activeSnapshots = await tx.get(activeCalls);
+    if (!actionable(currentRequest)
+        || !validVoiceCallParticipantPair(currentRequest, [uid, calleeId])) {
+      fail('failed-precondition', 'The accepted request participant status changed.');
+    }
+    if (!isActive(callerSnapshot.data()) || !isActive(calleeSnapshot.data())) {
+      fail('permission-denied', 'Active account required.');
+    }
+    const busy = activeSnapshots.docs.some((document) =>
+      millis(document.data().expiresAt) > Date.now());
+    if (busy) fail('resource-exhausted', 'This participant is currently busy.');
+
+    tx.create(callRef, {
+      requestId,
+      participantIds: [uid, calleeId],
+      channel,
+      status: 'ringing',
+      createdBy: uid,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      expiresAt,
+    });
+    tx.create(db.doc(`notifications/${notificationId}`), {
+      ...notificationRecord(calleeId, notification),
+      requestId,
+    });
+  });
+  try {
+    await notify(db, env, calleeId, notification, { id: notificationId });
+  } catch (error) {
+    console.warn('[voice-call] incoming notification delivery failed', {
+      errorType: error.name || 'Error',
+    });
+  }
+  console.info('[voice-call] session created', { workflow: 'createVoiceCallSession' });
+  return {
+    sessionId,
+    appId: issued.appId,
+    channel,
+    token: issued.token,
+    uid: issued.uid,
+    status: 'ringing',
+  };
+}
+
+async function getVoiceCallToken(db, env, identity, data) {
+  const user = await actor(db, identity);
+  const sessionId = validateId(data?.sessionId, 'call session ID');
+  const session = (await db.doc(`callSessions/${sessionId}`).get()).data();
+  if (!session || !session.participantIds?.includes(user.uid)) {
+    fail('permission-denied', 'Call participants only.');
+  }
+  if (!['ringing', 'accepted'].includes(session.status)
+      || millis(session.expiresAt) <= Date.now()) {
+    fail('failed-precondition', 'Call session is no longer active.');
+  }
+  const request = (await db.doc(`blood_requests/${validateId(session.requestId, 'request ID')}`).get()).data();
+  if (!actionable(request) || !validVoiceCallParticipantPair(request, session.participantIds)) {
+    fail('failed-precondition', 'Only the requester and an accepted donor can call.');
+  }
+  const profiles = await db.getMany(session.participantIds.map((id) => `users/${id}`));
+  if (profiles.some((profile) => !isActive(profile.data()))) {
+    fail('permission-denied', 'Active account required.');
+  }
+  const issued = await buildAgoraRtcToken(env, session.channel, user.uid);
+  return {
+    sessionId,
+    appId: issued.appId,
+    channel: session.channel,
+    token: issued.token,
+    uid: issued.uid,
+    status: session.status,
+  };
+}
+
+async function updateVoiceCallSession(db, identity, data) {
+  const user = await actor(db, identity);
+  const sessionId = validateId(data?.sessionId, 'call session ID');
+  const status = data?.status;
+  if (!['accepted', 'rejected', 'ended', 'missed'].includes(status)) {
+    fail('invalid-argument', 'Valid call session status required.');
+  }
+  const ref = db.doc(`callSessions/${sessionId}`);
+  return db.runTransaction(async (tx) => {
+    const sessionSnapshot = await tx.get(ref);
+    const session = sessionSnapshot.data();
+    if (!session || !session.participantIds?.includes(user.uid)) {
+      fail('permission-denied', 'Call participants only.');
+    }
+    const [requestSnapshot, firstProfile, secondProfile] = await tx.getMany([
+      db.doc(`blood_requests/${validateId(session.requestId, 'request ID')}`),
+      db.doc(`users/${session.participantIds[0]}`),
+      db.doc(`users/${session.participantIds[1]}`),
+    ]);
+    const request = requestSnapshot.data();
+    if (firstProfile && !isActive(firstProfile.data())
+        || secondProfile && !isActive(secondProfile.data())) {
+      fail('permission-denied', 'Active account required.');
+    }
+    if (status === 'accepted') {
+      if (session.createdBy === user.uid
+          || millis(session.expiresAt) <= Date.now()
+          || !actionable(request)
+          || !validVoiceCallParticipantPair(request, session.participantIds)) {
+        fail('failed-precondition', 'Call is no longer available.');
+      }
+    }
+    if (status === 'rejected' && session.createdBy === user.uid) {
+      fail('permission-denied', 'Only the called participant can reject.');
+    }
+    if (status === 'missed' && session.createdBy !== user.uid) {
+      fail('permission-denied', 'Only the caller can mark a missed call.');
+    }
+    const transitions = {
+      ringing: ['accepted', 'rejected', 'missed'],
+      accepted: ['ended'],
+      ended: [],
+      rejected: [],
+      missed: [],
+    };
+    if (!transitions[session.status]?.includes(status)) {
+      fail('failed-precondition', 'Invalid call state transition.');
+    }
+    const timestamp = now();
+    tx.update(ref, {
+      status,
+      updatedAt: timestamp,
+      ...(status === 'accepted' ? { answeredBy: user.uid, answeredAt: timestamp } : {}),
+      ...(status === 'ended' ? { endedBy: user.uid, endedAt: timestamp } : {}),
+    });
+    return { updated: true, status };
+  });
+}
+
+async function syncVerifiedPhone(db, identity) {
+  const user = await actor(db, identity);
+  const phoneNumber = identity.phoneNumber;
+  if (typeof phoneNumber !== 'string' || !/^\+[1-9]\d{7,14}$/.test(phoneNumber)) {
+    fail('failed-precondition', 'Verify a phone number before enabling emergency calls.');
+  }
+  const contact = (await db.doc(`users/${user.uid}/private/contact`).get()).data();
+  if (contact?.phoneNumber !== phoneNumber) {
+    fail('failed-precondition', 'The saved contact does not match your verified phone.');
+  }
+  await db.doc(`users/${user.uid}`).update({ phoneVerified: true });
+  return { verified: true };
+}
+
 function closeRequest(db, identity, data) {
   actorId(identity);
   if (data?.status != null && data.status !== 'cancelled') {
@@ -1545,7 +2870,20 @@ async function expireOpenRequests(db) {
 
 export async function callWorkflow(name, identity, data, env) {
   const db = new FirestoreRestClient(env);
+  db.operation = name;
   switch (name) {
+    case 'createVoiceCallSession':
+      return createVoiceCallSession(db, env, identity, data);
+    case 'getVoiceCallToken':
+      return getVoiceCallToken(db, env, identity, data);
+    case 'updateVoiceCallSession':
+      return updateVoiceCallSession(db, identity, data);
+    case 'syncVerifiedPhone':
+      return syncVerifiedPhone(db, identity);
+    case 'sendChatMessage':
+      return sendChatMessage(db, env, identity, data);
+    case 'getChatDetails':
+      return getChatDetails(db, identity, data);
     case 'notifyChatMessage':
       return notifyChatMessage(db, env, identity, data);
     case 'markConversationRead':
@@ -1562,6 +2900,10 @@ export async function callWorkflow(name, identity, data, env) {
       return createSosAlert(db, env, identity, data);
     case 'getSos':
       return getSos(db, identity, data);
+    case 'acceptSosAlert':
+      return acceptSosAlert(db, identity, data);
+    case 'declineSosAlert':
+      return declineSosAlert(db, identity, data);
     case 'resolveSos':
       return resolveSos(db, identity, data);
     case 'confirmDonation':
@@ -1588,6 +2930,10 @@ export async function callWorkflow(name, identity, data, env) {
       return closeRequest(db, identity, data);
     case 'getRequest':
       return getRequest(db, identity, data);
+    case 'getRequestDonorStatuses':
+      return getRequestDonorStatuses(db, identity, data);
+    case 'remindRequestDonor':
+      return remindRequestDonor(db, env, identity, data);
     case 'discoverRequests':
       return discoverRequests(db, identity, data);
     case 'findDonors':

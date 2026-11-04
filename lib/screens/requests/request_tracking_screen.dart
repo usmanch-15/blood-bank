@@ -5,10 +5,12 @@ import '../../controllers/auth_controller.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../../constants/app_spacing.dart';
 import '../../l10n/app_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/workflow_service.dart';
 import '../../widgets/report_misuse_button.dart';
+import '../../widgets/dashboard_components.dart';
 import '../receiver/donor_matching_screen.dart';
 import '../communication/chat_screen.dart';
 import '../communication/voice_call_screen.dart';
@@ -27,6 +29,15 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _subscription;
   Timer? _timer;
   String? get _uid => FirebaseAuth.instance.currentUser?.uid;
+
+  DateTime? _requestDate(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is num) {
+      return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+    }
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -114,6 +125,8 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
           ),
     );
     if (yes != true || !mounted) return;
+    await AppFeedback.confirmationHaptic();
+    if (!mounted) return;
     setState(() => _busy = true);
     try {
       await WorkflowService.call(name, {
@@ -136,15 +149,30 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
     }
   }
 
+  Future<void> _callDonor(String calleeId) async {
+    await AppFeedback.selectionHaptic();
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder:
+            (_) => VoiceCallScreen(
+              requestId: widget.requestId,
+              calleeId: calleeId,
+            ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _data,
         owner =
             d?['requesterId'] == _uid ||
             context.watch<AuthController>().isAdmin;
-    final deadline = d?['requiredBy'] as Timestamp?;
-    final expired =
-        deadline != null && deadline.toDate().isBefore(DateTime.now());
+    final deadline = _requestDate(d?['requiredBy']);
+    final createdAt = _requestDate(d?['createdAt']);
+    final expired = deadline != null && deadline.isBefore(DateTime.now());
     final open =
         d != null &&
         ['pending', 'accepted', 'partially_fulfilled'].contains(d['status']) &&
@@ -187,7 +215,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
           _error != null
               ? Center(
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(AppSpacing.xxl),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -200,19 +228,55 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
               : d == null
               ? const Center(child: CircularProgressIndicator())
               : ListView(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(AppSpacing.xl),
                 children: [
                   Text(
                     '${d['bloodGroup']} • ${hospitalName.isEmpty ? 'Hospital not specified' : hospitalName}',
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
+                  if (!canViewHospitalAddress &&
+                      (d['cityArea']?.toString().isNotEmpty ?? false))
+                    Text(
+                      dashboardText(
+                        context,
+                        'Area: ${d['cityArea']}',
+                        'علاقہ: ${d['cityArea']}',
+                      ),
+                    ),
+                  if (!canViewHospitalAddress && d['distanceKm'] is num)
+                    Text(
+                      dashboardText(
+                        context,
+                        'About ${(d['distanceKm'] as num).toStringAsFixed(1)} km away',
+                        'تقریباً ${(d['distanceKm'] as num).toStringAsFixed(1)} کلومیٹر دور',
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   Text(
                     'Status: ${expired && openStatuses(d['status']) ? 'expired' : d['status']}',
                   ),
                   Text(
-                    'Requested: ${d['quantity']} • Donated: ${d['donatedUnits'] ?? 0} • Remaining: ${d['remainingUnits'] ?? d['quantity']}',
+                    dashboardText(
+                      context,
+                      'Requested: ${d['quantity']} • Donated: ${d['donatedUnits'] ?? 0} • Remaining: ${d['remainingUnits'] ?? d['quantity']}',
+                      'درخواست: ${d['quantity']} • عطیہ شدہ: ${d['donatedUnits'] ?? 0} • باقی: ${d['remainingUnits'] ?? d['quantity']}',
+                    ),
                   ),
+                  Text(
+                    dashboardText(
+                      context,
+                      'Urgency: ${d['urgency'] ?? 'normal'}',
+                      'فوری ضرورت: ${d['urgency'] ?? 'normal'}',
+                    ),
+                  ),
+                  if (createdAt != null)
+                    Text(
+                      dashboardText(
+                        context,
+                        'Request received: ${createdAt.toLocal()}',
+                        'درخواست موصول ہوئی: ${createdAt.toLocal()}',
+                      ),
+                    ),
                   if (owner)
                     StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                       stream:
@@ -240,17 +304,25 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                                       : status == 'declined'
                                       ? l.declinedStatus
                                       : l.invitedStatus;
-                              return Text('${invite.id}: $label');
+                              return Text(label);
                             }),
                           ],
                         );
                       },
                     ),
                   if (deadline != null)
-                    Text('Required by: ${deadline.toDate().toLocal()}'),
+                    Text(
+                      dashboardText(
+                        context,
+                        'Required by: ${deadline.toLocal()}',
+                        'مطلوبہ وقت: ${deadline.toLocal()}',
+                      ),
+                    ),
                   if (!canViewHospitalAddress)
                     const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 16),
+                      padding: EdgeInsets.symmetric(
+                        vertical: AppSpacing.lg,
+                      ),
                       child: Text(
                         'Patient details and the meeting location are shared after you accept. Each commitment represents one unit.',
                       ),
@@ -271,17 +343,8 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                         spacing: 8,
                         children: [
                           OutlinedButton.icon(
-                            onPressed:
-                                () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder:
-                                        (_) => VoiceCallScreen(
-                                          requestId: widget.requestId,
-                                          calleeId: d['requesterId'] as String,
-                                        ),
-                                  ),
-                                ),
+                            onPressed: () =>
+                                _callDonor(d['requesterId'] as String),
                             icon: const Icon(Icons.phone_in_talk),
                             label: Text(AppLocalizations.of(context).callInApp),
                           ),
@@ -422,7 +485,9 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                     ),
                   if (mine?['status'] == 'agreed' && !owner)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.sm,
+                      ),
                       child: Text(
                         AppLocalizations.of(context).donationAgreementPending,
                       ),
@@ -466,7 +531,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                       final c = e.value as Map;
                       return Card(
                         child: Padding(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.all(AppSpacing.md),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -480,17 +545,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                                   spacing: 8,
                                   children: [
                                     TextButton.icon(
-                                      onPressed:
-                                          () => Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder:
-                                                  (_) => VoiceCallScreen(
-                                                    requestId: widget.requestId,
-                                                    calleeId: e.key,
-                                                  ),
-                                            ),
-                                          ),
+                                      onPressed: () => _callDonor(e.key),
                                       icon: const Icon(Icons.phone_in_talk),
                                       label: Text(
                                         AppLocalizations.of(context).callInApp,
