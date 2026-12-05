@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../../constants/app_colors.dart';
-import '../../services/firestore_service.dart';
-import '../../models/notification_model.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-/// Blood Drive Alerts Screen
+import '../../constants/app_colors.dart';
+import '../../models/notification_model.dart';
+import '../../services/firestore_service.dart';
+import '../donor/widgets/donor_widgets.dart';
+
+/// Upcoming blood drives (`blood_drives`, read-only for users). Reached from
+/// the notifications inbox.
 class BloodDriveAlertsScreen extends StatefulWidget {
   const BloodDriveAlertsScreen({super.key});
 
@@ -13,75 +17,69 @@ class BloodDriveAlertsScreen extends StatefulWidget {
 }
 
 class _BloodDriveAlertsScreenState extends State<BloodDriveAlertsScreen> {
-  late FirestoreService _firestoreService;
-
-  @override
-  void initState() {
-    super.initState();
-    _firestoreService = FirestoreService();
-  }
+  final _db = FirestoreService();
+  late Stream<List<BloodDriveModel>> _stream = _db.getAllBloodDrives();
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Blood Drives'),
-        backgroundColor: AppColors.primaryRed,
-        foregroundColor: Colors.white,
-      ),
+      appBar: AppBar(title: const Text('Blood Drives')),
       body: StreamBuilder<List<BloodDriveModel>>(
-        stream: _firestoreService.getAllBloodDrives(),
+        stream: _stream,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
           if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
-
-          final drives = snapshot.data ?? <BloodDriveModel>[];
-
-          if (drives.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.event_note,
-                    size: 64,
-                    color: Colors.grey[400],
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('No blood drives scheduled'),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Check back later for upcoming drives',
-                    style: TextStyle(color: AppColors.textSecondary),
-                  ),
-                ],
-              ),
+            return ErrorState(
+              message: friendlyError(snapshot.error),
+              onRetry: () => setState(() => _stream = _db.getAllBloodDrives()),
             );
           }
-
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final now = DateTime.now();
+          final drives =
+              snapshot.data!.where((d) => d.endDate.isAfter(now)).toList();
+          if (drives.isEmpty) {
+            return const EmptyState(
+              icon: Icons.event_note,
+              title: 'No blood drives scheduled',
+              message: 'Check back later for upcoming drives.',
+            );
+          }
           return ListView.builder(
             padding: const EdgeInsets.all(16),
             itemCount: drives.length,
-            itemBuilder: (context, index) {
-              final drive = drives[index];
-              return _buildBloodDriveCard(drive);
-            },
+            itemBuilder: (context, i) => _DriveCard(drive: drives[i]),
           );
         },
       ),
     );
   }
+}
 
-  Widget _buildBloodDriveCard(dynamic drive) {
-    final dateFormat = DateFormat('MMM dd, yyyy');
-    final timeFormat = DateFormat('HH:mm');
-    final progress = (drive.currentDonations / drive.targetDonations)
-        .clamp(0.0, 1.0);
+class _DriveCard extends StatelessWidget {
+  const _DriveCard({required this.drive});
+  final BloodDriveModel drive;
+
+  Future<void> _launch(BuildContext context, Uri uri) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok) throw Exception('launch failed');
+    } catch (_) {
+      messenger.showSnackBar(
+          const SnackBar(content: Text('Could not open that on this device.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final date = DateFormat('EEE, d MMM yyyy');
+    final time = DateFormat('h:mm a');
+    final target = drive.targetDonations <= 0 ? 1 : drive.targetDonations;
+    final progress = (drive.currentDonations / target).clamp(0.0, 1.0);
+    final hasCoords = drive.latitude != 0 || drive.longitude != 0;
+    final phone = drive.organizerPhone?.trim() ?? '';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
@@ -91,167 +89,92 @@ class _BloodDriveAlertsScreenState extends State<BloodDriveAlertsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 60,
-                  height: 60,
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryRed.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.event,
-                    color: AppColors.primaryRed,
-                    size: 30,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        drive.title ?? 'Blood Drive',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        drive.location ?? 'Location TBD',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            const Divider(),
-            const SizedBox(height: 12),
-
-            // Date and Time
-            Row(
-              children: [
-                Icon(Icons.calendar_today, size: 16, color: AppColors.primaryRed),
-                const SizedBox(width: 8),
-                Text(
-                  dateFormat.format(drive.startDate ?? DateTime.now()),
-                  style: const TextStyle(fontSize: 13),
-                ),
-                const SizedBox(width: 20),
-                Icon(Icons.access_time, size: 16, color: AppColors.primaryRed),
-                const SizedBox(width: 8),
-                Text(
-                  '${timeFormat.format(drive.startDate ?? DateTime.now())} - ${timeFormat.format(drive.endDate ?? DateTime.now())}',
-                  style: const TextStyle(fontSize: 13),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Blood Groups Needed
+            Text(drive.title.isEmpty ? 'Blood drive' : drive.title,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            Text(
+                drive.location.isEmpty
+                    ? 'Location to be announced'
+                    : drive.location,
+                style: const TextStyle(color: AppColors.textSecondary)),
+            if ((drive.organizerName ?? '').isNotEmpty)
+              Text('Organised by ${drive.organizerName}',
+                  style: const TextStyle(
+                      color: AppColors.textSecondary, fontSize: 12)),
+            const Divider(height: 24),
             Wrap(
-              spacing: 8,
-              children: (drive.bloodGroupsNeeded ?? ['O+', 'O-', 'A+'])
-                  .take(4)
-                  .map((group) => Chip(
-                        label: Text(group),
-                        backgroundColor: AppColors.primaryRed.withOpacity(0.2),
-                        labelStyle: const TextStyle(
-                          color: AppColors.primaryRed,
-                          fontSize: 12,
-                        ),
-                      ))
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.calendar_today,
+                      size: 16, color: AppColors.primaryRed),
+                  const SizedBox(width: 6),
+                  Text(date.format(drive.startDate)),
+                ]),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.access_time,
+                      size: 16, color: AppColors.primaryRed),
+                  const SizedBox(width: 6),
+                  Text(
+                      '${time.format(drive.startDate)} – ${time.format(drive.endDate)}'),
+                ]),
+              ],
+            ),
+            if (drive.description.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(drive.description),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: drive.bloodGroupsNeeded
+                  .map((g) => StatusChip(label: g, color: AppColors.primaryRed))
                   .toList(),
             ),
             const SizedBox(height: 12),
-
-            // Progress Bar
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Progress',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-                    ),
-                    Text(
-                      '${drive.currentDonations ?? 0}/${drive.targetDonations ?? 100}',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 8,
-                    backgroundColor: Colors.grey[300],
-                    valueColor: const AlwaysStoppedAnimation(AppColors.primaryRed),
-                  ),
-                ),
-              ],
+            Text(
+                '${drive.currentDonations} of ${drive.targetDonations} donations',
+                style: const TextStyle(
+                    fontSize: 12, color: AppColors.textSecondary)),
+            const SizedBox(height: 4),
+            LinearProgressIndicator(
+              value: progress,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(6),
+              color: AppColors.primaryRed,
             ),
-            const SizedBox(height: 12),
-
-            // Action Buttons
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Opening location...')),
-                      );
-                    },
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.location_on, size: 16),
-                        SizedBox(width: 4),
-                        Text('Map'),
-                      ],
+            if (hasCoords || phone.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  if (hasCoords)
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.directions, size: 18),
+                        label: const Text('Directions'),
+                        onPressed: () => _launch(
+                          context,
+                          Uri.parse(
+                              'https://www.google.com/maps/search/?api=1&query=${drive.latitude},${drive.longitude}'),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryRed,
+                  if (hasCoords && phone.isNotEmpty) const SizedBox(width: 8),
+                  if (phone.isNotEmpty)
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.call, size: 18),
+                        label: const Text('Call organiser'),
+                        onPressed: () =>
+                            _launch(context, Uri(scheme: 'tel', path: phone)),
+                      ),
                     ),
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Registered for drive')),
-                      );
-                    },
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.check, size: 16),
-                        SizedBox(width: 4),
-                        Text('Register'),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

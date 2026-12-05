@@ -1,7 +1,32 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import '../../constants/app_colors.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../constants/app_colors.dart';
+import '../../constants/app_constants.dart';
+import '../../services/auth_service.dart';
+import '../../services/functions_service.dart';
+import '../../utils/location_helper.dart';
+import '../../utils/validators.dart';
+import '../maps/hospital_location_picker_screen.dart';
+import 'blood_request_form_screen.dart' show UnitsStepper;
+import 'receiver_logic.dart';
+import 'sos_status_screen.dart';
+
+/// Opens the phone dialer for the Rescue 1122 emergency line.
+Future<void> callEmergency1122(BuildContext context) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final ok = await launchUrl(Uri(scheme: 'tel', path: '1122'));
+  if (!ok) {
+    messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open the dialer. Dial 1122 manually.')));
+  }
+}
+
+enum _SosPhase { form, countdown, sending }
+
+/// SOS (spec 5.3): choose location, group, units and phone, then a 10 s
+/// cancelable countdown before the server creates the alert.
 class SosEmergencyScreen extends StatefulWidget {
   const SosEmergencyScreen({super.key});
 
@@ -10,606 +35,384 @@ class SosEmergencyScreen extends StatefulWidget {
 }
 
 class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
-  bool _isSosActive = false;
-  int _countdown = 10;
-  bool _isSending = false;
-  String _selectedBloodGroup = 'O+';
-  String _selectedUrgency = 'critical';
-  final List<String> _bloodGroups = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
-  final List<String> _urgencyLevels = ['urgent', 'critical', 'life_threatening'];
+  final _formKey = GlobalKey<FormState>();
+  final _functions = FunctionsService();
+  final _countdown = CountdownController(seconds: 10);
+  final _phoneCtrl = TextEditingController();
+  final _patientCtrl = TextEditingController();
+
+  _SosPhase _phase = _SosPhase.form;
+  HospitalLocation? _location;
+  bool _locating = false;
+  String? _locationError;
+  String? _bloodGroup;
+  int _units = 1;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    // SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    _countdown.addListener(_onTick);
+    _prefill();
+    _useCurrentLocation();
+  }
+
+  void _onTick() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _prefill() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      final c = await AuthService().getContact(uid);
+      if (mounted && c != null && _phoneCtrl.text.isEmpty) _phoneCtrl.text = c.phone;
+    } catch (_) {}
   }
 
   @override
   void dispose() {
-    // SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    _countdown.removeListener(_onTick);
+    _countdown.dispose();
+    _phoneCtrl.dispose();
+    _patientCtrl.dispose();
     super.dispose();
   }
 
-  void _startSosCountdown() {
-    if (_isSosActive) return;
-
+  Future<void> _useCurrentLocation() async {
     setState(() {
-      _isSosActive = true;
-      _countdown = 10;
-      _isSending = false;
+      _locating = true;
+      _locationError = null;
     });
-
-    // Start countdown
-    Future.doWhile(() async {
-      await Future.delayed(const Duration(seconds: 1));
-      if (_countdown > 0) {
-        setState(() {
-          _countdown--;
-        });
-        return true;
-      } else {
-        // Auto-send when countdown reaches 0
-        _sendSosAlert();
-        return false;
-      }
-    });
+    try {
+      final p = await LocationHelper.getCurrentLocation();
+      if (!mounted) return;
+      if (p == null) throw Exception('Could not get your location.');
+      final address =
+          await LocationHelper.getAddressFromCoordinates(p.latitude, p.longitude);
+      if (!mounted) return;
+      setState(() => _location = HospitalLocation(
+            name: 'My current location',
+            address: address ?? '',
+            lat: p.latitude,
+            lng: p.longitude,
+          ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _locationError =
+          '${e.toString().replaceFirst('Exception: ', '')} Choose the hospital on the map instead.');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
-  void _cancelSos() {
+  Future<void> _pickOnMap() async {
+    final r = await Navigator.of(context).push<HospitalLocation>(MaterialPageRoute(
+      builder: (_) => HospitalLocationPickerScreen(
+        initial: _location,
+        title: 'Hospital / meeting point',
+      ),
+    ));
+    if (!mounted || r == null) return;
     setState(() {
-      _isSosActive = false;
-      _countdown = 10;
-      _isSending = false;
+      _location = r;
+      _locationError = null;
     });
   }
 
-  void _sendSosAlert() async {
-    if (_isSending) return;
-
-    setState(() {
-      _isSending = true;
-    });
-
-    // Simulate sending process
-    await Future.delayed(const Duration(seconds: 2));
-
-    // Show success message
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Row(
-          children: [
-            Icon(Icons.check_circle, color: Colors.white, size: 20),
-            SizedBox(width: 8),
-            Text('SOS Alert sent successfully!'),
-          ],
-        ),
-        backgroundColor: Colors.green,
-        duration: const Duration(seconds: 3),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-
-    // Navigate back after delay
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) {
-        Navigator.pop(context);
-      }
-    });
+  void _startCountdown() {
+    setState(() => _error = null);
+    final ok = _formKey.currentState?.validate() ?? false;
+    if (_location == null) {
+      setState(() => _locationError = 'Choose where blood is needed.');
+      return;
+    }
+    if (!ok) return;
+    setState(() => _phase = _SosPhase.countdown);
+    _countdown.start(_send);
   }
 
-  Widget _buildBloodGroupSelector() {
-    return Card(
-      elevation: 3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.bloodtype, color: Colors.red, size: 20),
-                SizedBox(width: 8),
-                Text(
-                  'Blood Group Required',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _bloodGroups.map((group) {
-                bool isSelected = _selectedBloodGroup == group;
-                return ChoiceChip(
-                  label: Text(group),
-                  selected: isSelected,
-                  onSelected: (selected) {
-                    setState(() {
-                      _selectedBloodGroup = group;
-                    });
-                  },
-                  selectedColor: Colors.red.withOpacity(0.2),
-                  backgroundColor: Colors.grey[100],
-                  labelStyle: TextStyle(
-                    color: isSelected ? Colors.red : Colors.black,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(
-                      color: isSelected ? Colors.red : Colors.grey[300]!,
-                      width: isSelected ? 2 : 1,
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-      ),
-    );
+  void _cancelCountdown() {
+    _countdown.cancel();
+    setState(() => _phase = _SosPhase.form);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('SOS cancelled. Nothing was sent.')));
   }
 
-  Widget _buildUrgencySelector() {
-    return Card(
-      elevation: 3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.warning, color: Colors.orange, size: 20),
-                SizedBox(width: 8),
-                Text(
-                  'Emergency Level',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: _selectedUrgency,
-              decoration: InputDecoration(
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Colors.grey),
-                ),
-                filled: true,
-                fillColor: Colors.white,
-              ),
-              items: _urgencyLevels.map((level) {
-                return DropdownMenuItem(
-                  value: level,
-                  child: Text(
-                    level.replaceAll('_', ' ').toUpperCase(),
-                    style: TextStyle(
-                      color: level == 'critical' || level == 'life_threatening'
-                          ? Colors.red
-                          : Colors.orange,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                );
-              }).toList(),
-              onChanged: (value) {
-                setState(() {
-                  _selectedUrgency = value!;
-                });
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSosButton() {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 20),
-      child: Column(
-        children: [
-          if (_isSosActive && !_isSending)
-            Container(
-              padding: const EdgeInsets.all(16),
-              margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.red, width: 2),
-              ),
-              child: Column(
-                children: [
-                  const Text(
-                    'COUNTDOWN',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.red,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '$_countdown',
-                    style: const TextStyle(
-                      fontSize: 48,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.red,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Alert will be sent automatically',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Colors.red,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          if (_isSending)
-            Container(
-              padding: const EdgeInsets.all(20),
-              margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(
-                color: Colors.green.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.green, width: 2),
-              ),
-              child: Column(
-                children: [
-                  const CircularProgressIndicator(color: Colors.green),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'SENDING SOS ALERT...',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.green,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Notifying nearby donors and hospitals',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.green),
-                  ),
-                ],
-              ),
-            ),
-
-          // SOS Button
-          GestureDetector(
-            onTap: _isSosActive ? _cancelSos : _startSosCountdown,
-            onLongPress: _isSending ? null : _startSosCountdown,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              width: _isSosActive ? 200 : 220,
-              height: _isSosActive ? 200 : 220,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: _isSosActive ? Colors.red.shade700 : Colors.red,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.red.withOpacity(_isSosActive ? 0.5 : 0.3),
-                    blurRadius: _isSosActive ? 30 : 20,
-                    spreadRadius: _isSosActive ? 10 : 5,
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    _isSosActive ? Icons.cancel : Icons.warning,
-                    size: _isSosActive ? 60 : 70,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    _isSosActive ? 'CANCEL SOS' : 'PRESS FOR SOS',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.5,
-                    ),
-                  ),
-                  if (_isSosActive && !_isSending)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Tap to cancel',
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.8),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-
-          if (!_isSosActive && !_isSending)
-            Container(
-              margin: const EdgeInsets.only(top: 20),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey[200]!),
-              ),
-              child: Column(
-                children: [
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.info, color: Colors.orange, size: 18),
-                      SizedBox(width: 8),
-                      Text(
-                        'How SOS Works:',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.orange,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    '• Press to start 10-second countdown\n'
-                        '• Alert sends automatically\n'
-                        '• Nearby donors notified\n'
-                        '• Emergency contacts called\n'
-                        '• Hospital alert sent',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Long press for instant SOS',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.red,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
+  Future<void> _send() async {
+    if (!mounted || _phase != _SosPhase.countdown) return;
+    final loc = _location!;
+    setState(() => _phase = _SosPhase.sending);
+    try {
+      final res = await _functions.createSosAlert(
+        lat: loc.lat,
+        lng: loc.lng,
+        bloodGroup: _bloodGroup!,
+        hospitalName: loc.name,
+        hospitalAddress: loc.address,
+        unitsNeeded: _units,
+        patientName: _patientCtrl.text.trim(),
+        contactPhone: Validators.normalizePhone(_phoneCtrl.text) ?? _phoneCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => SosStatusScreen(sosId: res.sosId, requestId: res.requestId),
+      ));
+    } on ServerActionException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _phase = _SosPhase.form;
+        _error = sosErrorMessage(e.code, e.message);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _phase = _SosPhase.form;
+        _error = sosErrorMessage('unavailable', '');
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.red,
-        foregroundColor: Colors.white,
-        title: const Row(
-          children: [
-            Icon(Icons.emergency, size: 24),
-            SizedBox(width: 10),
-            Text('SOS EMERGENCY'),
+    return PopScope(
+      canPop: _phase == _SosPhase.form,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _phase == _SosPhase.countdown) _cancelCountdown();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Emergency SOS'),
+          backgroundColor: AppColors.primaryDarkRed,
+          actions: [
+            IconButton(
+              tooltip: 'Call 1122',
+              onPressed: () => callEmergency1122(context),
+              icon: const Icon(Icons.phone_in_talk),
+            ),
           ],
         ),
-        centerTitle: false,
-        elevation: 0,
-        actions: [
-          if (_isSosActive)
-            IconButton(
-              icon: const Icon(Icons.phone),
-              onPressed: () {
-                // Simulate emergency call
-                showDialog(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Emergency Call'),
-                    content: const Text('Calling nearest emergency contact...'),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Cancel'),
-                      ),
-                      ElevatedButton(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Emergency call initiated'),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.red,
-                        ),
-                        child: const Text('Call Now'),
-                      ),
-                    ],
-                  ),
-                );
-              },
+        body: SafeArea(
+          child: switch (_phase) {
+            _SosPhase.form => _form(),
+            _SosPhase.countdown => _countdownView(),
+            _SosPhase.sending => _sendingView(),
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _form() {
+    final loc = _location;
+    return Form(
+      key: _formKey,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.primaryRed.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
             ),
+            child: const Text(
+              'SOS alerts compatible donors near you right away and widens the '
+              'search every 5 minutes (5 → 10 → 25 → 50 km). Use it only for '
+              'real emergencies — max 3 per hour.',
+            ),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primaryDarkRed,
+              minimumSize: const Size.fromHeight(48),
+            ),
+            onPressed: () => callEmergency1122(context),
+            icon: const Icon(Icons.local_phone),
+            label: const Text('Call emergency (1122)'),
+          ),
+          const SizedBox(height: 20),
+          Text('Where is blood needed?',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: _locating
+                  ? const SizedBox(
+                      width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(loc == null ? Icons.location_searching : Icons.location_on,
+                      color: AppColors.primaryRed),
+              title: Text(loc?.name ?? (_locating ? 'Getting your location…' : 'No location yet')),
+              subtitle: loc == null
+                  ? null
+                  : Text(loc.address.isNotEmpty
+                      ? loc.address
+                      : '${loc.lat.toStringAsFixed(4)}, ${loc.lng.toStringAsFixed(4)}'),
+            ),
+          ),
+          if (_locationError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(_locationError!, style: const TextStyle(color: AppColors.error)),
+            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _locating ? null : _useCurrentLocation,
+                  icon: const Icon(Icons.my_location),
+                  label: const Text('Current location'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _pickOnMap,
+                  icon: const Icon(Icons.map_outlined),
+                  label: const Text('Pick hospital'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          DropdownButtonFormField<String>(
+            initialValue: _bloodGroup,
+            decoration: const InputDecoration(
+              labelText: 'Blood group needed',
+              prefixIcon: Icon(Icons.bloodtype_outlined),
+            ),
+            items: [
+              for (final g in AppConstants.bloodGroups)
+                DropdownMenuItem(value: g, child: Text(g)),
+            ],
+            onChanged: (v) => setState(() => _bloodGroup = v),
+            validator: (v) => v == null ? 'Choose a blood group' : null,
+          ),
+          const SizedBox(height: 16),
+          const Text('Units needed'),
+          UnitsStepper(value: _units, onChanged: (v) => setState(() => _units = v)),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _patientCtrl,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Patient name (optional)',
+              prefixIcon: Icon(Icons.person_outline),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _phoneCtrl,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Contact phone',
+              hintText: '03XXXXXXXXX',
+              prefixIcon: Icon(Icons.phone_outlined),
+              helperText: 'Shared only with donors who respond',
+            ),
+            validator: Validators.validatePhone,
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.error.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.error.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.error_outline, color: AppColors.error),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('SOS not sent. $_error')),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primaryRed,
+              minimumSize: const Size.fromHeight(56),
+            ),
+            onPressed: _locating ? null : _startCountdown,
+            icon: const Icon(Icons.sos),
+            label: const Text('Send SOS alert', style: TextStyle(fontSize: 18)),
+          ),
+          const SizedBox(height: 24),
         ],
       ),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.all(20),
+    );
+  }
+
+  Widget _countdownView() {
+    final remaining = _countdown.remaining;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Warning Header
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.red, width: 1),
-              ),
-              child: const Row(
+            const Text('Sending SOS in', style: TextStyle(fontSize: 20)),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: 180,
+              height: 180,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Icon(Icons.warning_amber, color: Colors.red, size: 24),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'USE ONLY IN LIFE-THREATENING SITUATIONS',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.red,
-                      ),
-                    ),
+                  CircularProgressIndicator(
+                    value: remaining / _countdown.seconds,
+                    strokeWidth: 10,
+                    color: AppColors.primaryRed,
+                    backgroundColor: AppColors.primaryRed.withValues(alpha: 0.15),
+                  ),
+                  Center(
+                    child: Text('$remaining',
+                        key: const ValueKey('sos-countdown'),
+                        style: const TextStyle(
+                            fontSize: 72,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primaryRed)),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-
-            // Blood Group Selector
-            _buildBloodGroupSelector(),
-            const SizedBox(height: 16),
-
-            // Urgency Selector
-            _buildUrgencySelector(),
-            const SizedBox(height: 20),
-
-            // Location Info
-            Card(
-              elevation: 3,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.location_on, color: Colors.blue, size: 20),
-                        SizedBox(width: 8),
-                        Text(
-                          'Your Location',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Lahore, Pakistan',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey[700],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.my_location, size: 16),
-                      label: const Text('Update Location'),
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Location updated (Demo Mode)'),
-                          ),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue,
-                        minimumSize: const Size(double.infinity, 40),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            const SizedBox(height: 24),
+            Text(
+              '$_bloodGroup · $_units unit${_units == 1 ? '' : 's'} · ${_location?.name ?? ''}',
+              textAlign: TextAlign.center,
             ),
-
-            const SizedBox(height: 30),
-
-            // SOS Button
-            Center(
-              child: _buildSosButton(),
-            ),
-
-            const SizedBox(height: 20),
-
-            // Emergency Contacts
-            Card(
-              elevation: 3,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.contact_phone, color: Colors.green, size: 20),
-                        SizedBox(width: 8),
-                        Text(
-                          'Emergency Contacts',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: Colors.green,
-                        child: Icon(Icons.person, color: Colors.white, size: 20),
-                      ),
-                      title: const Text('Ambulance'),
-                      subtitle: const Text('1020'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.phone, color: Colors.green),
-                        onPressed: () {},
-                      ),
-                    ),
-                    ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: Colors.orange,
-                        child: Icon(Icons.local_hospital, color: Colors.white, size: 20),
-                      ),
-                      title: const Text('Nearest Hospital'),
-                      subtitle: const Text('City Hospital'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.phone, color: Colors.orange),
-                        onPressed: () {},
-                      ),
-                    ),
-                  ],
-                ),
+            const SizedBox(height: 32),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                onPressed: _cancelCountdown,
+                icon: const Icon(Icons.close),
+                label: const Text('Cancel SOS', style: TextStyle(fontSize: 18)),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _sendingView() {
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(),
+          SizedBox(height: 16),
+          Text('Sending SOS…', style: TextStyle(fontSize: 18)),
+        ],
       ),
     );
   }

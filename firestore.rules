@@ -1,0 +1,401 @@
+rules_version = '2';
+
+// Blood Connect — Firestore security rules.
+// Implements docs/DATA_CONTRACT.md. Anything not matched below is denied.
+// Server-only writes (donations, commitments, points, eligibility, admin
+// actions) go through Cloud Functions / Admin SDK, which bypass these rules.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------ helpers
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function userDoc(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+    function isAdmin() {
+      return signedIn()
+        && exists(userDoc(request.auth.uid))
+        && get(userDoc(request.auth.uid)).data.role == 'admin';
+    }
+    function isActiveUser() {
+      return signedIn()
+        && exists(userDoc(request.auth.uid))
+        && get(userDoc(request.auth.uid)).data.get('accountStatus', 'active') == 'active';
+    }
+    function bloodGroups() {
+      return ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+    }
+    function isBloodGroup(v) {
+      return v is string && v in bloodGroups();
+    }
+    function isOptString(v, maxLen) {
+      return v == null || (v is string && v.size() <= maxLen);
+    }
+    function isStr(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+    function isOptLat(v) {
+      return v == null || (v is number && v >= -90 && v <= 90);
+    }
+    function isOptLng(v) {
+      return v == null || (v is number && v >= -180 && v <= 180);
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data);
+    }
+
+    // ------------------------------------------------------------- users
+    // Public profile. Contains no phone/CNIC/exact location.
+    // Server-only fields (never in userEditableFields, so clients can neither
+    // add nor change them): lastDonationDate, totalDonations, rewardPoints,
+    // role, accountStatus, verificationStatus and activeCommitmentRequestId
+    // (the one-active-commitment marker maintained by acceptRequest et al.).
+    function userEditableFields() {
+      return ['name', 'bloodGroup', 'isDonor', 'isReceiver', 'isAvailable',
+              'shareLocation', 'approxLat', 'approxLng', 'city',
+              'profileImageUrl', 'notificationPrefs', 'lastLoginAt'];
+    }
+    function userAllFields() {
+      return userEditableFields().concat(['uid', 'email', 'role',
+              'lastDonationDate', 'totalDonations', 'rewardPoints',
+              'accountStatus', 'verificationStatus', 'createdAt']);
+    }
+    // Fields written by pre-contract builds; a client may delete them but
+    // never add or change them.
+    function userLegacyFields() {
+      return ['phoneNumber', 'location', 'latitude', 'longitude', 'isEligible'];
+    }
+    function validUserEditable(d) {
+      return isStr(d.name, 1, 100)
+        && (d.get('bloodGroup', null) == null || isBloodGroup(d.bloodGroup))
+        && d.get('isDonor', false) is bool
+        && d.get('isReceiver', false) is bool
+        && d.get('isAvailable', false) is bool
+        && d.get('shareLocation', false) is bool
+        && isOptLat(d.get('approxLat', null))
+        && isOptLng(d.get('approxLng', null))
+        && isOptString(d.get('city', null), 100)
+        && isOptString(d.get('profileImageUrl', null), 2048)
+        && (d.get('notificationPrefs', null) == null || d.notificationPrefs is map)
+        && (d.get('lastLoginAt', null) == null || d.lastLoginAt is timestamp);
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(userAllFields())
+        && request.resource.data.keys().hasAll(['uid', 'email', 'name', 'role',
+             'lastDonationDate', 'totalDonations', 'rewardPoints',
+             'accountStatus', 'verificationStatus', 'createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.email is string
+        && request.resource.data.role == 'user'
+        && request.resource.data.lastDonationDate == null
+        && request.resource.data.totalDonations == 0
+        && request.resource.data.rewardPoints == 0
+        && request.resource.data.accountStatus == 'active'
+        && request.resource.data.verificationStatus == 'unverified'
+        && request.resource.data.createdAt == request.time
+        && validUserEditable(request.resource.data);
+
+      allow update: if isSelf(uid)
+        && changed().addedKeys().hasOnly(userEditableFields())
+        && changed().changedKeys().hasOnly(userEditableFields())
+        && changed().removedKeys().hasOnly(userLegacyFields())
+        && validUserEditable(request.resource.data);
+
+      allow delete: if false; // account deletion is a Cloud Function
+
+      // Private contact: owner + admin only.
+      match /private/contact {
+        function validContact(d) {
+          return d.keys().hasOnly(['phone', 'cnic', 'phoneVerified'])
+            && d.phone is string && d.phone.matches('^\\+923[0-9]{9}$')
+            && (d.get('cnic', null) == null
+                || (d.cnic is string && d.cnic.matches('^[0-9]{13}$')))
+            && d.get('phoneVerified', false) is bool
+            // phoneVerified can only be true if the Auth token proves it.
+            && (d.get('phoneVerified', false) == false
+                || request.auth.token.get('phone_number', '') == d.phone);
+        }
+        allow read: if isSelf(uid) || isAdmin();
+        allow create, update: if isSelf(uid) && validContact(request.resource.data);
+        allow delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------- blood_requests
+    function requestFields() {
+      return ['requesterId', 'requesterName', 'patientName', 'patientAge',
+              'patientGender', 'bloodGroup', 'urgency', 'unitsNeeded',
+              'unitsFulfilled', 'hospitalName', 'hospitalAddress',
+              'hospitalLat', 'hospitalLng', 'notes', 'requiredBy', 'status',
+              'reviewStatus', 'isSos', 'createdAt', 'updatedAt'];
+    }
+    function validNewRequest(d) {
+      return d.keys().hasOnly(requestFields())
+        && d.keys().hasAll(['requesterId', 'requesterName', 'patientName',
+             'bloodGroup', 'urgency', 'unitsNeeded', 'unitsFulfilled',
+             'hospitalName', 'requiredBy', 'status', 'reviewStatus', 'isSos',
+             'createdAt', 'updatedAt'])
+        && d.requesterId == request.auth.uid
+        && isStr(d.requesterName, 0, 100)
+        && isStr(d.patientName, 1, 100)
+        && (d.get('patientAge', 0) is int
+            && d.get('patientAge', 0) >= 0 && d.get('patientAge', 0) <= 130)
+        && isOptString(d.get('patientGender', null), 20)
+        && isBloodGroup(d.bloodGroup)
+        && d.urgency in ['critical', 'urgent', 'normal', 'low']
+        && d.unitsNeeded is int && d.unitsNeeded >= 1 && d.unitsNeeded <= 10
+        && d.unitsFulfilled == 0
+        && isStr(d.hospitalName, 1, 200)
+        && isOptString(d.get('hospitalAddress', null), 500)
+        && isOptLat(d.get('hospitalLat', null))
+        && isOptLng(d.get('hospitalLng', null))
+        && isOptString(d.get('notes', null), 1000)
+        && d.requiredBy is timestamp && d.requiredBy > request.time
+        && d.status == 'pending'
+        && d.reviewStatus == (d.urgency in ['critical', 'urgent']
+                                ? 'pending_review' : 'not_required')
+        // SOS requests are created by the createSosAlert function
+        // (rate-limited), never directly by the client.
+        && d.isSos == false
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    match /blood_requests/{requestId} {
+      // Any signed-in user may read (donor discovery). Contact phone is NOT
+      // in this document.
+      allow read: if signedIn();
+
+      // TODO(wave2-functions): rate limit (20/hour) enforced by a trigger.
+      allow create: if isActiveUser() && validNewRequest(request.resource.data);
+
+      // Owner may only cancel an open request.
+      allow update: if signedIn()
+        && resource.data.requesterId == request.auth.uid
+        && resource.data.status in ['pending', 'accepted', 'partially_fulfilled']
+        && changed().affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+
+      // Contact phone: requester, admins, donors with an active commitment.
+      match /private/details {
+        function isRequester() {
+          return get(/databases/$(database)/documents/blood_requests/$(requestId)).data.requesterId
+                 == request.auth.uid;
+        }
+        function hasActiveCommitment() {
+          let c = /databases/$(database)/documents/blood_requests/$(requestId)/commitments/$(request.auth.uid);
+          return exists(c)
+            && get(c).data.status in ['accepted', 'agreed', 'awaiting_confirmation', 'completed'];
+        }
+        allow read: if signedIn() && (isRequester() || isAdmin() || hasActiveCommitment());
+        // Written in the same batch as the parent request.
+        allow create: if signedIn()
+          && getAfter(/databases/$(database)/documents/blood_requests/$(requestId)).data.requesterId
+               == request.auth.uid
+          && request.resource.data.keys().hasOnly(['requesterId', 'contactPhone'])
+          && request.resource.data.requesterId == request.auth.uid
+          && request.resource.data.contactPhone is string
+          && request.resource.data.contactPhone.size() >= 7
+          && request.resource.data.contactPhone.size() <= 20;
+        allow update, delete: if false;
+      }
+
+      function isRequestOwner() {
+        return signedIn()
+          && get(/databases/$(database)/documents/blood_requests/$(requestId)).data.requesterId
+               == request.auth.uid;
+      }
+
+      // One doc per donor; server-written.
+      match /commitments/{donorId} {
+        allow read: if isSelf(donorId) || isAdmin() || isRequestOwner();
+        allow write: if false;
+      }
+
+      // Direct invitations (inviteDonor). Requester + that donor.
+      match /invites/{donorId} {
+        allow read: if isSelf(donorId) || isAdmin() || isRequestOwner();
+        allow write: if false;
+      }
+
+      // Donor hid this request (declineRequest). Only the donor sees it.
+      match /declines/{uid} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow write: if false;
+      }
+
+      // Donors released by the requester (excluded from findDonors).
+      match /notReadyDonors/{donorId} {
+        allow read: if isAdmin() || isRequestOwner();
+        allow write: if false;
+      }
+
+      // Audit trail of workflow steps.
+      match /events/{eventId} {
+        allow read: if isAdmin() || isRequestOwner();
+        allow write: if false;
+      }
+    }
+
+    // Collection-group reads used by FunctionsService.streamMyCommitments /
+    // streamMyInvites (`where donorId == uid`). Docs carry donorId (and
+    // commitments carry requesterId), so the check is resource-based.
+    match /{path=**}/commitments/{donorId} {
+      allow read: if signedIn()
+        && (donorId == request.auth.uid
+            || resource.data.donorId == request.auth.uid
+            || resource.data.get('requesterId', '') == request.auth.uid
+            || isAdmin());
+    }
+    match /{path=**}/invites/{donorId} {
+      allow read: if signedIn()
+        && (donorId == request.auth.uid
+            || resource.data.donorId == request.auth.uid
+            || resource.data.get('requesterId', '') == request.auth.uid
+            || isAdmin());
+    }
+
+    // --------------------------------------------------------- donations
+    match /donations/{donationId} {
+      allow read: if signedIn()
+        && (resource.data.donorId == request.auth.uid
+            || resource.data.requesterId == request.auth.uid
+            || isAdmin());
+      allow write: if false;
+    }
+
+    // ----------------------------------------------------- notifications
+    match /notifications/{notificationId} {
+      allow read: if signedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && changed().affectedKeys().hasOnly(['read'])
+        && request.resource.data.read is bool;
+      allow create, delete: if false;
+    }
+
+    // ---------------------------------------------------- misuse_reports
+    match /misuse_reports/{reportId} {
+      allow read: if signedIn()
+        && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow create: if isActiveUser()
+        && request.resource.data.keys().hasOnly(['reporterId', 'reportedUserId',
+             'requestId', 'reportType', 'title', 'description', 'evidence',
+             'status', 'createdAt'])
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.reportType in
+             ['fraud', 'misuse', 'fake_profile', 'harassment', 'other']
+        && isStr(request.resource.data.get('title', ''), 0, 200)
+        && isStr(request.resource.data.description, 1, 2000)
+        && isOptString(request.resource.data.get('evidence', null), 2048)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------ devices
+    // FCM tokens for onNotificationCreated. Owner only; keys tokens, updatedAt.
+    match /devices/{uid} {
+      function validDevice(d) {
+        return d.keys().hasOnly(['tokens', 'updatedAt'])
+          && d.tokens is list && d.tokens.size() <= 20
+          && (d.get('updatedAt', null) == null || d.updatedAt is timestamp);
+      }
+      allow read, delete: if isSelf(uid);
+      allow create, update: if isSelf(uid) && validDevice(request.resource.data);
+    }
+
+    // -------------------------------------------------------- sosRequests
+    // Server-written (createSosAlert). Owner, admins and alerted donors read.
+    match /sosRequests/{sosId} {
+      allow read: if signedIn()
+        && (resource.data.requesterId == request.auth.uid
+            || request.auth.uid in resource.data.get('notifiedDonorIds', [])
+            || isAdmin());
+      allow write: if false;
+    }
+
+    // ------------------------------------------------- server-only stores
+    match /rate_limits/{id} {
+      allow read, write: if false;
+    }
+    match /audit_logs/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // ------------------------------------------------------ blood_drives
+    match /blood_drives/{driveId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // ------------------------------------------- admin panel (v3 — Admin)
+    // All writes go through adminPanel.ts callables (server-only).
+    match /awareness_banners/{bannerId} {
+      allow read: if signedIn();
+      allow write: if false;
+      match /events/{eventId} {
+        allow read, write: if false;
+      }
+    }
+    match /broadcasts/{broadcastId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /verification_requests/{verificationId} {
+      allow read: if signedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+    match /admin_cache/{id} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------ conversations
+    // Per-request chat (DATA_CONTRACT v3). Conversation docs are server-written
+    // (triggers + chat callables). Participants read; admins read for misuse
+    // investigation. Clients may only add plain 'text' messages while the
+    // chat is open and nobody blocked.
+    match /conversations/{conversationId} {
+      function conv() {
+        return get(/databases/$(database)/documents/conversations/$(conversationId)).data;
+      }
+      allow read: if signedIn()
+        && (request.auth.uid in resource.data.participants || isAdmin());
+      allow write: if false;
+
+      match /messages/{messageId} {
+        allow read: if signedIn()
+          && (request.auth.uid in conv().participants || isAdmin());
+        allow create: if isActiveUser()
+          && request.auth.uid in conv().participants
+          && conv().closed == false
+          && conv().get('blockedBy', []).size() == 0
+          && request.resource.data.keys().hasOnly(['senderId', 'type', 'text', 'createdAt'])
+          && request.resource.data.keys().hasAll(['senderId', 'type', 'text', 'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.type == 'text'
+          && request.resource.data.text is string
+          && request.resource.data.text.trim().size() >= 1
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

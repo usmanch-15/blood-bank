@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import '../constants/app_colors.dart';
-import '../services/auth_service.dart';
-import 'donor/donor_dashboard_screen.dart';
-import 'receiver/receiver_dashboard_screen.dart';
 
+import '../constants/app_colors.dart';
+import '../l10n/app_localizations.dart';
+import '../services/app_mode_service.dart';
+import '../services/auth_service.dart';
+import 'auth/auth_gate.dart';
+
+/// Lets a signed-in user choose how they want to use the app right now.
+/// The choice is saved locally and can be changed later via
+/// [AppModeService.switchMode].
 class RoleSelectionScreen extends StatefulWidget {
   const RoleSelectionScreen({super.key});
 
@@ -13,259 +17,201 @@ class RoleSelectionScreen extends StatefulWidget {
 }
 
 class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
-  final _authService = AuthService();
-  bool _isLoading = false;
-  String? _selectedRole;
+  AppMode? _loadingMode;
 
-  Future<void> _handleRoleSelection(String role) async {
-    if (_isLoading) return;
-
-    setState(() {
-      _isLoading = true;
-      _selectedRole = role;
-    });
-
-    // Simulate API call
-    await Future.delayed(const Duration(milliseconds: 500));
-
+  Future<void> _select(AppMode mode) async {
+    if (_loadingMode != null) return;
+    setState(() => _loadingMode = mode);
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final savedOffline = context.l10n.t('role.savedOffline');
     try {
-      User? user = _authService.currentUser;
-
-      if (user != null) {
-        await _authService.updateUserData(user.uid, {'role': role});
-      }
-
-      if (!mounted) return;
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => role == 'donor'
-              ? const DonorDashboardScreen()
-              : const ReceiverDashboardScreen(),
-        ),
+      await AppModeService.setMode(mode);
+    } catch (_) {
+      // Mode is saved locally; the profile flag is best-effort here.
+      messenger.showSnackBar(
+        SnackBar(content: Text(savedOffline)),
       );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: AppColors.error,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
     }
+    if (!mounted) return;
+    navigator.pushNamedAndRemoveUntil(mode.route, (_) => false);
+  }
+
+  Future<void> _signOut() async {
+    final l = context.l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.t('signOut.title')),
+        content: Text(l.t('signOut.body')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l.t('signOut.stay')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l.t('signOut.action')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final navigator = Navigator.of(context);
+    await AuthService().signOut();
+    navigator.pushNamedAndRemoveUntil(AppRoutes.gate, (_) => false);
   }
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
-      backgroundColor: Colors.white,
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text(l.t('app.name')),
+        actions: [
+          TextButton.icon(
+            onPressed: _loadingMode == null ? _signOut : null,
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            icon: const Icon(Icons.logout, size: 20),
+            label: Text(l.t('signOut.action')),
+          ),
+        ],
+      ),
       body: SafeArea(
-        child: Column(
-          children: [
-            // Header - Simple
-            Container(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  // Back Button
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(
-                        Icons.arrow_back_ios,
-                        color: AppColors.primaryRed,
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  // Title
-                  Text(
-                    'Choose Your Role',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  // Simple Subtitle
-                  Text(
-                    'Select how you want to use the app',
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Icon(
+                Icons.bloodtype,
+                size: 56,
+                color: AppColors.primaryRed,
               ),
-            ),
-
-            // Center Content - Just 2 Buttons
-            Expanded(
-              child: Center(
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Donor Button
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 30,
-                          vertical: 15,
-                        ),
-                        child: _buildRoleButton(
-                          title: 'Donor',
-                          subtitle: 'I want to donate blood',
-                          icon: Icons.bloodtype,
-                          color: AppColors.primaryRed,
-                          isLoading: _isLoading && _selectedRole == 'donor',
-                          onTap: () => _handleRoleSelection('donor'),
-                        ),
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      // Receiver Button
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 30,
-                          vertical: 15,
-                        ),
-                        child: _buildRoleButton(
-                          title: 'Receiver',
-                          subtitle: 'I need to find blood',
-                          icon: Icons.local_hospital,
-                          color: AppColors.secondaryBlue,
-                          isLoading: _isLoading && _selectedRole == 'receiver',
-                          onTap: () => _handleRoleSelection('receiver'),
-                        ),
-                      ),
-
-                      const SizedBox(height: 40),
-
-                      // Simple Help Text
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 40),
-                        child: Text(
-                          'You can change your role later from settings',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: AppColors.textSecondary.withOpacity(0.8),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              const SizedBox(height: 16),
+              Text(
+                l.t('role.title'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                l.t('role.subtitle'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 14, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 32),
+              _ModeCard(
+                title: l.t('role.donate'),
+                subtitle: l.t('role.donate.subtitle'),
+                icon: Icons.volunteer_activism,
+                color: AppColors.primaryRed,
+                loading: _loadingMode == AppMode.donor,
+                enabled: _loadingMode == null,
+                onTap: () => _select(AppMode.donor),
+              ),
+              const SizedBox(height: 16),
+              _ModeCard(
+                title: l.t('role.request'),
+                subtitle: l.t('role.request.subtitle'),
+                icon: Icons.local_hospital,
+                color: AppColors.secondaryBlue,
+                loading: _loadingMode == AppMode.receiver,
+                enabled: _loadingMode == null,
+                onTap: () => _select(AppMode.receiver),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildRoleButton({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required bool isLoading,
-    required VoidCallback onTap,
-  }) {
+class _ModeCard extends StatelessWidget {
+  const _ModeCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.color,
+    required this.loading,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color color;
+  final bool loading;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
     return Material(
-      elevation: 4,
-      borderRadius: BorderRadius.circular(16),
+      color: Theme.of(context).colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: color.withValues(alpha: 0.35), width: 1.5),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: isLoading ? null : onTap,
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: color.withOpacity(0.2),
-            ),
-          ),
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
           child: Row(
             children: [
-              // Icon
               Container(
-                width: 60,
-                height: 60,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(
-                  icon,
-                  color: color,
-                  size: 32,
-                ),
+                child: Icon(icon, color: color, size: 30),
               ),
-
-              const SizedBox(width: 20),
-
-              // Text Content
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       title,
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       subtitle,
-                      style: TextStyle(
-                        fontSize: 14,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        height: 1.35,
                         color: AppColors.textSecondary,
                       ),
                     ),
                   ],
                 ),
               ),
-
-              // Arrow or Loading
-              if (isLoading)
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: color,
-                  ),
-                )
-              else
-                Icon(
-                  Icons.arrow_forward_ios,
-                  color: color,
-                  size: 20,
-                ),
+              const SizedBox(width: 8),
+              loading
+                  ? SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: color,
+                      ),
+                    )
+                  : Icon(Icons.chevron_right, color: color,
+                      textDirection: Directionality.of(context)),
             ],
           ),
         ),

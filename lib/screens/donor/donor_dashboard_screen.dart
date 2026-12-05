@@ -1,11 +1,30 @@
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../../constants/app_colors.dart';
-import '../../models/user_model.dart';
-import '../../services/auth_service.dart';
-import 'donor_profile_screen.dart';
-import 'donation_history_screen.dart';
+import 'package:flutter/material.dart';
 
+import '../../constants/app_colors.dart';
+import '../../l10n/app_localizations.dart';
+import '../../models/commitment_model.dart';
+import '../../models/user_model.dart';
+import '../../services/app_mode_service.dart';
+import '../../services/auth_service.dart';
+import '../../services/firestore_service.dart';
+import '../../services/functions_service.dart';
+import '../../utils/eligibility_checker.dart';
+import '../../utils/reward_tiers.dart';
+import '../auth/auth_gate.dart';
+import '../communication/chat_inbox_screen.dart';
+import '../settings/settings_screen.dart';
+import 'blood_requests_hub.dart';
+import 'donation_history_screen.dart';
+import 'donor_logic.dart';
+import 'donor_navigation.dart';
+import 'donor_profile_screen.dart';
+import 'eligibility_status_screen.dart';
+import 'rewards_screen.dart';
+import 'widgets/awareness_banners.dart';
+import 'widgets/donor_widgets.dart';
+
+/// Donor home with bottom tabs: Home · Requests · History · Profile.
 class DonorDashboardScreen extends StatefulWidget {
   const DonorDashboardScreen({super.key});
 
@@ -14,298 +33,553 @@ class DonorDashboardScreen extends StatefulWidget {
 }
 
 class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
-  final _authService = AuthService();
-  late Future<UserModel?> _userFuture;
+  final _db = FirestoreService();
+  final String? _uid = FirebaseAuth.instance.currentUser?.uid;
+  late Stream<UserModel?>? _userStream =
+      _uid == null ? null : _db.streamUser(_uid);
 
-  @override
-  void initState() {
-    super.initState();
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    _userFuture = uid != null
-        ? _authService.getUserData(uid)
-        : Future.value(null);
+  final _hubKey = GlobalKey<BloodRequestsHubState>();
+  final _profileKey = GlobalKey<DonorProfileScreenState>();
+  int _tab = 0;
+
+  /// Tabs are built on first visit (avoids network calls for unseen tabs).
+  final Set<int> _visited = {0};
+
+  void _select(int tab) => setState(() {
+        _tab = tab;
+        _visited.add(tab);
+      });
+
+  List<Widget> _actions(String uid) => [
+        IconButton(
+          tooltip: context.l10n.t('mode.switchToReceiver'),
+          icon: const Icon(Icons.swap_horiz),
+          onPressed: _switchMode,
+        ),
+        ChatInboxButton(uid: uid),
+        NotificationBell(uid: uid),
+        IconButton(
+          tooltip: context.l10n.t('settings.title'),
+          icon: const Icon(Icons.settings_outlined),
+          onPressed: _openSettings,
+        ),
+      ];
+
+  Future<void> _openSettings() async {
+    final ok = await _profileKey.currentState?.confirmDiscard() ?? true;
+    if (!ok || !mounted) return;
+    await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
+  }
+
+  Future<void> _switchMode() async {
+    final ok = await _profileKey.currentState?.confirmDiscard() ?? true;
+    if (!ok || !mounted) return;
+    await AppModeService.switchMode(context, to: AppMode.receiver);
+  }
+
+  void _goTo(int tab, {int? hubTab}) {
+    _select(tab);
+    if (hubTab != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _hubKey.currentState?.showTab(hubTab));
+    }
+  }
+
+  Future<void> _onBack() async {
+    if (_tab == 3) {
+      final ok = await _profileKey.currentState?.confirmDiscard() ?? true;
+      if (!ok || !mounted) return;
+    }
+    _select(0);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        elevation: 0,
-        backgroundColor: AppColors.primaryRed,
-        foregroundColor: Colors.white,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Donor Dashboard',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () async {
-              await _authService.signOut();
-              if (mounted) Navigator.of(context).pushReplacementNamed('/login');
-            },
+    final uid = _uid;
+    if (uid == null || _userStream == null) {
+      return Scaffold(
+        body: EmptyState(
+          icon: Icons.lock_outline,
+          title: 'You are signed out',
+          action: ElevatedButton(
+            onPressed: () => AppRoutes.restart(context),
+            child: const Text('Sign in'),
           ),
-        ],
-      ),
-      body: FutureBuilder<UserModel?>(
-        future: _userFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
-          final user = snapshot.data;
-          if (user == null) {
-            return const Center(child: Text('No user data found.'));
-          }
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildHeaderCard(user),
-                const SizedBox(height: 20),
-                _buildStatsRow(user),
-                const SizedBox(height: 20),
-                _buildEligibilityCard(user),
-                const SizedBox(height: 25),
-                const Text(
-                  'Quick Actions',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 15),
-                _buildActionTile(
-                  title: 'My Profile',
-                  icon: Icons.person,
-                  color: AppColors.secondaryBlue,
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => DonorProfileScreen(
-                          userData: DemoUser(
-                            name: user.name,
-                            email: user.email,
-                            bloodGroup: user.bloodGroup ?? '',
-                            phoneNumber: user.phoneNumber,
-                            location: user.location,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                _buildActionTile(
-                  title: 'Donation History',
-                  icon: Icons.history,
-                  color: AppColors.secondaryGreen,
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const DonationHistoryScreen()),
-                    );
-                  },
-                ),
-                _buildActionTile(
-                  title: 'Rewards & Certificates',
-                  icon: Icons.card_giftcard,
-                  color: AppColors.warning,
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const RewardsScreen()),
-                    );
-                  },
-                ),
-              ],
+        ),
+      );
+    }
+
+    return StreamBuilder<UserModel?>(
+      stream: _userStream,
+      builder: (context, snap) {
+        final user = snap.data;
+        final actions = _actions(uid);
+
+        if (snap.hasError && user == null) {
+          return Scaffold(
+            appBar: AppBar(
+                title: Text(context.l10n.t('app.name')),
+                automaticallyImplyLeading: false),
+            body: ErrorState(
+              message: friendlyError(snap.error),
+              onRetry: () => setState(() => _userStream = _db.streamUser(uid)),
             ),
           );
-        },
-      ),
-    );
-  }
+        }
+        if (snap.connectionState == ConnectionState.active && user == null) {
+          return Scaffold(
+            appBar: AppBar(
+                title: Text(context.l10n.t('app.name')),
+                automaticallyImplyLeading: false),
+            body: EmptyState(
+              icon: Icons.person_off,
+              title: 'Profile not found',
+              message: 'Please sign out and sign in again.',
+              action: ElevatedButton(
+                onPressed: () async {
+                  await AuthService().signOut();
+                  if (context.mounted) AppRoutes.restart(context);
+                },
+                child: const Text('Sign out'),
+              ),
+            ),
+          );
+        }
 
-  Widget _buildHeaderCard(UserModel user) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: AppColors.primaryGradient,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        children: [
-          const CircleAvatar(
-            radius: 32,
-            backgroundColor: Colors.white,
-            child: Icon(Icons.person, size: 36, color: AppColors.primaryRed),
-          ),
-          const SizedBox(width: 16),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                user.name,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
+        return PopScope(
+          canPop: _tab == 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _onBack();
+          },
+          child: Scaffold(
+            body: IndexedStack(
+              index: _tab,
+              children: [
+                _HomeTab(
+                  user: user,
+                  uid: uid,
+                  actions: actions,
+                  onOpenTab: _goTo,
                 ),
-              ),
-              Text(
-                'Blood Group: ${user.bloodGroup ?? 'N/A'}',
-                style: const TextStyle(color: Colors.white70),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatsRow(UserModel user) {
-    return Row(
-      children: [
-        _buildStatCard(
-          title: 'Donations',
-          value: '0',
-          icon: Icons.bloodtype,
-          color: AppColors.primaryRed,
-        ),
-        const SizedBox(width: 15),
-        _buildStatCard(
-          title: 'Points',
-          value: user.rewardPoints.toString(),
-          icon: Icons.stars,
-          color: AppColors.warning,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatCard({
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
+                if (_visited.contains(1))
+                  BloodRequestsHub(
+                    key: _hubKey,
+                    user: user,
+                    embedded: true,
+                    actions: actions,
+                    onOpenProfile: () => _goTo(3),
+                  )
+                else
+                  const SizedBox.shrink(),
+                if (_visited.contains(2))
+                  DonationHistoryScreen(embedded: true, actions: actions)
+                else
+                  const SizedBox.shrink(),
+                if (_visited.contains(3))
+                  DonorProfileScreen(
+                      key: _profileKey,
+                      user: user,
+                      embedded: true,
+                      actions: actions)
+                else
+                  const SizedBox.shrink(),
+              ],
             ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Icon(icon, size: 36, color: color),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
-            ),
-            Text(
-              title,
-              style: const TextStyle(color: AppColors.textSecondary),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 🔵 ELIGIBILITY CARD
-  Widget _buildEligibilityCard(UserModel user) {
-    final isEligible = user.isEligible;
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isEligible
-            ? AppColors.success.withOpacity(0.1)
-            : AppColors.warning.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isEligible ? AppColors.success : AppColors.warning,
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            isEligible ? Icons.check_circle : Icons.schedule,
-            size: 34,
-            color: isEligible ? AppColors.success : AppColors.warning,
-          ),
-          const SizedBox(width: 15),
-          Text(
-            isEligible ? 'Eligible to Donate' : 'Not Eligible Yet',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: isEligible ? AppColors.success : AppColors.warning,
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: _select,
+              destinations: [
+                NavigationDestination(
+                    icon: const Icon(Icons.home_outlined),
+                    selectedIcon: const Icon(Icons.home),
+                    label: context.l10n.t('nav.home')),
+                NavigationDestination(
+                    icon: const Icon(Icons.bloodtype_outlined),
+                    selectedIcon: const Icon(Icons.bloodtype),
+                    label: context.l10n.t('nav.requests')),
+                NavigationDestination(
+                    icon: const Icon(Icons.history),
+                    label: context.l10n.t('nav.history')),
+                NavigationDestination(
+                    icon: const Icon(Icons.person_outline),
+                    selectedIcon: const Icon(Icons.person),
+                    label: context.l10n.t('nav.profile')),
+              ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  // 🔵 ACTION TILE
-  Widget _buildActionTile({
-    required String title,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Card(
-      elevation: 2,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: color.withOpacity(0.15),
-          child: Icon(icon, color: color),
-        ),
-        title: Text(title),
-        trailing: const Icon(Icons.arrow_forward_ios, size: 18),
-        onTap: onTap,
-      ),
+        );
+      },
     );
   }
 }
 
-/// DUMMY REWARDS SCREEN
-class RewardsScreen extends StatelessWidget {
-  const RewardsScreen({super.key});
+// --------------------------------------------------------------------- Home
+
+class _HomeTab extends StatefulWidget {
+  const _HomeTab({
+    required this.user,
+    required this.uid,
+    required this.actions,
+    required this.onOpenTab,
+  });
+
+  final UserModel? user;
+  final String uid;
+  final List<Widget> actions;
+  final void Function(int tab, {int? hubTab}) onOpenTab;
+
+  @override
+  State<_HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends State<_HomeTab> {
+  final _db = FirestoreService();
+  final _fn = FunctionsService();
+  late final Stream<List<CommitmentModel>> _commitments =
+      _fn.streamMyCommitments(widget.uid);
+  late final Stream<List<InviteInfo>> _invites =
+      _fn.streamMyInvites(widget.uid);
+
+  Future<PagedResult>? _nearby;
+  String? _nearbyKey;
+  bool _savingAvailability = false;
+
+  void _ensureNearby(UserModel u) {
+    final lat = u.approxLat, lng = u.approxLng;
+    if (lat == null || lng == null) {
+      _nearby = null;
+      _nearbyKey = null;
+      return;
+    }
+    final key = '$lat,$lng,${u.bloodGroup}';
+    if (key == _nearbyKey) return;
+    _nearbyKey = key;
+    _nearby = _fn.discoverRequests(lat: lat, lng: lng, radiusKm: 25, limit: 3);
+  }
+
+  Future<void> _setAvailable(bool value) async {
+    setState(() => _savingAvailability = true);
+    try {
+      await _db.updateUser(widget.uid, {'isAvailable': value});
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Could not update availability. ${friendlyError(e)}')));
+      }
+    } finally {
+      if (mounted) setState(() => _savingAvailability = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final user = widget.user;
     return Scaffold(
-      appBar: AppBar(title: const Text('Rewards')),
-      body: const Center(child: Text('Rewards Screen (Demo)')),
+      appBar: AppBar(
+        title: Text(context.l10n.t('app.name')),
+        automaticallyImplyLeading: false,
+        actions: widget.actions,
+      ),
+      body: user == null
+          ? const Center(child: CircularProgressIndicator())
+          : _body(user),
+    );
+  }
+
+  Widget _body(UserModel user) {
+    _ensureNearby(user);
+    final eligible = EligibilityChecker.isEligible(user.lastDonationDate);
+    final daysLeft = EligibilityChecker.daysUntilEligible(user.lastDonationDate);
+    final tier = TierProgress.forPoints(user.rewardPoints);
+
+    return RefreshIndicator(
+      onRefresh: () async {
+        setState(() => _nearbyKey = null);
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Greeting + blood group
+          Row(
+            children: [
+              BloodGroupBadge(user.bloodGroup, size: 56),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${greetingFor(DateTime.now())}, ${firstName(user.name)}',
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.bold)),
+                    Text(
+                      user.bloodGroup == null
+                          ? 'Set your blood group in Profile'
+                          : 'Blood group ${user.bloodGroup}',
+                      style: const TextStyle(color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Admin awareness banners (hidden when none are live)
+          const AwarenessBanners(),
+
+          // Availability + eligibility
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  value: user.isAvailable,
+                  onChanged: _savingAvailability ? null : _setAvailable,
+                  title: const Text('Available to donate'),
+                  subtitle: Text(user.isAvailable
+                      ? 'You can receive requests and invitations.'
+                      : 'You won\'t be matched with new requests.'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(
+                    eligible ? Icons.check_circle : Icons.hourglass_top,
+                    color: eligible ? AppColors.success : AppColors.warning,
+                  ),
+                  title: Text(eligible
+                      ? 'Eligible to donate'
+                      : 'Next donation in $daysLeft day${daysLeft == 1 ? '' : 's'}'),
+                  subtitle: const Text('Based on the 90-day rule'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          builder: (_) => const EligibilityStatusScreen())),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          _NextStepCard(stream: _commitments, onOpenHub: widget.onOpenTab),
+          _InvitesPreview(stream: _invites, onOpenTab: widget.onOpenTab),
+
+          // Nearby
+          const SizedBox(height: 8),
+          _sectionHeader('Blood needed nearby',
+              onMore: () => widget.onOpenTab(1, hubTab: 0)),
+          _nearbyPreview(user),
+
+          // Stats
+          const SizedBox(height: 16),
+          _sectionHeader('Your contribution'),
+          Card(
+            child: InkWell(
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const RewardsScreen())),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _stat('${user.totalDonations}', 'Donations'),
+                        _stat('${user.rewardPoints}', 'Points'),
+                        _stat(tier.tier.label, 'Tier',
+                            color: tierColor(tier.tier)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    LinearProgressIndicator(
+                      value: tier.fraction,
+                      minHeight: 6,
+                      borderRadius: BorderRadius.circular(6),
+                      color: tierColor(tier.tier),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      tier.nextTier == null
+                          ? 'Top tier reached'
+                          : '${tier.pointsToNext} points to ${tier.nextTier!.label} · View rewards',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionHeader(String title, {VoidCallback? onMore}) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            if (onMore != null)
+              TextButton(onPressed: onMore, child: const Text('See all')),
+          ],
+        ),
+      );
+
+  Widget _stat(String value, String label, {Color? color}) => Column(
+        children: [
+          Text(value,
+              style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: color ?? AppColors.primaryRed)),
+          Text(label, style: const TextStyle(color: AppColors.textSecondary)),
+        ],
+      );
+
+  Widget _nearbyPreview(UserModel user) {
+    final future = _nearby;
+    if (future == null) {
+      return Card(
+        child: ListTile(
+          leading: const Icon(Icons.location_off),
+          title: const Text('Share your approximate location'),
+          subtitle: const Text(
+              'See compatible requests near you and let requesters find you.'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => widget.onOpenTab(3),
+        ),
+      );
+    }
+    return FutureBuilder<PagedResult>(
+      future: future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Card(
+              child: SizedBox(
+                  height: 72,
+                  child: Center(child: CircularProgressIndicator())));
+        }
+        if (snap.hasError) {
+          return Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_off),
+              title: const Text('Could not load nearby requests'),
+              subtitle: Text(friendlyError(snap.error)),
+              trailing: IconButton(
+                icon: const Icon(Icons.refresh),
+                onPressed: () => setState(() => _nearbyKey = null),
+              ),
+            ),
+          );
+        }
+        final items = snap.data!.items.map(DiscoveredRequest.fromMap).toList();
+        if (items.isEmpty) {
+          return const Card(
+            child: ListTile(
+              leading: Icon(Icons.check_circle_outline,
+                  color: AppColors.success),
+              title: Text('No matching requests within 25 km right now'),
+              subtitle: Text('We will notify you when someone needs your help.'),
+            ),
+          );
+        }
+        return Column(
+          children: [
+            for (final d in items)
+              RequestCard(
+                request: d.request,
+                distanceKm: d.distanceKm,
+                onTap: () => openRequestTracking(context, d.request.id),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _NextStepCard extends StatelessWidget {
+  const _NextStepCard({required this.stream, required this.onOpenHub});
+  final Stream<List<CommitmentModel>> stream;
+  final void Function(int tab, {int? hubTab}) onOpenHub;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<CommitmentModel>>(
+      stream: stream,
+      builder: (context, snap) {
+        if (!snap.hasData) return const SizedBox.shrink();
+        final active = activeCommitment(snap.data!);
+        if (active == null) return const SizedBox.shrink();
+        final s = active.commitmentStatus;
+        return Card(
+          color: AppColors.primaryRed.withValues(alpha: 0.06),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+                color: AppColors.primaryRed.withValues(alpha: 0.3)),
+          ),
+          margin: const EdgeInsets.only(bottom: 12),
+          child: ListTile(
+            leading: const Icon(Icons.directions_run,
+                color: AppColors.primaryRed),
+            title: const Text('Your next step',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 4),
+                StatusChip(
+                    label: commitmentStatusLabel(s),
+                    color: commitmentColor(s)),
+                const SizedBox(height: 4),
+                Text(commitmentNextStep(s)),
+              ],
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openRequestTracking(context, active.requestId),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _InvitesPreview extends StatelessWidget {
+  const _InvitesPreview({required this.stream, required this.onOpenTab});
+  final Stream<List<InviteInfo>> stream;
+  final void Function(int tab, {int? hubTab}) onOpenTab;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<InviteInfo>>(
+      stream: stream,
+      builder: (context, snap) {
+        final invites = snap.data ?? const <InviteInfo>[];
+        if (invites.isEmpty) return const SizedBox.shrink();
+        final first = invites.first;
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: ListTile(
+            leading: Badge(
+              label: Text('${invites.length}'),
+              child: const Icon(Icons.mail, color: AppColors.primaryRed),
+            ),
+            title: Text(invites.length == 1
+                ? 'You have a direct invitation'
+                : 'You have ${invites.length} direct invitations'),
+            subtitle: Text(first.requesterName.isEmpty
+                ? 'A requester asked you to donate.'
+                : '${first.requesterName} asked you to donate.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => onOpenTab(1, hubTab: 1),
+          ),
+        );
+      },
     );
   }
 }

@@ -1,64 +1,89 @@
-/// Reward and certificate model
+import '../utils/reward_tiers.dart';
+import 'model_utils.dart';
+
+/// Read-only reward summary for a donor.
+///
+/// Points live on `users/{uid}.rewardPoints` (server-written); this model is a
+/// view over them. Use [RewardModel.fromPoints] to build it from a user doc.
 class RewardModel {
   final String id;
   final String donorId;
   final int totalPoints;
+  final int totalDonations;
   final List<Certificate> certificates;
   final DateTime lastUpdated;
-  final String tier; // bronze, silver, gold, platinum
 
   RewardModel({
     required this.id,
     required this.donorId,
     required this.totalPoints,
-    required this.certificates,
-    required this.lastUpdated,
-    this.tier = 'bronze',
-  });
+    this.totalDonations = 0,
+    this.certificates = const [],
+    DateTime? lastUpdated,
+    @Deprecated('Derived from totalPoints; ignored') String? tier,
+  }) : lastUpdated = lastUpdated ?? DateTime.now();
 
-  /// Determine tier based on points
-  static String getTierFromPoints(int points) {
-    if (points >= 5000) return 'platinum';
-    if (points >= 3000) return 'gold';
-    if (points >= 1000) return 'silver';
-    return 'bronze';
-  }
+  factory RewardModel.fromPoints({
+    required String donorId,
+    required int points,
+    int totalDonations = 0,
+  }) =>
+      RewardModel(
+        id: donorId,
+        donorId: donorId,
+        totalPoints: points,
+        totalDonations: totalDonations,
+      );
 
-  /// Create RewardModel from Firestore document
-  factory RewardModel.fromFirestore(Map<String, dynamic> json, String id) {
+  RewardTier get rewardTier => RewardTier.forPoints(totalPoints);
+  TierProgress get progress => TierProgress.forPoints(totalPoints);
+
+  /// Lowercase tier value (bronze/silver/gold/platinum).
+  String get tier => rewardTier.value;
+
+  /// Kept for existing callers.
+  static String getTierFromPoints(int points) =>
+      RewardTier.forPoints(points).value;
+
+  factory RewardModel.fromMap(Map<String, dynamic> json, String id) {
     return RewardModel(
       id: id,
-      donorId: json['donorId'] ?? '',
-      totalPoints: json['totalPoints'] ?? 0,
-      certificates: (json['certificates'] as List?)
-              ?.map((cert) => Certificate.fromMap(cert))
-              .toList() ??
-          [],
-      lastUpdated: json['lastUpdated']?.toDate() ?? DateTime.now(),
-      tier: json['tier'] ?? 'bronze',
+      donorId: parseString(json['donorId'], id),
+      totalPoints: parseInt(json['totalPoints'] ?? json['rewardPoints']),
+      totalDonations: parseInt(json['totalDonations']),
+      certificates: (json['certificates'] is List)
+          ? (json['certificates'] as List)
+              .whereType<Map>()
+              .map((c) => Certificate.fromMap(Map<String, dynamic>.from(c)))
+              .toList()
+          : const [],
+      lastUpdated: parseDate(json['lastUpdated']),
     );
   }
 
-  /// Convert RewardModel to Firestore document
-  Map<String, dynamic> toFirestore() {
-    return {
-      'donorId': donorId,
-      'totalPoints': totalPoints,
-      'certificates': certificates.map((cert) => cert.toMap()).toList(),
-      'lastUpdated': lastUpdated,
-      'tier': tier,
-    };
-  }
+  factory RewardModel.fromFirestore(Map<String, dynamic> json, String id) =>
+      RewardModel.fromMap(json, id);
+
+  Map<String, dynamic> toMap() => {
+        'donorId': donorId,
+        'totalPoints': totalPoints,
+        'totalDonations': totalDonations,
+        'certificates': certificates.map((c) => c.toMap()).toList(),
+        'lastUpdated': toTimestamp(lastUpdated),
+        'tier': tier,
+      };
+
+  Map<String, dynamic> toFirestore() => toMap();
 }
 
-/// Certificate model for achievements
+/// Certificate for achievements.
 class Certificate {
   final String id;
   final String title;
   final String description;
   final String? imageUrl;
   final DateTime issuedDate;
-  final String criteria; // e.g., "5 donations", "100 points"
+  final String criteria;
 
   Certificate({
     required this.id,
@@ -69,27 +94,24 @@ class Certificate {
     required this.criteria,
   });
 
-  /// Create Certificate from map
   factory Certificate.fromMap(Map<String, dynamic> map) {
     return Certificate(
-      id: map['id'] ?? '',
-      title: map['title'] ?? '',
-      description: map['description'] ?? '',
-      imageUrl: map['imageUrl'],
-      issuedDate: map['issuedDate']?.toDate() ?? DateTime.now(),
-      criteria: map['criteria'] ?? '',
+      id: parseString(map['id']),
+      title: parseString(map['title']),
+      description: parseString(map['description']),
+      imageUrl: parseNullableString(map['imageUrl']),
+      issuedDate:
+          parseDate(map['issuedDate']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+      criteria: parseString(map['criteria']),
     );
   }
 
-  /// Convert Certificate to map
-  Map<String, dynamic> toMap() {
-    return {
-      'id': id,
-      'title': title,
-      'description': description,
-      'imageUrl': imageUrl,
-      'issuedDate': issuedDate,
-      'criteria': criteria,
-    };
-  }
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'title': title,
+        'description': description,
+        'imageUrl': imageUrl,
+        'issuedDate': toTimestamp(issuedDate),
+        'criteria': criteria,
+      };
 }

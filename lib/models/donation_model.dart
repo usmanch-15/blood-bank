@@ -1,57 +1,86 @@
-/// Donation history model
+import '../constants/app_constants.dart';
+import 'enums.dart';
+import 'model_utils.dart';
+
+/// `donations/{requestId}_{donorId}` — server-written only.
 class DonationModel {
   final String id;
   final String donorId;
-  final String donorName;
+  final String requesterId;
+  final String? requestId;
   final String bloodGroup;
-  final String? requestId; // If donation was for a specific request
+  final String hospitalName;
   final DateTime donationDate;
-  final String location;
   final int pointsEarned;
+
+  /// Normalised contract value (see [DonationStatus]).
+  final String status;
+
+  /// Optional display extras (legacy).
+  final String donorName;
   final String? certificateUrl;
-  final Map<String, dynamic>? healthCheckData; // BP, hemoglobin, etc.
 
   DonationModel({
     required this.id,
     required this.donorId,
-    required this.donorName,
-    required this.bloodGroup,
+    this.requesterId = '',
     this.requestId,
+    required this.bloodGroup,
+    String? hospitalName,
     required this.donationDate,
-    required this.location,
-    this.pointsEarned = 50, // Default points per donation
+    this.pointsEarned = AppConstants.pointsPerDonation,
+    String status = 'completed',
+    this.donorName = '',
     this.certificateUrl,
-    this.healthCheckData,
-  });
+    @Deprecated('Use hospitalName') String? location,
+  })  : hospitalName = hospitalName ?? location ?? '',
+        status = DonationStatus.parse(status).value;
 
-  /// Create DonationModel from Firestore document
-  factory DonationModel.fromFirestore(Map<String, dynamic> json, String id) {
+  /// Fixed document id that prevents double credit.
+  static String docIdFor(String requestId, String donorId) =>
+      '${requestId}_$donorId';
+
+  DonationStatus get donationStatus => DonationStatus.parse(status);
+
+  @Deprecated('Use hospitalName')
+  String get location => hospitalName;
+
+  factory DonationModel.fromMap(Map<String, dynamic> json, String id) {
     return DonationModel(
       id: id,
-      donorId: json['donorId'] ?? '',
-      donorName: json['donorName'] ?? '',
-      bloodGroup: json['bloodGroup'] ?? '',
-      requestId: json['requestId'],
-      donationDate: json['donationDate']?.toDate() ?? DateTime.now(),
-      location: json['location'] ?? '',
-      pointsEarned: json['pointsEarned'] ?? 50,
-      certificateUrl: json['certificateUrl'],
-      healthCheckData: json['healthCheckData'],
+      donorId: parseString(json['donorId']),
+      requesterId: parseString(json['requesterId']),
+      requestId: parseNullableString(json['requestId']),
+      bloodGroup: parseString(json['bloodGroup']),
+      hospitalName: parseString(json['hospitalName'] ?? json['location']),
+      donationDate: parseDate(json['donationDate']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      pointsEarned:
+          parseInt(json['pointsEarned'], AppConstants.pointsPerDonation),
+      status: parseString(json['status'], 'completed'),
+      donorName: parseString(json['donorName']),
+      certificateUrl: parseNullableString(json['certificateUrl']),
     );
   }
 
-  /// Convert DonationModel to Firestore document
-  Map<String, dynamic> toFirestore() {
-    return {
-      'donorId': donorId,
-      'donorName': donorName,
-      'bloodGroup': bloodGroup,
-      'requestId': requestId,
-      'donationDate': donationDate,
-      'location': location,
-      'pointsEarned': pointsEarned,
-      'certificateUrl': certificateUrl,
-      'healthCheckData': healthCheckData,
-    };
-  }
+  /// Legacy alias.
+  factory DonationModel.fromFirestore(Map<String, dynamic> json, String id) =>
+      DonationModel.fromMap(json, id);
+
+  /// For tests / Cloud Function parity only — the client never writes donations.
+  Map<String, dynamic> toMap() => {
+        'donorId': donorId,
+        'requesterId': requesterId,
+        'requestId': requestId,
+        'bloodGroup': bloodGroup,
+        'hospitalName': hospitalName,
+        'donationDate': toTimestamp(donationDate),
+        'pointsEarned': pointsEarned,
+        'status': status,
+        if (donorName.isNotEmpty) 'donorName': donorName,
+        if (certificateUrl != null) 'certificateUrl': certificateUrl,
+      };
+
+  /// Legacy alias.
+  Map<String, dynamic> toFirestore() => toMap();
 }

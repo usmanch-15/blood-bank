@@ -1,192 +1,282 @@
+import 'enums.dart';
+import 'model_utils.dart';
+
+/// `blood_requests/{requestId}` per docs/DATA_CONTRACT.md.
+///
+/// [contactPhone] is NOT part of the public document: it lives in
+/// `blood_requests/{id}/private/details` and is written separately by
+/// `FirestoreService.createBloodRequest`.
 class BloodRequestModel {
+  /// Firestore field names written by [toMap]. Must match firestore.rules.
+  static const List<String> firestoreFields = [
+    'requesterId',
+    'requesterName',
+    'patientName',
+    'patientAge',
+    'patientGender',
+    'bloodGroup',
+    'urgency',
+    'unitsNeeded',
+    'unitsFulfilled',
+    'hospitalName',
+    'hospitalAddress',
+    'hospitalLat',
+    'hospitalLng',
+    'notes',
+    'requiredBy',
+    'status',
+    'reviewStatus',
+    'isSos',
+    'createdAt',
+    'updatedAt',
+  ];
+
   final String id;
   final String requesterId;
-
   final String requesterName;
-  final String requesterPhone;
 
   final String patientName;
   final int patientAge;
   final String patientGender;
 
   final String bloodGroup;
-  final int unitsRequired;
+
+  /// Normalised contract value (`critical|urgent|normal|low`).
+  final String urgency;
+  final int unitsNeeded;
+
+  /// Server-maintained.
+  final int unitsFulfilled;
 
   final String hospitalName;
   final String hospitalAddress;
-
-  final String location;
-  final double? latitude;
-  final double? longitude;
-
-  final String urgency; // normal, urgent, emergency
-  final String status; // pending, fulfilled, cancelled
-
-  final String reason;
-  final String contactNumber;
-
-  final DateTime requiredBy;
-  final DateTime createdAt;
-  final DateTime? fulfilledAt;
+  final double? hospitalLat;
+  final double? hospitalLng;
 
   final String? notes;
-  final List<String> notifiedDonors;
+  final DateTime requiredBy;
+
+  /// Normalised contract value (see [RequestStatus]).
+  final String status;
+
+  /// Normalised contract value (see [ReviewStatus]).
+  final String reviewStatus;
+  final bool isSos;
+
+  final DateTime createdAt;
+  final DateTime? updatedAt;
+
+  /// Private contact phone (stored in the `private/details` sub-document).
+  final String? contactPhone;
 
   BloodRequestModel({
     required this.id,
     required this.requesterId,
-    required this.requesterName,
-    required this.requesterPhone,
-
-    required this.patientName,
-    required this.patientAge,
-    required this.patientGender,
-
+    this.requesterName = '',
+    this.patientName = '',
+    this.patientAge = 0,
+    this.patientGender = '',
     required this.bloodGroup,
-    required this.unitsRequired,
-
-    required this.hospitalName,
-    required this.hospitalAddress,
-
-    required this.location,
-    this.latitude,
-    this.longitude,
-
-    this.urgency = 'normal',
-    this.status = 'pending',
-
-    required this.reason,
-    required this.contactNumber,
+    String urgency = 'normal',
+    int? unitsNeeded,
+    this.unitsFulfilled = 0,
+    this.hospitalName = '',
+    this.hospitalAddress = '',
+    double? hospitalLat,
+    double? hospitalLng,
+    String? notes,
     required this.requiredBy,
+    String status = 'pending',
+    String? reviewStatus,
+    this.isSos = false,
+    DateTime? createdAt,
+    this.updatedAt,
+    String? contactPhone,
+    // ---- Legacy parameters kept so older screens still compile. ----
+    @Deprecated('Use unitsNeeded') int? unitsRequired,
+    @Deprecated('Use hospitalLat') double? latitude,
+    @Deprecated('Use hospitalLng') double? longitude,
+    @Deprecated('Use contactPhone') String? contactNumber,
+    @Deprecated('Use contactPhone') String? requesterPhone,
+    @Deprecated('Use notes') String? reason,
+    @Deprecated('Use hospitalAddress') String? location,
+    @Deprecated('Server-side only; ignored') DateTime? fulfilledAt,
+    @Deprecated('Server-side only; ignored') List<String>? notifiedDonors,
+  })  : urgency = Urgency.parse(urgency).value,
+        status = RequestStatus.parse(status).value,
+        reviewStatus = reviewStatus != null
+            ? ReviewStatus.parse(reviewStatus).value
+            : ReviewStatus.initialFor(Urgency.parse(urgency)).value,
+        unitsNeeded = unitsNeeded ?? unitsRequired ?? 1,
+        hospitalLat = hospitalLat ?? latitude,
+        hospitalLng = hospitalLng ?? longitude,
+        notes = _firstNonEmpty(notes, reason),
+        contactPhone = _firstNonEmpty(contactPhone, contactNumber) ??
+            _firstNonEmpty(requesterPhone, null),
+        createdAt = createdAt ?? DateTime.now();
 
-    required this.createdAt,
-    this.fulfilledAt,
+  static String? _firstNonEmpty(String? a, String? b) {
+    if (a != null && a.trim().isNotEmpty) return a.trim();
+    if (b != null && b.trim().isNotEmpty) return b.trim();
+    return null;
+  }
 
-    this.notes,
-    this.notifiedDonors = const [],
-  });
+  // ---------------- Typed views ----------------
 
-  factory BloodRequestModel.fromFirestore(
-      Map<String, dynamic> json, String id) {
+  Urgency get urgencyLevel => Urgency.parse(urgency);
+  RequestStatus get requestStatus => RequestStatus.parse(status);
+  ReviewStatus get review => ReviewStatus.parse(reviewStatus);
+
+  int get unitsRemaining =>
+      (unitsNeeded - unitsFulfilled).clamp(0, unitsNeeded).toInt();
+
+  bool get hasHospitalLocation => hospitalLat != null && hospitalLng != null;
+
+  /// Open (status) and past its review gate, and not past its deadline.
+  bool isDiscoverable({DateTime? now}) =>
+      requestStatus.isOpen &&
+      review.isVisibleToDonors &&
+      !isPastDeadline(now: now);
+
+  bool isPastDeadline({DateTime? now}) =>
+      (now ?? DateTime.now()).toUtc().isAfter(requiredBy.toUtc());
+
+  // ---------------- Legacy getters ----------------
+
+  @Deprecated('Use unitsNeeded')
+  int get unitsRequired => unitsNeeded;
+  @Deprecated('Use hospitalLat')
+  double? get latitude => hospitalLat;
+  @Deprecated('Use hospitalLng')
+  double? get longitude => hospitalLng;
+  @Deprecated('Use contactPhone')
+  String get contactNumber => contactPhone ?? '';
+  @Deprecated('Use contactPhone')
+  String get requesterPhone => contactPhone ?? '';
+  @Deprecated('Use notes')
+  String get reason => notes ?? '';
+  @Deprecated('Use hospitalAddress')
+  String get location => hospitalAddress;
+
+  // ---------------- Serialisation ----------------
+
+  factory BloodRequestModel.fromMap(Map<String, dynamic> json, String id) {
+    final createdAt = parseDate(json['createdAt']);
     return BloodRequestModel(
       id: id,
-      requesterId: json['requesterId'] ?? '',
-      requesterName: json['requesterName'] ?? '',
-      requesterPhone: json['requesterPhone'] ?? '',
-
-      patientName: json['patientName'] ?? '',
-      patientAge: json['patientAge'] ?? 0,
-      patientGender: json['patientGender'] ?? '',
-
-      bloodGroup: json['bloodGroup'] ?? '',
-      unitsRequired: json['unitsRequired'] ?? 1,
-
-      hospitalName: json['hospitalName'] ?? '',
-      hospitalAddress: json['hospitalAddress'] ?? '',
-
-      location: json['location'] ?? '',
-      latitude: json['latitude']?.toDouble(),
-      longitude: json['longitude']?.toDouble(),
-
-      urgency: json['urgency'] ?? 'normal',
-      status: json['status'] ?? 'pending',
-
-      reason: json['reason'] ?? '',
-      contactNumber: json['contactNumber'] ?? '',
-      requiredBy: json['requiredBy']?.toDate() ?? DateTime.now(),
-
-      createdAt: json['createdAt']?.toDate() ?? DateTime.now(),
-      fulfilledAt: json['fulfilledAt']?.toDate(),
-
-      notes: json['notes'],
-      notifiedDonors: List<String>.from(json['notifiedDonors'] ?? []),
+      requesterId: parseString(json['requesterId']),
+      requesterName: parseString(json['requesterName']),
+      patientName: parseString(json['patientName']),
+      patientAge: parseInt(json['patientAge']),
+      patientGender: parseString(json['patientGender']),
+      bloodGroup: parseString(json['bloodGroup']),
+      urgency: parseString(json['urgency'], 'normal'),
+      unitsNeeded: parseInt(json['unitsNeeded'] ?? json['unitsRequired'], 1),
+      unitsFulfilled: parseInt(json['unitsFulfilled']),
+      hospitalName: parseString(json['hospitalName']),
+      hospitalAddress:
+          parseString(json['hospitalAddress'] ?? json['location']),
+      hospitalLat: parseDouble(json['hospitalLat'] ?? json['latitude']),
+      hospitalLng: parseDouble(json['hospitalLng'] ?? json['longitude']),
+      notes: parseNullableString(json['notes'] ?? json['reason']),
+      requiredBy: parseDate(json['requiredBy']) ??
+          createdAt ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      status: parseString(json['status'], 'pending'),
+      // Legacy docs have no reviewStatus: treat them as already visible.
+      reviewStatus: parseString(json['reviewStatus'], 'not_required'),
+      isSos: parseBool(json['isSos']),
+      createdAt: createdAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt: parseDate(json['updatedAt']),
+      contactPhone: parseNullableString(
+          json['contactPhone'] ?? json['contactNumber'] ?? json['requesterPhone']),
     );
   }
 
-  Map<String, dynamic> toFirestore() {
+  /// Legacy alias.
+  factory BloodRequestModel.fromFirestore(
+          Map<String, dynamic> json, String id) =>
+      BloodRequestModel.fromMap(json, id);
+
+  /// Public document fields only (no contact phone). Optional fields that are
+  /// null are omitted. Timestamps are written as `Timestamp`.
+  Map<String, dynamic> toMap() {
     return {
       'requesterId': requesterId,
       'requesterName': requesterName,
-      'requesterPhone': requesterPhone,
-
       'patientName': patientName,
       'patientAge': patientAge,
       'patientGender': patientGender,
-
       'bloodGroup': bloodGroup,
-      'unitsRequired': unitsRequired,
-
+      'urgency': urgency,
+      'unitsNeeded': unitsNeeded,
+      'unitsFulfilled': unitsFulfilled,
       'hospitalName': hospitalName,
       'hospitalAddress': hospitalAddress,
-
-      'location': location,
-      'latitude': latitude,
-      'longitude': longitude,
-
-      'urgency': urgency,
+      if (hospitalLat != null) 'hospitalLat': hospitalLat,
+      if (hospitalLng != null) 'hospitalLng': hospitalLng,
+      if (notes != null) 'notes': notes,
+      'requiredBy': toTimestamp(requiredBy),
       'status': status,
-
-      'reason': reason,
-      'contactNumber': contactNumber,
-      'requiredBy': requiredBy,
-
-      'createdAt': createdAt,
-      'fulfilledAt': fulfilledAt,
-
-      'notes': notes,
-      'notifiedDonors': notifiedDonors,
+      'reviewStatus': reviewStatus,
+      'isSos': isSos,
+      'createdAt': toTimestamp(createdAt),
+      'updatedAt': toTimestamp(updatedAt ?? createdAt),
     };
   }
+
+  /// Legacy alias.
+  Map<String, dynamic> toFirestore() => toMap();
 
   BloodRequestModel copyWith({
     String? id,
     String? requesterId,
     String? requesterName,
-    String? requesterPhone,
     String? patientName,
     int? patientAge,
     String? patientGender,
     String? bloodGroup,
-    int? unitsRequired,
+    String? urgency,
+    int? unitsNeeded,
+    int? unitsFulfilled,
     String? hospitalName,
     String? hospitalAddress,
-    String? location,
-    double? latitude,
-    double? longitude,
-    String? urgency,
-    String? status,
-    String? reason,
-    String? contactNumber,
-    DateTime? requiredBy,
-    DateTime? createdAt,
-    DateTime? fulfilledAt,
+    double? hospitalLat,
+    double? hospitalLng,
     String? notes,
-    List<String>? notifiedDonors,
+    DateTime? requiredBy,
+    String? status,
+    String? reviewStatus,
+    bool? isSos,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    String? contactPhone,
   }) {
     return BloodRequestModel(
       id: id ?? this.id,
       requesterId: requesterId ?? this.requesterId,
       requesterName: requesterName ?? this.requesterName,
-      requesterPhone: requesterPhone ?? this.requesterPhone,
       patientName: patientName ?? this.patientName,
       patientAge: patientAge ?? this.patientAge,
       patientGender: patientGender ?? this.patientGender,
       bloodGroup: bloodGroup ?? this.bloodGroup,
-      unitsRequired: unitsRequired ?? this.unitsRequired,
+      urgency: urgency ?? this.urgency,
+      unitsNeeded: unitsNeeded ?? this.unitsNeeded,
+      unitsFulfilled: unitsFulfilled ?? this.unitsFulfilled,
       hospitalName: hospitalName ?? this.hospitalName,
       hospitalAddress: hospitalAddress ?? this.hospitalAddress,
-      location: location ?? this.location,
-      latitude: latitude ?? this.latitude,
-      longitude: longitude ?? this.longitude,
-      urgency: urgency ?? this.urgency,
-      status: status ?? this.status,
-      reason: reason ?? this.reason,
-      contactNumber: contactNumber ?? this.contactNumber,
-      requiredBy: requiredBy ?? this.requiredBy,
-      createdAt: createdAt ?? this.createdAt,
-      fulfilledAt: fulfilledAt ?? this.fulfilledAt,
+      hospitalLat: hospitalLat ?? this.hospitalLat,
+      hospitalLng: hospitalLng ?? this.hospitalLng,
       notes: notes ?? this.notes,
-      notifiedDonors: notifiedDonors ?? this.notifiedDonors,
+      requiredBy: requiredBy ?? this.requiredBy,
+      status: status ?? this.status,
+      // Re-derive only if urgency changed and caller did not pass one.
+      reviewStatus: reviewStatus ??
+          (urgency != null ? null : this.reviewStatus),
+      isSos: isSos ?? this.isSos,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      contactPhone: contactPhone ?? this.contactPhone,
     );
   }
 }

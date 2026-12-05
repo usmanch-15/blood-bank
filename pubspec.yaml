@@ -10,6 +10,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
 
   # UI
   cupertino_icons: ^1.0.8
@@ -22,10 +24,7 @@ dependencies:
   firebase_storage: ^12.3.4
   
   # Auth
-  google_sign_in: ^6.2.1
-
-  # Google Maps
-  google_maps_flutter: ^2.9.0
+  # Maps: OpenStreetMap via flutter_map (no API key), location
   geolocator: ^13.0.1
   geocoding: ^3.0.0
   
@@ -34,7 +33,7 @@ dependencies:
   
   # Utilities
   shared_preferences: ^2.3.2
-  intl: ^0.19.0
+  intl: ^0.20.3
   url_launcher: ^6.3.1
   image_picker: ^1.1.2
   cached_network_image: ^3.4.1
@@ -43,6 +42,15 @@ dependencies:
   flutter_svg: ^2.0.10+1
   lottie: ^3.1.2
   shimmer: ^3.0.0
+  cloud_functions: ^5.6.2
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+
+  # Settings / offline / data export
+  connectivity_plus: ^7.3.2
+  share_plus: ^13.3.1
+  path_provider: ^2.1.5
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_test:

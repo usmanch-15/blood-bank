@@ -1,216 +1,125 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-import '../../constants/app_colors.dart';
-// import '../../services/firestore_service.dart'; // 🔴 Firebase commented
-import '../../models/blood_request_model.dart';
 
-/// Admin Requests Screen - View all blood requests
-class AdminRequestsScreen extends StatelessWidget {
-  const AdminRequestsScreen({super.key});
+import '../../services/admin_service.dart';
+import 'admin_logic.dart';
+import 'widgets/admin_widgets.dart';
+
+/// All blood requests, newest first. Status is filtered server-side; blood
+/// group, urgency and text search filter the loaded pages. Open requests can
+/// be closed (fulfilled outside the app) or cancelled by an admin.
+class AdminRequestsPage extends StatefulWidget {
+  const AdminRequestsPage({super.key});
+
+  @override
+  State<AdminRequestsPage> createState() => _AdminRequestsPageState();
+}
+
+class _AdminRequestsPageState extends State<AdminRequestsPage> {
+  final _svc = AdminService();
+  final _search = TextEditingController();
+  String? _status;
+  String? _bloodGroup;
+  String? _urgency;
+  int _gen = 0;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Query<Map<String, dynamic>> get _query {
+    Query<Map<String, dynamic>> q = _svc.col('blood_requests');
+    if (_status != null) q = q.where('status', isEqualTo: _status);
+    return q.orderBy('createdAt', descending: true);
+  }
 
   @override
   Widget build(BuildContext context) {
-    // final _firestoreService = FirestoreService(); // 🔴 Firebase commented
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Blood Requests'),
-        backgroundColor: AppColors.primaryDarkRed,
-        foregroundColor: Colors.white,
-      ),
-
-      // 🔴 Firebase StreamBuilder commented
-      body: const Center(
-        child: Text(
-          'Firebase disabled\nNo requests to show',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 16,
-            color: AppColors.textSecondary,
+    return Column(
+      children: [
+        AdminPageHeader('Blood requests', actions: [
+          FilterDropdown(label: 'Status', value: _status, values: kRequestStatuses, onChanged: (v) => setState(() => _status = v)),
+          FilterDropdown(label: 'Blood group', value: _bloodGroup, values: kBloodGroups, humanizeValues: false, onChanged: (v) => setState(() => _bloodGroup = v)),
+          FilterDropdown(label: 'Urgency', value: _urgency, values: kUrgencies, onChanged: (v) => setState(() => _urgency = v)),
+          SizedBox(
+            width: 220,
+            child: TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Patient / hospital', isDense: true, prefixIcon: Icon(Icons.search)),
+            ),
+          ),
+        ]),
+        Expanded(
+          child: PagedQueryList(
+            key: ValueKey('req-$_status-$_gen'),
+            query: _query,
+            filter: (r) => requestMatches(r, bloodGroup: _bloodGroup, urgency: _urgency, search: _search.text),
+            emptyText: 'No requests match these filters',
+            itemBuilder: (context, doc) {
+              final r = doc.data() ?? const {};
+              return Card(
+                child: ListTile(
+                  leading: CircleAvatar(child: Text('${r['bloodGroup'] ?? '?'}', style: const TextStyle(fontSize: 12))),
+                  title: Text('${r['patientName'] ?? '—'} · ${r['hospitalName'] ?? '—'}'),
+                  subtitle: Text('${humanize(r['urgency'])} · ${r['unitsFulfilled'] ?? 0}/${r['unitsNeeded'] ?? 1} units · ${fmtDateTime(r['createdAt'])}'
+                      '${r['isSos'] == true ? ' · SOS' : ''}'),
+                  trailing: Wrap(spacing: 6, children: [
+                    if (r['reviewStatus'] != null && r['reviewStatus'] != 'not_required') StatusPill(r['reviewStatus']),
+                    StatusPill(r['status']),
+                  ]),
+                  onTap: () => _details(doc.id, r),
+                ),
+              );
+            },
           ),
         ),
-      ),
-
-      /*
-      body: StreamBuilder<List<BloodRequestModel>>(
-        stream: _firestoreService.getAllBloodRequests(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
-
-          final requests = snapshot.data ?? [];
-
-          if (requests.isEmpty) {
-            return const Center(
-              child: Text('No requests found'),
-            );
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: requests.length,
-            itemBuilder: (context, index) {
-              final request = requests[index];
-              return _buildRequestCard(context, request, _firestoreService);
-            },
-          );
-        },
-      ),
-      */
+      ],
     );
   }
 
-  Widget _buildRequestCard(
-      BuildContext context,
-      BloodRequestModel request,
-      // FirestoreService firestoreService, // 🔴 Firebase commented
-      ) {
-    final dateFormat = DateFormat('MMM dd, yyyy HH:mm');
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 15),
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header with Status
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: _getUrgencyColor(request.urgency).withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    request.urgency.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: _getUrgencyColor(request.urgency),
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: _getStatusColor(request.status).withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    request.status.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: _getStatusColor(request.status),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 15),
-
-            Row(
-              children: [
-                const Icon(Icons.person, size: 20, color: AppColors.textSecondary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Requested by: ${request.requesterName}',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 10),
-
-            Row(
-              children: [
-                const Icon(Icons.bloodtype, size: 20, color: AppColors.primaryRed),
-                const SizedBox(width: 10),
-                Text(
-                  '${request.bloodGroup} - ${request.unitsRequired} units',
-                  style: const TextStyle(fontSize: 16),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 10),
-
-            Row(
-              children: [
-                const Icon(Icons.access_time, size: 20),
-                const SizedBox(width: 10),
-                Text(
-                  dateFormat.format(request.createdAt),
-                  style: const TextStyle(fontSize: 14),
-                ),
-              ],
-            ),
-
-            // 🔴 Firebase action buttons commented
-            /*
-            if (request.status == 'pending') ...[
-              const SizedBox(height: 15),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        firestoreService.updateBloodRequestStatus(
-                          request.id,
-                          'fulfilled',
-                        );
-                      },
-                      child: const Text('Mark Fulfilled'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            */
-          ],
+  Future<void> _details(String id, Map<String, dynamic> r) async {
+    final open = const ['pending', 'accepted', 'partially_fulfilled'].contains(r['status']);
+    final act = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Request ${r['bloodGroup']} for ${r['patientName'] ?? '—'}'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              KV('Request ID', id),
+              KV('Requester', '${r['requesterName'] ?? '—'} (${r['requesterId']})'),
+              KV('Patient', '${r['patientName']} (${r['patientAge'] ?? '?'}, ${r['patientGender'] ?? '?'})'),
+              KV('Hospital', '${r['hospitalName']} ${r['hospitalAddress'] ?? ''}'),
+              KV('Urgency', humanize(r['urgency'])),
+              KV('Units', '${r['unitsFulfilled'] ?? 0} of ${r['unitsNeeded'] ?? 1} fulfilled'),
+              KV('Status', humanize(r['status'])),
+              KV('Review', humanize(r['reviewStatus'] ?? 'not_required')),
+              KV('Required by', fmtDateTime(r['requiredBy'])),
+              KV('Created', fmtDateTime(r['createdAt'])),
+              KV('Updated', fmtDateTime(r['updatedAt'])),
+              KV('Notes', r['notes']),
+              if (r['adminNote'] != null) KV('Admin note', r['adminNote']),
+            ]),
+          ),
         ),
+        actions: [
+          if (open) TextButton(onPressed: () => Navigator.pop(c, 'action'), child: const Text('Close or cancel…')),
+          FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Done')),
+        ],
       ),
     );
-  }
-
-  Color _getUrgencyColor(String urgency) {
-    switch (urgency.toLowerCase()) {
-      case 'emergency':
-        return AppColors.error;
-      case 'urgent':
-        return AppColors.warning;
-      default:
-        return AppColors.info;
-    }
-  }
-
-  Color _getStatusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'fulfilled':
-        return AppColors.success;
-      case 'cancelled':
-        return AppColors.error;
-      default:
-        return AppColors.warning;
-    }
+    if (act != 'action' || !mounted) return;
+    final d = await showDecisionDialog(context,
+        title: 'Close or cancel this request',
+        choices: const {'close': 'Close (fulfilled elsewhere)', 'cancel': 'Cancel request'},
+        confirmLabel: 'Apply');
+    if (d == null || !mounted) return;
+    final ok = await runAdminAction(context, () => _svc.requestAction(id, d.choice, d.note),
+        success: d.choice == 'close' ? 'Request closed' : 'Request cancelled');
+    if (ok && mounted) setState(() => _gen++);
   }
 }

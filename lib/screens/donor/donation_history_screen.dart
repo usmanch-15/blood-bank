@@ -1,218 +1,136 @@
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shimmer/shimmer.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../constants/app_colors.dart';
-import '../../services/firestore_service.dart';
 import '../../models/donation_model.dart';
+import '../../models/enums.dart';
+import '../../services/firestore_service.dart';
+import 'donor_logic.dart';
+import 'donor_navigation.dart';
+import 'widgets/donor_widgets.dart';
 
-/// Donation History Screen - View all past donations
+/// Confirmed donations (`donations` where donorId == me), newest first.
 class DonationHistoryScreen extends StatefulWidget {
-  const DonationHistoryScreen({super.key});
+  const DonationHistoryScreen({super.key, this.embedded = false, this.actions});
+
+  /// True when shown as a dashboard tab (no back arrow).
+  final bool embedded;
+  final List<Widget>? actions;
 
   @override
   State<DonationHistoryScreen> createState() => _DonationHistoryScreenState();
 }
 
 class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
-  late FirestoreService _firestoreService;
-  final user = FirebaseAuth.instance.currentUser;
+  final _db = FirestoreService();
+  final String? _uid = FirebaseAuth.instance.currentUser?.uid;
+  late Stream<List<DonationModel>>? _stream =
+      _uid == null ? null : _db.streamDonationHistory(_uid);
 
-  @override
-  void initState() {
-    super.initState();
-    _firestoreService = FirestoreService();
+  Color _statusColor(DonationStatus s) {
+    switch (s) {
+      case DonationStatus.completed:
+        return AppColors.success;
+      case DonationStatus.accepted:
+        return AppColors.info;
+      case DonationStatus.cancelled:
+        return AppColors.textSecondary;
+      case DonationStatus.disputed:
+        return AppColors.warning;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (user == null) {
-      return Scaffold(
-        appBar: AppBar(
-          title: const Text('Donation History'),
-          backgroundColor: AppColors.primaryRed,
-        ),
-        body: const Center(
-          child: Text('Please login to view donation history'),
-        ),
-      );
-    }
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Donation History'),
-        backgroundColor: AppColors.primaryRed,
-        foregroundColor: Colors.white,
-        elevation: 0,
+        automaticallyImplyLeading: !widget.embedded,
+        actions: widget.actions,
       ),
-
-      body: StreamBuilder<List<DonationModel>>(
-        stream: _firestoreService.getDonationHistory(user!.uid),
-        builder: (context, snapshot) {
-
-          // Loading
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: 5,
-              itemBuilder: (context, index) => Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  height: 100,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            );
-          }
-
-          // Error
-          if (snapshot.hasError) {
-            return const Center(
-              child: Text('Error loading donation history'),
-            );
-          }
-
-          final donations = snapshot.data ?? [];
-
-          // Empty state
-          if (donations.isEmpty) {
-            return const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.bloodtype_outlined,
-                      size: 80, color: AppColors.textLight),
-                  SizedBox(height: 20),
-                  Text(
-                    'No donations yet',
-                    style: TextStyle(
-                      fontSize: 18,
-                      color: AppColors.textSecondary,
+      body: _stream == null
+          ? const EmptyState(
+              icon: Icons.lock_outline, title: 'Please sign in again.')
+          : StreamBuilder<List<DonationModel>>(
+              stream: _stream,
+              builder: (context, snap) {
+                if (snap.hasError) {
+                  return ErrorState(
+                    message: friendlyError(snap.error),
+                    onRetry: () => setState(
+                        () => _stream = _db.streamDonationHistory(_uid!)),
+                  );
+                }
+                if (!snap.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final items = snap.data!;
+                if (items.isEmpty) {
+                  return const EmptyState(
+                    icon: Icons.volunteer_activism,
+                    title: 'No donations yet',
+                    message:
+                        'When a requester confirms they received your blood, the donation appears here and you earn 50 points.',
+                  );
+                }
+                final confirmed = items
+                    .where((d) => d.donationStatus == DonationStatus.completed)
+                    .toList();
+                final points =
+                    confirmed.fold<int>(0, (sum, d) => sum + d.pointsEarned);
+                return ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _stat('${confirmed.length}', 'Confirmed'),
+                            _stat('$points', 'Points earned'),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 10),
-                  Text(
-                    'Your donation history will appear here',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppColors.textLight,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }
-
-          // List
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: donations.length,
-            itemBuilder: (context, index) {
-              return _buildDonationCard(donations[index]);
-            },
-          );
-        },
-      ),
+                    const SizedBox(height: 8),
+                    for (final d in items) _tile(d),
+                  ],
+                );
+              },
+            ),
     );
   }
 
-  Widget _buildDonationCard(DonationModel donation) {
-    final dateFormat = DateFormat('MMM dd, yyyy');
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 15),
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Container(
-              width: 60,
-              height: 60,
-              decoration: BoxDecoration(
-                color: AppColors.primaryRed.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.bloodtype,
-                color: AppColors.primaryRed,
-                size: 30,
-              ),
-            ),
-            const SizedBox(width: 15),
-
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    dateFormat.format(donation.donationDate),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    donation.location,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.star,
-                        size: 14,
-                        color: AppColors.warning,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '${donation.pointsEarned} points earned',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            Container(
-              padding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.primaryRed,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                donation.bloodGroup,
-                style: const TextStyle(
-                  color: Colors.white,
+  Widget _stat(String value, String label) => Column(
+        children: [
+          Text(value,
+              style: const TextStyle(
+                  fontSize: 22,
                   fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
-              ),
-            ),
-          ],
+                  color: AppColors.primaryRed)),
+          Text(label, style: const TextStyle(color: AppColors.textSecondary)),
+        ],
+      );
+
+  Widget _tile(DonationModel d) {
+    final s = d.donationStatus;
+    final requestId = d.requestId;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: BloodGroupBadge(d.bloodGroup, size: 40),
+        title: Text(d.hospitalName.isEmpty ? 'Donation' : d.hospitalName),
+        subtitle: Text(
+          '${DateFormat('d MMM yyyy').format(d.donationDate.toLocal())}'
+          '${s == DonationStatus.completed ? ' · +${d.pointsEarned} points' : ''}',
         ),
+        trailing: StatusChip(
+            label: donationStatusLabel(s), color: _statusColor(s)),
+        onTap: requestId == null
+            ? null
+            : () => openRequestTracking(context, requestId),
       ),
     );
   }

@@ -1,108 +1,141 @@
-import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import 'firebase_options.dart';
-import 'constants/app_colors.dart';
-import 'screens/splash_screen.dart';
+import 'l10n/app_localizations.dart';
+import 'screens/admin/admin_dashboard_screen.dart';
+import 'screens/admin/admin_login_screen.dart';
+import 'screens/auth/auth_gate.dart';
 import 'screens/auth/login_screen.dart';
-import 'screens/home_screen.dart';
+import 'screens/auth/signup_screen.dart';
+import 'screens/donor/donor_dashboard_screen.dart';
+import 'screens/receiver/receiver_dashboard_screen.dart';
+import 'screens/role_selection_screen.dart';
+import 'services/locale_controller.dart';
+import 'services/push_service.dart';
+import 'services/theme_controller.dart';
+import 'widgets/offline_banner.dart';
 
-/// Main entry point of the Blood Bank application
-void main() async {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  Object? initError;
   try {
-    WidgetsFlutterBinding.ensureInitialized();
-
-    // ✅ Advanced guard to prevent [core/duplicate-app]
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
-    } else {
-      Firebase.app(); // Existing instance use karein
     }
   } catch (e) {
-    debugPrint("Firebase initialization error: $e");
+    initError = e;
+    debugPrint('Firebase initialization failed: $e');
+  }
+  if (initError == null) PushService.registerBackgroundHandler();
+
+  // Saved theme + language, loaded before the first frame (no flash).
+  final themeController = ThemeController();
+  final localeController = LocaleController();
+  try {
+    await Future.wait([themeController.load(), localeController.load()]);
+  } catch (e) {
+    debugPrint('Loading saved preferences failed: $e');
   }
 
-  runApp(const BloodBankApp());
+  runApp(BloodConnectApp(
+    firebaseReady: initError == null,
+    themeController: themeController,
+    localeController: localeController,
+  ));
 }
 
-/// Root widget of the application
-class BloodBankApp extends StatelessWidget {
-  const BloodBankApp({super.key});
+class BloodConnectApp extends StatelessWidget {
+  BloodConnectApp({
+    super.key,
+    this.firebaseReady = true,
+    ThemeController? themeController,
+    LocaleController? localeController,
+  })  : themeController = themeController ?? ThemeController(),
+        localeController = localeController ?? LocaleController();
+
+  /// Light/dark/system choice (Settings → Appearance).
+  final ThemeController themeController;
+
+  /// English/Urdu choice (Settings → Language). Urdu is right-to-left.
+  final LocaleController localeController;
+
+  /// When false (e.g. unsupported platform / bad config) an error screen is
+  /// shown instead of crashing on the first FirebaseAuth call.
+  final bool firebaseReady;
 
   @override
   Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<ThemeController>.value(value: themeController),
+        ChangeNotifierProvider<LocaleController>.value(
+            value: localeController),
+      ],
+      child: ListenableBuilder(
+        listenable: Listenable.merge([themeController, localeController]),
+        builder: (context, _) => _buildApp(),
+      ),
+    );
+  }
+
+  Widget _buildApp() {
     return MaterialApp(
-      title: 'Blood Bank',
+      title: 'Blood Connect',
+      onGenerateTitle: (context) => context.l10n.t('app.name'),
       debugShowCheckedModeBanner: false,
+      navigatorKey: PushService.navigatorKey,
+      scaffoldMessengerKey: PushService.messengerKey,
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: themeController.mode,
+      locale: localeController.locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      builder: (context, child) =>
+          OfflineBanner(child: child ?? const SizedBox.shrink()),
+      home: firebaseReady ? const AuthGate() : const _FirebaseErrorScreen(),
+      routes: firebaseReady
+          ? {
+              AppRoutes.login: (_) => const LoginScreen(),
+              AppRoutes.signup: (_) => const SignUpScreen(),
+              AppRoutes.role: (_) => const RoleSelectionScreen(),
+              AppRoutes.donor: (_) => const DonorDashboardScreen(),
+              AppRoutes.receiver: (_) => const ReceiverDashboardScreen(),
+              AppRoutes.admin: (_) =>
+                  const AdminGuard(child: AdminDashboardScreen()),
+              kAdminLoginRoute: (_) => const AdminLoginScreen(),
+            }
+          : const {},
+      onUnknownRoute: (_) => MaterialPageRoute(
+        builder: (_) =>
+            firebaseReady ? const AuthGate() : const _FirebaseErrorScreen(),
+      ),
+    );
+  }
+}
 
-      // Theme Configuration
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppColors.primaryRed,
-          primary: AppColors.primaryRed,
-          secondary: AppColors.secondaryBlue,
-        ),
-        scaffoldBackgroundColor: AppColors.backgroundLight,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: AppColors.primaryRed,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          centerTitle: true,
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          filled: true,
-          fillColor: Colors.grey,
-        ),
-        elevatedButtonTheme: ElevatedButtonThemeData(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primaryRed,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        ),
-        cardTheme: CardThemeData(
-          elevation: 2,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+class _FirebaseErrorScreen extends StatelessWidget {
+  const _FirebaseErrorScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Text(
+            'Blood Connect could not start because Firebase is not '
+            'configured for this platform. Please run the app on Android or '
+            're-run `flutterfire configure`.',
+            textAlign: TextAlign.center,
           ),
         ),
       ),
-
-      // Show splash for 3 s, then route based on Firebase auth state
-      home: FutureBuilder(
-        future: Future.delayed(const Duration(seconds: 3)),
-        builder: (context, timerSnapshot) {
-          if (timerSnapshot.connectionState != ConnectionState.done) {
-            return const SplashScreen();
-          }
-          return StreamBuilder<User?>(
-            stream: FirebaseAuth.instance.authStateChanges(),
-            builder: (context, authSnapshot) {
-              if (authSnapshot.connectionState == ConnectionState.waiting) {
-                return const SplashScreen();
-              }
-              if (authSnapshot.hasData) {
-                return const HomeScreen();
-              }
-              return const LoginScreen();
-            },
-          );
-        },
-      ),
-      routes: {
-        '/login': (context) => const LoginScreen(),
-        '/home': (context) => const HomeScreen(),
-      },
     );
   }
 }

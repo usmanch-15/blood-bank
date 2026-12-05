@@ -1,0 +1,41 @@
+rules_version = '2';
+
+// Blood Connect — Cloud Storage security rules. Everything not matched is denied.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAdmin() {
+      return request.auth != null
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Profile photos: users/{uid}/profile/{fileName}
+    match /users/{uid}/profile/{fileName} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.contentType.matches('image/.*')
+        && request.resource.size < 5 * 1024 * 1024;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Donor verification evidence: verification/{uid}/{fileName}
+    // (submitVerification only accepts paths in the caller's own folder).
+    // Owner uploads images or PDFs < 5 MB; owner + admins read; no overwrite.
+    match /verification/{uid}/{fileName} {
+      allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && resource == null
+        && (request.resource.contentType.matches('image/.*')
+            || request.resource.contentType == 'application/pdf')
+        && request.resource.size < 5 * 1024 * 1024;
+      allow update, delete: if false;
+    }
+
+    // Everything else (certificates, ...) is written by Cloud Functions only.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

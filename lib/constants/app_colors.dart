@@ -16,6 +16,9 @@ class AppColors {
   static const Color backgroundWhite = Color(0xFFFFFFFF);
   static const Color backgroundDark = Color(0xFF121212);
 
+  /// Light fill for text inputs.
+  static const Color surfaceField = Color(0xFFFAFAFA);
+
   // Text Colors
   static const Color textPrimary = Color(0xFF212121);
   static const Color textSecondary = Color(0xFF757575);

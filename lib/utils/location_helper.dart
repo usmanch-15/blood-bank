@@ -1,100 +1,86 @@
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 
-/// Utility class for location operations
-class LocationHelper {
-  /// Get current location
-  static Future<Position?> getCurrentLocation() async {
-    bool serviceEnabled;
-    LocationPermission permission;
+import 'geo_utils.dart';
 
-    // Check if location services are enabled
-    serviceEnabled = await Geolocator.isLocationServiceEnabled();
+/// Device-location helpers (plugin-backed). Pure math lives in [GeoUtils].
+class LocationHelper {
+  LocationHelper._();
+
+  /// Current position. Throws a readable [Exception] if services are off or
+  /// permission is denied.
+  static Future<Position?> getCurrentLocation() async {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       throw Exception('Location services are disabled.');
     }
 
-    // Check location permissions
-    permission = await Geolocator.checkPermission();
+    var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
       if (permission == LocationPermission.denied) {
         throw Exception('Location permissions are denied');
       }
     }
-
     if (permission == LocationPermission.deniedForever) {
       throw Exception(
           'Location permissions are permanently denied, we cannot request permissions.');
     }
 
-    // Get current position
-    return await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
+    return Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
     );
   }
 
-  /// Calculate distance between two coordinates (in km)
+  /// Current position rounded to 2 decimals (≈1 km) for storing as
+  /// `approxLat`/`approxLng` on the user profile.
+  static Future<({double lat, double lng})?> getApproximateLocation() async {
+    final p = await getCurrentLocation();
+    if (p == null) return null;
+    return GeoUtils.approximate(p.latitude, p.longitude);
+  }
+
+  /// Distance between two coordinates in km (Haversine).
   static double calculateDistance(
-    double lat1,
-    double lon1,
-    double lat2,
-    double lon2,
-  ) {
-    return Geolocator.distanceBetween(lat1, lon1, lat2, lon2) / 1000;
-  }
+          double lat1, double lon1, double lat2, double lon2) =>
+      GeoUtils.haversineKm(lat1, lon1, lat2, lon2);
 
-  /// Check if location is within radius
-  static bool isWithinRadius(
-    double lat1,
-    double lon1,
-    double lat2,
-    double lon2,
-    double radiusKm,
-  ) {
-    double distance = calculateDistance(lat1, lon1, lat2, lon2);
-    return distance <= radiusKm;
-  }
+  static bool isWithinRadius(double lat1, double lon1, double lat2,
+          double lon2, double radiusKm) =>
+      calculateDistance(lat1, lon1, lat2, lon2) <= radiusKm;
 
-  /// Get address from coordinates
   static Future<String?> getAddressFromCoordinates(
-    double latitude,
-    double longitude,
-  ) async {
+      double latitude, double longitude) async {
     try {
-      List<Placemark> placemarks =
-          await placemarkFromCoordinates(latitude, longitude);
-      if (placemarks.isNotEmpty) {
-        Placemark place = placemarks[0];
-        return '${place.street}, ${place.locality}, ${place.country}';
-      }
-      return null;
-    } catch (e) {
+      final placemarks = await placemarkFromCoordinates(latitude, longitude);
+      if (placemarks.isEmpty) return null;
+      final place = placemarks.first;
+      return [place.street, place.locality, place.country]
+          .where((s) => s != null && s.isNotEmpty)
+          .join(', ');
+    } catch (_) {
       return null;
     }
   }
 
-  /// Get coordinates from address
   static Future<Position?> getCoordinatesFromAddress(String address) async {
     try {
-      List<Location> locations = await locationFromAddress(address);
-      if (locations.isNotEmpty) {
-        Location location = locations[0];
-        return Position(
-          latitude: location.latitude,
-          longitude: location.longitude,
-          timestamp: DateTime.now(),
-          accuracy: 0,
-          altitude: 0,
-          altitudeAccuracy: 0,
-          heading: 0,
-          headingAccuracy: 0,
-          speed: 0,
-          speedAccuracy: 0,
-        );
-      }
-      return null;
-    } catch (e) {
+      final locations = await locationFromAddress(address);
+      if (locations.isEmpty) return null;
+      final location = locations.first;
+      return Position(
+        latitude: location.latitude,
+        longitude: location.longitude,
+        timestamp: DateTime.now(),
+        accuracy: 0,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+      );
+    } catch (_) {
       return null;
     }
   }

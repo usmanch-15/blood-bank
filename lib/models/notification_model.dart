@@ -1,14 +1,21 @@
-/// Notification model for push notifications and blood drive alerts
+import 'model_utils.dart';
+
+/// `notifications/{id}` per docs/DATA_CONTRACT.md.
+///
+/// Server-written. The owner may only flip `read` (see
+/// `FirestoreService.markNotificationRead`).
 class NotificationModel {
   final String id;
   final String userId;
   final String title;
   final String body;
-  final String type; // blood_request, blood_drive, eligibility, reward
-  final String? relatedId; // ID of related blood request/drive/etc
+
+  /// e.g. blood_request, request_review, commitment, donation, reward,
+  /// eligibility, sos, blood_drive, system.
+  final String type;
+  final Map<String, dynamic> data;
+  final bool read;
   final DateTime createdAt;
-  final bool isRead;
-  final Map<String, dynamic>? data; // Extra payload
 
   NotificationModel({
     required this.id,
@@ -16,65 +23,67 @@ class NotificationModel {
     required this.title,
     required this.body,
     required this.type,
-    this.relatedId,
-    required this.createdAt,
-    this.isRead = false,
-    this.data,
-  });
+    DateTime? createdAt,
+    bool? read,
+    Map<String, dynamic>? data,
+    @Deprecated('Use read') bool? isRead,
+    @Deprecated('Use data[\'relatedId\']') String? relatedId,
+  })  : read = read ?? isRead ?? false,
+        createdAt = createdAt ?? DateTime.now(),
+        data = {
+          ...?data,
+          if (relatedId != null) 'relatedId': relatedId,
+        };
 
-  /// Create NotificationModel from Firestore document
-  factory NotificationModel.fromFirestore(Map<String, dynamic> json, String id) {
+  @Deprecated('Use read')
+  bool get isRead => read;
+
+  /// Id of the related request/donation/etc, if any.
+  String? get relatedId => parseNullableString(data['relatedId'] ?? data['requestId']);
+
+  factory NotificationModel.fromMap(Map<String, dynamic> json, String id) {
+    final data = parseMap(json['data']) ?? <String, dynamic>{};
+    if (json['relatedId'] != null && data['relatedId'] == null) {
+      data['relatedId'] = json['relatedId'];
+    }
     return NotificationModel(
       id: id,
-      userId: json['userId'] ?? '',
-      title: json['title'] ?? '',
-      body: json['body'] ?? '',
-      type: json['type'] ?? 'notification',
-      relatedId: json['relatedId'],
-      createdAt: json['createdAt']?.toDate() ?? DateTime.now(),
-      isRead: json['isRead'] ?? false,
-      data: json['data'],
+      userId: parseString(json['userId']),
+      title: parseString(json['title']),
+      body: parseString(json['body']),
+      type: parseString(json['type'], 'system'),
+      data: data,
+      read: parseBool(json['read'] ?? json['isRead']),
+      createdAt:
+          parseDate(json['createdAt']) ?? DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 
-  /// Convert NotificationModel to Firestore document
-  Map<String, dynamic> toFirestore() {
-    return {
-      'userId': userId,
-      'title': title,
-      'body': body,
-      'type': type,
-      'relatedId': relatedId,
-      'createdAt': createdAt,
-      'isRead': isRead,
-      'data': data,
-    };
-  }
+  factory NotificationModel.fromFirestore(Map<String, dynamic> json, String id) =>
+      NotificationModel.fromMap(json, id);
 
-  /// Copy with new values
-  NotificationModel copyWith({
-    String? id,
-    String? userId,
-    String? title,
-    String? body,
-    String? type,
-    String? relatedId,
-    DateTime? createdAt,
-    bool? isRead,
-    Map<String, dynamic>? data,
-  }) {
-    return NotificationModel(
-      id: id ?? this.id,
-      userId: userId ?? this.userId,
-      title: title ?? this.title,
-      body: body ?? this.body,
-      type: type ?? this.type,
-      relatedId: relatedId ?? this.relatedId,
-      createdAt: createdAt ?? this.createdAt,
-      isRead: isRead ?? this.isRead,
-      data: data ?? this.data,
-    );
-  }
+  Map<String, dynamic> toMap() => {
+        'userId': userId,
+        'title': title,
+        'body': body,
+        'type': type,
+        'data': data,
+        'read': read,
+        'createdAt': toTimestamp(createdAt),
+      };
+
+  Map<String, dynamic> toFirestore() => toMap();
+
+  NotificationModel copyWith({bool? read}) => NotificationModel(
+        id: id,
+        userId: userId,
+        title: title,
+        body: body,
+        type: type,
+        data: data,
+        read: read ?? this.read,
+        createdAt: createdAt,
+      );
 }
 
 /// Blood drive model for scheduled donation drives
@@ -120,15 +129,15 @@ class BloodDriveModel {
       organizerName: json['organizerName'],
       organizerPhone: json['organizerPhone'],
       location: json['location'] ?? '',
-      latitude: json['latitude']?.toDouble() ?? 0.0,
-      longitude: json['longitude']?.toDouble() ?? 0.0,
-      startDate: json['startDate']?.toDate() ?? DateTime.now(),
-      endDate: json['endDate']?.toDate() ?? DateTime.now(),
+      latitude: parseDouble(json['latitude']) ?? 0.0,
+      longitude: parseDouble(json['longitude']) ?? 0.0,
+      startDate: parseDate(json['startDate']) ?? DateTime.now(),
+      endDate: parseDate(json['endDate']) ?? DateTime.now(),
       imageUrl: json['imageUrl'],
       bloodGroupsNeeded:
           List<String>.from(json['bloodGroupsNeeded'] ?? ['O+', 'O-', 'A+']),
-      targetDonations: json['targetDonations'] ?? 100,
-      currentDonations: json['currentDonations'] ?? 0,
+      targetDonations: parseInt(json['targetDonations'], 100),
+      currentDonations: parseInt(json['currentDonations']),
     );
   }
 

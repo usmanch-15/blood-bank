@@ -1,294 +1,373 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
 import '../../constants/app_colors.dart';
+import '../../l10n/app_localizations.dart';
+import '../../models/blood_request_model.dart';
+import '../../models/user_model.dart';
+import '../../services/app_mode_service.dart';
+import '../../services/firestore_service.dart';
+import '../../widgets/osm_map.dart';
+import '../communication/chat_inbox_screen.dart';
+import '../maps/nearby_donors_map_screen.dart';
+import '../requests/request_tracking_logic.dart';
+import '../requests/request_tracking_screen.dart';
+import '../settings/settings_screen.dart';
 import 'blood_request_form_screen.dart';
 import 'sos_emergency_screen.dart';
-import '../../models/blood_request_model.dart';
 
+/// Receiver home with tabs: Home, Requests, Donors (map), Settings.
 class ReceiverDashboardScreen extends StatefulWidget {
   const ReceiverDashboardScreen({super.key});
 
   @override
-  State<ReceiverDashboardScreen> createState() =>
-      _ReceiverDashboardScreenState();
+  State<ReceiverDashboardScreen> createState() => _ReceiverDashboardScreenState();
 }
 
 class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
-  final String userId = 'user123';
+  final _firestore = FirestoreService();
+  final String? _uid = FirebaseAuth.instance.currentUser?.uid;
+  late final Stream<List<BloodRequestModel>> _myRequests = _uid == null
+      ? Stream.value(const <BloodRequestModel>[])
+      : _firestore.streamMyRequests(_uid);
+  late final Stream<UserModel?> _me =
+      _uid == null ? Stream.value(null) : _firestore.streamUser(_uid);
 
-  final List<BloodRequestModel> dummyRequests = [
+  int _tab = 0;
 
-    BloodRequestModel(
-      id: '1',
-      requesterId: 'user123',
-      requesterName: 'Usman',
-      requesterPhone: '03044009797',
+  /// Tabs are built on first visit (the map asks for location).
+  final Set<int> _visited = {0};
+  bool _switching = false;
 
-      patientName: 'Ali',
-      patientAge: 25,
-      patientGender: 'Male',
+  static const _titleKeys = ['app.name', 'receiver.title.requests', 'receiver.title.donors', 'settings.title'];
 
-      bloodGroup: 'O+',
-      unitsRequired: 2,
+  void _goTab(int i) => setState(() {
+        _tab = i;
+        _visited.add(i);
+      });
 
-      hospitalName: 'City Hospital',
-      hospitalAddress: 'Lahore, Main Road',
+  Future<void> _switchMode() async {
+    if (_switching) return;
+    setState(() => _switching = true);
+    await AppModeService.switchMode(context, to: AppMode.donor);
+    if (mounted) setState(() => _switching = false);
+  }
 
-      location: 'Lahore',
-      reason: 'Accident emergency',
-      requiredBy: DateTime.now().add(const Duration(hours: 3)),
+  void _openForm() => Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => const BloodRequestFormScreen()));
 
-      urgency: 'urgent',
-      status: 'pending',
+  void _openSos() => Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => const SosEmergencyScreen()));
 
-      notes: 'Please deliver quickly',
-      // or real GPS accuracy if used
+  void _openRequest(String id) => Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => RequestTrackingScreen(requestId: id)));
 
-      createdAt: DateTime.now(), contactNumber: '',
-    ),
-  ];
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      body: CustomScrollView(
-        slivers: [
-          /// 🔴 Advanced AppBar with Back Arrow in Title
-          SliverAppBar(
-            pinned: true,
-            floating: true,
-            backgroundColor: Colors.white,
-            elevation: 1,
-            title: Row(
-              children: [
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: const Icon(Icons.arrow_back, color: Colors.red),
-                ),
-                const SizedBox(width: 12),
-                const Text(
-                  'Receiver Dashboard',
-                  style: TextStyle(
-                    color: Colors.red,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text(l.t(_titleKeys[_tab])),
+        actions: [
+          if (_uid != null) ChatInboxButton(uid: _uid),
+          IconButton(
+            tooltip: l.t('mode.switchToDonor'),
+            onPressed: _switching ? null : _switchMode,
+            icon: const Icon(Icons.swap_horiz),
           ),
-
-          SliverPadding(
-            padding: const EdgeInsets.all(16),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate(
-                [
-                  /// 🌈 Welcome Card
-                  Container(
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          AppColors.secondaryBlue,
-                          AppColors.primaryRed.withOpacity(0.8),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black26,
-                          blurRadius: 12,
-                          offset: Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Need Blood?',
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                        SizedBox(height: 10),
-                        Text(
-                          'Create a request or use SOS for emergencies',
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: Colors.white70,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 25),
-
-                  /// 🚨 SOS Button
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.warning, size: 28),
-                    label: const Text(
-                      'SOS EMERGENCY',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const SosEmergencyScreen(),
-                        ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.error,
-                      padding: const EdgeInsets.symmetric(vertical: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      elevation: 6,
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  /// ➕ Create Request
-                  _actionTile(
-                    title: 'Create Blood Request',
-                    icon: Icons.add_circle_outline,
-                    color: AppColors.secondaryBlue,
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                          const BloodRequestFormScreen(),
-                        ),
-                      );
-                    },
-                  ),
-
-                  const SizedBox(height: 30),
-
-                  const Text(
-                    'My Requests',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  ...dummyRequests.map(_requestCard).toList(),
-                ],
-              ),
-            ),
-          ),
+        ],
+      ),
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          _visited.contains(0) ? _homeTab() : const SizedBox.shrink(),
+          _visited.contains(1) ? _requestsTab() : const SizedBox.shrink(),
+          _visited.contains(2)
+              ? const NearbyDonorsMapScreen(showAppBar: false)
+              : const SizedBox.shrink(),
+          _visited.contains(3) ? _settingsTab() : const SizedBox.shrink(),
+        ],
+      ),
+      floatingActionButton: _tab == 1
+          ? FloatingActionButton.extended(
+              onPressed: _openForm,
+              icon: const Icon(Icons.add),
+              label: Text(l.t('receiver.newRequest')),
+            )
+          : null,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: _goTab,
+        destinations: [
+          NavigationDestination(
+              icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: l.t('nav.home')),
+          NavigationDestination(
+              icon: const Icon(Icons.assignment_outlined),
+              selectedIcon: const Icon(Icons.assignment),
+              label: l.t('nav.requests')),
+          NavigationDestination(
+              icon: const Icon(Icons.map_outlined), selectedIcon: const Icon(Icons.map), label: l.t('nav.donors')),
+          NavigationDestination(
+              icon: const Icon(Icons.settings_outlined),
+              selectedIcon: const Icon(Icons.settings),
+              label: l.t('nav.settings')),
         ],
       ),
     );
   }
 
-  /// 📌 Action Tile
-  Widget _actionTile({
-    required String title,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: ListTile(
-        onTap: onTap,
-        contentPadding:
-        const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        leading: CircleAvatar(
-          backgroundColor: color.withOpacity(0.15),
-          child: Icon(icon, color: color),
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        trailing: const Icon(Icons.arrow_forward_ios, size: 18),
-      ),
-    );
-  }
+  // ------------------------------------------------------------------ home
 
-  /// 🩸 Request Card
-  Widget _requestCard(BloodRequestModel request) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _badge(request.urgency, _urgencyColor(request.urgency)),
-                const Spacer(),
-                _badge(request.status, _statusColor(request.status)),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '${request.bloodGroup} • ${request.unitsRequired} Units',
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
+  Widget _homeTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        StreamBuilder<UserModel?>(
+          stream: _me,
+          builder: (context, snap) {
+            final name = snap.data?.name.trim() ?? '';
+            final first = name.isEmpty ? '' : name.split(' ').first;
+            return Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: AppColors.primaryGradient,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(first.isEmpty ? 'Hello!' : 'Hello, $first!',
+                      style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  const Text('Find blood donors quickly and track your requests.',
+                      style: TextStyle(color: Colors.white70)),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+        Card(
+          color: AppColors.primaryDarkRed,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: _openSos,
+            child: const Padding(
+              padding: EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Icon(Icons.sos, color: Colors.white, size: 40),
+                  SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Need help urgently?',
+                            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                        Text('Send an SOS to nearby compatible donors',
+                            style: TextStyle(color: Colors.white70)),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, color: Colors.white),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Icon(Icons.local_hospital, size: 16),
-                const SizedBox(width: 6),
-                Text(request.hospitalName),
-              ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _ActionCard(
+                icon: Icons.add_circle_outline,
+                title: 'Create blood request',
+                onTap: _openForm,
+              ),
             ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                const Icon(Icons.location_on, size: 16),
-                const SizedBox(width: 6),
-                Text(request.location),
-              ],
+            const SizedBox(width: 8),
+            Expanded(
+              child: _ActionCard(
+                icon: Icons.person_search_outlined,
+                title: 'Find nearby donors',
+                onTap: () => _goTab(2),
+              ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Expanded(
+              child: Text('Active requests',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+            ),
+            TextButton(onPressed: () => _goTab(1), child: const Text('See all')),
+          ],
+        ),
+        StreamBuilder<List<BloodRequestModel>>(
+          stream: _myRequests,
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return const _EmptyState(
+                icon: Icons.error_outline,
+                text: 'Could not load your requests. Check your connection.',
+              );
+            }
+            if (!snap.hasData) {
+              return const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            final active = snap.data!
+                .where((r) => r.requestStatus.isOpen && !isRequestExpired(r))
+                .take(3)
+                .toList();
+            if (active.isEmpty) {
+              return _EmptyState(
+                icon: Icons.bloodtype_outlined,
+                text: 'No active requests.',
+                action: TextButton(onPressed: _openForm, child: const Text('Create a request')),
+              );
+            }
+            return Column(
+              children: [
+                for (final r in active) _RequestCard(request: r, onTap: () => _openRequest(r.id)),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 
-  Widget _badge(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.15),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        text.toUpperCase(),
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          color: color,
+  // -------------------------------------------------------------- requests
+
+  Widget _requestsTab() {
+    return StreamBuilder<List<BloodRequestModel>>(
+      stream: _myRequests,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return const _EmptyState(
+            icon: Icons.error_outline,
+            text: 'Could not load your requests. Check your connection.',
+          );
+        }
+        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        final list = snap.data!;
+        if (list.isEmpty) {
+          return Center(
+            child: _EmptyState(
+              icon: Icons.assignment_outlined,
+              text: "You haven't created any blood requests yet.",
+              action: FilledButton.icon(
+                onPressed: _openForm,
+                icon: const Icon(Icons.add),
+                label: const Text('Create blood request'),
+              ),
+            ),
+          );
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+          itemCount: list.length,
+          itemBuilder: (_, i) => _RequestCard(request: list[i], onTap: () => _openRequest(list[i].id)),
+        );
+      },
+    );
+  }
+
+  // -------------------------------------------------------------- settings
+
+  Widget _settingsTab() => const SettingsScreen(embedded: true);
+}
+
+class _ActionCard extends StatelessWidget {
+  const _ActionCard({required this.icon, required this.title, required this.onTap});
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              Icon(icon, color: AppColors.primaryRed, size: 32),
+              const SizedBox(height: 8),
+              Text(title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ],
+          ),
         ),
       ),
     );
   }
+}
 
-  Color _urgencyColor(String urgency) =>
-      urgency == 'urgent' ? AppColors.warning : AppColors.info;
+class _RequestCard extends StatelessWidget {
+  const _RequestCard({required this.request, required this.onTap});
+  final BloodRequestModel request;
+  final VoidCallback onTap;
 
-  Color _statusColor(String status) =>
-      status == 'fulfilled' ? AppColors.success : AppColors.warning;
+  @override
+  Widget build(BuildContext context) {
+    final r = request;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        leading: BloodGroupBadge(bloodGroup: r.bloodGroup, size: 44),
+        title: Text(
+          '${r.patientName.isEmpty ? 'Request' : r.patientName}${r.isSos ? ' · SOS' : ''}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(r.hospitalName, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(
+              '${r.unitsFulfilled}/${r.unitsNeeded} units · by ${DateFormat('d MMM, h:mm a').format(r.requiredBy)}',
+              style: const TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 4),
+            RequestStatusChip(request: r),
+          ],
+        ),
+        trailing: const Icon(Icons.chevron_right),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.icon, required this.text, this.action});
+  final IconData icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 48, color: AppColors.textSecondary),
+          const SizedBox(height: 8),
+          Text(text, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textSecondary)),
+          if (action != null) ...[const SizedBox(height: 12), action!],
+        ],
+      ),
+    );
+  }
 }

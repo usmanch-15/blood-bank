@@ -1,271 +1,184 @@
 import 'package:flutter/material.dart';
-import '../../constants/app_colors.dart';
-// import '../../services/auth_service.dart';        // 🔴 COMMENTED
-// import '../../services/firestore_service.dart'; // 🔴 COMMENTED
-import 'admin_users_screen.dart';
-import 'admin_requests_screen.dart';
 
-/// Admin Dashboard - Main screen for administrators
+import '../../constants/app_colors.dart';
+import '../../services/auth_service.dart';
+import 'admin_audit_log_screen.dart';
+import 'admin_banners_screen.dart';
+import 'admin_broadcasts_screen.dart';
+import 'admin_donations_screen.dart';
+import 'admin_emergency_review_screen.dart';
+import 'admin_export_screen.dart';
+import 'admin_login_screen.dart';
+import 'admin_logic.dart';
+import 'admin_requests_screen.dart';
+import 'admin_users_screen.dart';
+import 'analytics_dashboard_screen.dart';
+import 'donor_verification_screen.dart';
+import 'misuse_reports_screen.dart';
+
+/// Admin web panel shell (spec 6.10): NavigationRail on wide screens, a
+/// drawer on narrow ones. Reached via AuthGate (admin role) or '/admin'
+/// (wrapped in AdminGuard).
 class AdminDashboardScreen extends StatefulWidget {
-  const AdminDashboardScreen({super.key});
+  const AdminDashboardScreen({super.key, this.initial = AdminSection.dashboard});
+  final AdminSection initial;
 
   @override
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
 }
 
-class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
-  // final _authService = AuthService();            // 🔴 COMMENTED
-  // final _firestoreService = FirestoreService(); // 🔴 COMMENTED
-
-  // Map<String, dynamic>? _stats;                 // 🔴 COMMENTED
-  bool _isLoading = false; // 🔧 direct false for frontend demo
-
-  @override
-  void initState() {
-    super.initState();
-    // _loadStats(); // 🔴 COMMENTED
+IconData _iconFor(AdminSection s) {
+  switch (s) {
+    case AdminSection.dashboard:
+      return Icons.dashboard_outlined;
+    case AdminSection.users:
+      return Icons.people_outline;
+    case AdminSection.emergency:
+      return Icons.emergency_outlined;
+    case AdminSection.requests:
+      return Icons.bloodtype_outlined;
+    case AdminSection.donations:
+      return Icons.volunteer_activism_outlined;
+    case AdminSection.verification:
+      return Icons.verified_user_outlined;
+    case AdminSection.reports:
+      return Icons.report_outlined;
+    case AdminSection.broadcasts:
+      return Icons.campaign_outlined;
+    case AdminSection.banners:
+      return Icons.view_carousel_outlined;
+    case AdminSection.analytics:
+      return Icons.insights_outlined;
+    case AdminSection.audit:
+      return Icons.history;
+    case AdminSection.export:
+      return Icons.download_outlined;
   }
+}
 
-  /*
-  Future<void> _loadStats() async {
-    try {
-      final stats = await _firestoreService.getDashboardStats();
-      if (mounted) {
-        setState(() {
-          _stats = stats;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error loading stats: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
+class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+  late AdminSection _section = widget.initial;
+
+  Widget _page(AdminSection s) {
+    switch (s) {
+      case AdminSection.dashboard:
+        return AdminAnalyticsPage(key: const ValueKey('dash'), detailed: false, onOpen: _go);
+      case AdminSection.users:
+        return const AdminUsersPage();
+      case AdminSection.emergency:
+        return const AdminEmergencyReviewPage();
+      case AdminSection.requests:
+        return const AdminRequestsPage();
+      case AdminSection.donations:
+        return const AdminDonationsPage();
+      case AdminSection.verification:
+        return const AdminVerificationPage();
+      case AdminSection.reports:
+        return const AdminReportsPage();
+      case AdminSection.broadcasts:
+        return const AdminBroadcastsPage();
+      case AdminSection.banners:
+        return const AdminBannersPage();
+      case AdminSection.analytics:
+        return AdminAnalyticsPage(key: const ValueKey('analytics'), detailed: true, onOpen: _go);
+      case AdminSection.audit:
+        return const AdminAuditLogPage();
+      case AdminSection.export:
+        return const AdminExportPage();
     }
   }
-  */
+
+  void _go(AdminSection s) => setState(() => _section = s);
+
+  Future<void> _signOut() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Sign out of the admin panel?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Stay signed in')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sign out')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await AuthService().signOut();
+    if (!mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil(kAdminLoginRoute, (_) => false);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        title: const Text('Admin Dashboard'),
-        backgroundColor: AppColors.primaryDarkRed,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () {}, // 🔧 no backend
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () {
-              Navigator.of(context).pushReplacementNamed('/login');
-            },
-          ),
-        ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final body = KeyedSubtree(key: ValueKey(_section), child: _page(_section));
+    final appBar = AppBar(
+      title: Text(wide ? 'Blood Connect Admin · ${_section.label}' : _section.label),
+      backgroundColor: AppColors.primaryDarkRed,
+      foregroundColor: Colors.white,
+      centerTitle: false,
+      automaticallyImplyLeading: !wide,
+      actions: [
+        IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: _signOut),
+      ],
+    );
+    if (wide) {
+      return Scaffold(
+        appBar: appBar,
+        body: Row(
           children: [
-            const Text(
-              'Dashboard Statistics',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+            SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: MediaQuery.sizeOf(context).height - kToolbarHeight),
+                child: IntrinsicHeight(
+                  child: NavigationRail(
+                    extended: MediaQuery.sizeOf(context).width >= 1200,
+                    labelType: MediaQuery.sizeOf(context).width >= 1200
+                        ? NavigationRailLabelType.none
+                        : NavigationRailLabelType.all,
+                    selectedIndex: _section.index,
+                    onDestinationSelected: (i) => _go(AdminSection.values[i]),
+                    destinations: [
+                      for (final s in AdminSection.values)
+                        NavigationRailDestination(icon: Icon(_iconFor(s)), label: Text(s.label)),
+                    ],
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 20),
-
-            /// 🔧 STATIC / DUMMY DATA (Frontend only)
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                    title: 'Total Users',
-                    value: '120',
-                    icon: Icons.people,
-                    color: AppColors.secondaryBlue,
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: _buildStatCard(
-                    title: 'Total Donors',
-                    value: '80',
-                    icon: Icons.bloodtype,
-                    color: AppColors.primaryRed,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                    title: 'Receivers',
-                    value: '40',
-                    icon: Icons.local_hospital,
-                    color: AppColors.secondaryGreen,
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: _buildStatCard(
-                    title: 'Pending Requests',
-                    value: '12',
-                    icon: Icons.pending_actions,
-                    color: AppColors.warning,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            _buildStatCard(
-              title: 'Total Donations',
-              value: '56',
-              icon: Icons.favorite,
-              color: AppColors.error,
-            ),
-
-            const SizedBox(height: 30),
-
-            const Text(
-              'Quick Actions',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 15),
-
-            _buildActionCard(
-              title: 'View All Users',
-              icon: Icons.people_outline,
-              color: AppColors.secondaryBlue,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const AdminUsersScreen(),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 15),
-
-            _buildActionCard(
-              title: 'View Blood Requests',
-              icon: Icons.list_alt,
-              color: AppColors.secondaryGreen,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const AdminRequestsScreen(),
-                  ),
-                );
-              },
-            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: body),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildStatCard({
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Icon(icon, size: 40, color: color),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActionCard({
-    required String title,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        contentPadding:
-        const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-        leading: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: color.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, color: color, size: 30),
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: AppColors.textPrimary,
+      );
+    }
+    return Scaffold(
+      appBar: appBar,
+      drawer: Drawer(
+        child: SafeArea(
+          child: ListView(
+            children: [
+              const ListTile(
+                leading: Icon(Icons.admin_panel_settings, color: AppColors.primaryRed),
+                title: Text('Blood Connect Admin', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              const Divider(),
+              for (final s in AdminSection.values)
+                ListTile(
+                  leading: Icon(_iconFor(s)),
+                  title: Text(s.label),
+                  selected: s == _section,
+                  onTap: () {
+                    Navigator.pop(context);
+                    _go(s);
+                  },
+                ),
+              const Divider(),
+              ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: _signOut),
+            ],
           ),
         ),
-        trailing: const Icon(Icons.arrow_forward_ios, size: 20),
-        onTap: onTap,
       ),
+      body: body,
     );
   }
 }

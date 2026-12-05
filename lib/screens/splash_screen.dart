@@ -1,7 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../constants/app_colors.dart';
 
 /// Premium Blood Bank Splash Screen - Modern 3D Effects
 class SplashScreen extends StatefulWidget {
@@ -29,11 +28,13 @@ class _SplashScreenState extends State<SplashScreen>
     super.initState();
 
     // Set status bar color
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: Color(0xFF8B0000),
-    ));
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        systemNavigationBarColor: Color(0xFF8B0000),
+      ),
+    );
 
     // Initialize particles
     _initializeParticles();
@@ -53,21 +54,19 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     // FIXED: Correct TweenSequence with proper weights and intervals
-    _scaleAnimation = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 0.0, end: 1.2),
-        weight: 1.0,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.2, end: 1.0),
-        weight: 1.0,
-      ),
-    ]).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: Curves.easeOut,
-      ),
-    );
+    _scaleAnimation =
+        TweenSequence<double>([
+          TweenSequenceItem(
+            tween: Tween<double>(begin: 0.0, end: 1.2),
+            weight: 1.0,
+          ),
+          TweenSequenceItem(
+            tween: Tween<double>(begin: 1.2, end: 1.0),
+            weight: 1.0,
+          ),
+        ]).animate(
+          CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
+        );
 
     _rotateAnimation = Tween<double>(begin: 0.0, end: 2 * pi).animate(
       CurvedAnimation(
@@ -83,21 +82,19 @@ class _SplashScreenState extends State<SplashScreen>
       ),
     );
 
-    _colorAnimation = ColorTween(
-      begin: const Color(0xFF8B0000),
-      end: const Color(0xFFFF0000),
-    ).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: const Interval(0.0, 1.0, curve: Curves.easeInOut),
-      ),
-    );
+    _colorAnimation =
+        ColorTween(
+          begin: const Color(0xFF8B0000),
+          end: const Color(0xFFFF0000),
+        ).animate(
+          CurvedAnimation(
+            parent: _animationController,
+            curve: const Interval(0.0, 1.0, curve: Curves.easeInOut),
+          ),
+        );
 
     _particleAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: Curves.easeInOut,
-      ),
+      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
     );
 
     // Start animations with safe value checking
@@ -119,13 +116,15 @@ class _SplashScreenState extends State<SplashScreen>
 
   void _initializeParticles() {
     for (int i = 0; i < 50; i++) {
-      _particles.add(Particle(
-        x: _random.nextDouble(),
-        y: _random.nextDouble(),
-        speed: 0.3 + _random.nextDouble() * 0.7,
-        size: 2 + _random.nextDouble() * 6,
-        opacity: 0.1 + _random.nextDouble() * 0.4,
-      ));
+      _particles.add(
+        Particle(
+          x: _random.nextDouble(),
+          y: _random.nextDouble(),
+          speed: 0.3 + _random.nextDouble() * 0.7,
+          size: 2 + _random.nextDouble() * 6,
+          opacity: 0.1 + _random.nextDouble() * 0.4,
+        ),
+      );
     }
   }
 
@@ -189,7 +188,11 @@ class _SplashScreenState extends State<SplashScreen>
                       child: Transform.translate(
                         offset: Offset(
                           0,
-                          sin((_particleAnimation.value + particle.x) * pi * 2) *
+                          sin(
+                                (_particleAnimation.value + particle.x) *
+                                    pi *
+                                    2,
+                              ) *
                               10,
                         ),
                         child: Container(
@@ -200,7 +203,7 @@ class _SplashScreenState extends State<SplashScreen>
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.redAccent.withOpacity(0.5),
+                                color: Colors.redAccent.withValues(alpha: 0.5),
                                 blurRadius: particle.size,
                                 spreadRadius: particle.size / 2,
                               ),
@@ -224,8 +227,8 @@ class _SplashScreenState extends State<SplashScreen>
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
                           colors: [
-                            Colors.redAccent.withOpacity(0.3),
-                            Colors.red.withOpacity(0.1),
+                            Colors.redAccent.withValues(alpha: 0.3),
+                            Colors.red.withValues(alpha: 0.1),
                             Colors.transparent,
                           ],
                           stops: const [0.1, 0.5, 1.0],
@@ -244,7 +247,10 @@ class _SplashScreenState extends State<SplashScreen>
                       Transform.translate(
                         offset: Offset(0, -_floatAnimation.value),
                         child: Transform.scale(
-                          scale: _scaleAnimation.value.clamp(0.0, 2.0), // Safe clamp
+                          scale: _scaleAnimation.value.clamp(
+                            0.0,
+                            2.0,
+                          ), // Safe clamp
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
@@ -256,8 +262,8 @@ class _SplashScreenState extends State<SplashScreen>
                                   shape: BoxShape.circle,
                                   gradient: RadialGradient(
                                     colors: [
-                                      Colors.white.withOpacity(0.8),
-                                      Colors.white.withOpacity(0.1),
+                                      Colors.white.withValues(alpha: 0.8),
+                                      Colors.white.withValues(alpha: 0.1),
                                       Colors.transparent,
                                     ],
                                     stops: const [0.1, 0.5, 1.0],
@@ -273,21 +279,22 @@ class _SplashScreenState extends State<SplashScreen>
                                   gradient: LinearGradient(
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
-                                    colors: [
-                                      Colors.white,
-                                      Colors.red[50]!,
-                                    ],
+                                    colors: [Colors.white, Colors.red[50]!],
                                   ),
                                   shape: BoxShape.circle,
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.red[900]!.withOpacity(0.6),
+                                      color: Colors.red[900]!.withValues(
+                                        alpha: 0.6,
+                                      ),
                                       blurRadius: 40,
                                       spreadRadius: 10,
                                       offset: const Offset(0, 20),
                                     ),
                                     BoxShadow(
-                                      color: Colors.white.withOpacity(0.3),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.3,
+                                      ),
                                       blurRadius: 20,
                                       spreadRadius: -10,
                                       offset: const Offset(-10, -10),
@@ -321,16 +328,26 @@ class _SplashScreenState extends State<SplashScreen>
                               ...List.generate(8, (index) {
                                 final angle = (index / 8) * 2 * pi;
                                 final radius = 100;
-                                final animValue = _animationController.value % 1.0;
-                                final x = radius * cos(angle + animValue * pi / 2);
-                                final y = radius * sin(angle + animValue * pi / 2);
+                                final animValue =
+                                    _animationController.value % 1.0;
+                                final x =
+                                    radius * cos(angle + animValue * pi / 2);
+                                final y =
+                                    radius * sin(angle + animValue * pi / 2);
 
                                 return Positioned(
                                   left: 80 + x,
                                   top: 80 + y,
                                   child: Transform.scale(
-                                    scale: (0.5 + 0.5 * sin((animValue + index / 8) * pi * 2))
-                                        .clamp(0.0, 1.5),
+                                    scale:
+                                        (0.5 +
+                                                0.5 *
+                                                    sin(
+                                                      (animValue + index / 8) *
+                                                          pi *
+                                                          2,
+                                                    ))
+                                            .clamp(0.0, 1.5),
                                     child: Container(
                                       width: 16,
                                       height: 24,
@@ -343,10 +360,11 @@ class _SplashScreenState extends State<SplashScreen>
                                           begin: Alignment.topCenter,
                                           end: Alignment.bottomCenter,
                                         ),
-                                        borderRadius: const BorderRadius.vertical(
-                                          top: Radius.circular(8),
-                                          bottom: Radius.circular(16),
-                                        ),
+                                        borderRadius:
+                                            const BorderRadius.vertical(
+                                              top: Radius.circular(8),
+                                              bottom: Radius.circular(16),
+                                            ),
                                       ),
                                     ),
                                   ),
@@ -368,10 +386,7 @@ class _SplashScreenState extends State<SplashScreen>
                             ShaderMask(
                               shaderCallback: (bounds) {
                                 return LinearGradient(
-                                  colors: [
-                                    Colors.white,
-                                    Colors.red[100]!,
-                                  ],
+                                  colors: [Colors.white, Colors.red[100]!],
                                   stops: const [0.3, 1.0],
                                 ).createShader(bounds);
                               },
@@ -384,7 +399,9 @@ class _SplashScreenState extends State<SplashScreen>
                                   height: 1,
                                   shadows: [
                                     Shadow(
-                                      color: Colors.red[900]!.withOpacity(0.5),
+                                      color: Colors.red[900]!.withValues(
+                                        alpha: 0.5,
+                                      ),
                                       blurRadius: 20,
                                       offset: const Offset(0, 5),
                                     ),
@@ -405,15 +422,23 @@ class _SplashScreenState extends State<SplashScreen>
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
                                       letterSpacing: 5,
-                                      color: Colors.white.withOpacity(0.8),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.8,
+                                      ),
                                     ),
                                   ),
                                   Positioned(
                                     bottom: 0,
                                     left: 0,
                                     child: AnimatedContainer(
-                                      duration: const Duration(milliseconds: 500),
-                                      width: 200 * (_animationController.value * 1.5 % 1),
+                                      duration: const Duration(
+                                        milliseconds: 500,
+                                      ),
+                                      width:
+                                          200 *
+                                          (_animationController.value *
+                                              1.5 %
+                                              1),
                                       height: 2,
                                       decoration: BoxDecoration(
                                         gradient: LinearGradient(
@@ -446,20 +471,18 @@ class _SplashScreenState extends State<SplashScreen>
                                 Container(
                                   height: 4,
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.2),
+                                    color: Colors.white.withValues(alpha: 0.2),
                                     borderRadius: BorderRadius.circular(2),
                                   ),
                                 ),
                                 AnimatedContainer(
                                   duration: const Duration(milliseconds: 100),
                                   height: 4,
-                                  width: 200 * (_animationController.value % 1.0),
+                                  width:
+                                      200 * (_animationController.value % 1.0),
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(
-                                      colors: [
-                                        Colors.white,
-                                        Colors.red[100]!,
-                                      ],
+                                      colors: [Colors.white, Colors.red[100]!],
                                     ),
                                     borderRadius: BorderRadius.circular(2),
                                   ),
@@ -478,17 +501,21 @@ class _SplashScreenState extends State<SplashScreen>
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: 2,
-                                    color: Colors.white.withOpacity(0.9),
+                                    color: Colors.white.withValues(alpha: 0.9),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 ...List.generate(3, (index) {
-                                  final dotOpacity = (_animationController.value * 3 % 1) > index / 3
+                                  final dotOpacity =
+                                      (_animationController.value * 3 % 1) >
+                                          index / 3
                                       ? 1.0
                                       : 0.3;
 
                                   return Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                    ),
                                     child: Opacity(
                                       opacity: dotOpacity,
                                       child: Container(
@@ -546,7 +573,7 @@ class _SplashScreenState extends State<SplashScreen>
                           end: Alignment.bottomCenter,
                           colors: [
                             Colors.transparent,
-                            Colors.white.withOpacity(0.1),
+                            Colors.white.withValues(alpha: 0.1),
                           ],
                         ),
                       ),
@@ -573,15 +600,12 @@ class _SplashScreenState extends State<SplashScreen>
                         height: 80,
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [
-                              Colors.redAccent,
-                              Colors.red[900]!,
-                            ],
+                            colors: [Colors.redAccent, Colors.red[900]!],
                           ),
                           borderRadius: BorderRadius.circular(12),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.redAccent.withOpacity(0.5),
+                              color: Colors.redAccent.withValues(alpha: 0.5),
                               blurRadius: 20,
                               spreadRadius: 5,
                             ),
@@ -615,10 +639,7 @@ class _SplashScreenState extends State<SplashScreen>
         ShaderMask(
           shaderCallback: (bounds) {
             return LinearGradient(
-              colors: [
-                Colors.white,
-                Colors.red[100]!,
-              ],
+              colors: [Colors.white, Colors.red[100]!],
             ).createShader(bounds);
           },
           child: Text(
@@ -637,7 +658,7 @@ class _SplashScreenState extends State<SplashScreen>
             fontSize: 10,
             fontWeight: FontWeight.w600,
             letterSpacing: 1,
-            color: Colors.white.withOpacity(0.7),
+            color: Colors.white.withValues(alpha: 0.7),
           ),
         ),
       ],
@@ -671,7 +692,7 @@ class _WavePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white.withOpacity(0.3)
+      ..color = Colors.white.withValues(alpha: 0.3)
       ..style = PaintingStyle.fill;
 
     final path = Path();
@@ -679,7 +700,8 @@ class _WavePainter extends CustomPainter {
 
     for (double i = 0; i < size.width; i++) {
       final x = i;
-      final y = size.height * 0.5 +
+      final y =
+          size.height * 0.5 +
           sin((i / size.width * 4 * pi) + (animationValue * 2 * pi)) * 15;
       path.lineTo(x, y);
     }

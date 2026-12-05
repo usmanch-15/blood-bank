@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 
-/// Custom button widget for consistent styling
+/// Primary filled button with an inline loading state.
 class CustomButton extends StatelessWidget {
   final String text;
   final VoidCallback? onPressed;
@@ -10,6 +10,10 @@ class CustomButton extends StatelessWidget {
   final Color? textColor;
   final double? width;
   final double? height;
+  final double borderRadius;
+  final TextStyle? textStyle;
+  final Color? loadingColor;
+  final IconData? icon;
 
   const CustomButton({
     super.key,
@@ -19,39 +23,56 @@ class CustomButton extends StatelessWidget {
     this.backgroundColor,
     this.textColor,
     this.width,
-    this.height, required int borderRadius, required TextStyle textStyle, required Color loadingColor,
+    this.height,
+    this.borderRadius = 12,
+    this.textStyle,
+    this.loadingColor,
+    this.icon,
   });
 
   @override
   Widget build(BuildContext context) {
+    final fg = textColor ?? Colors.white;
+    final label = Text(
+      text,
+      style:
+          textStyle ??
+          const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    );
     return SizedBox(
       width: width ?? double.infinity,
-      height: height ?? 50,
+      height: height ?? 52,
       child: ElevatedButton(
         onPressed: isLoading ? null : onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: backgroundColor ?? AppColors.primaryRed,
-          foregroundColor: textColor ?? Colors.white,
+          foregroundColor: fg,
+          disabledBackgroundColor: (backgroundColor ?? AppColors.primaryRed)
+              .withValues(alpha: 0.6),
+          disabledForegroundColor: fg,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(borderRadius),
           ),
-          elevation: 2,
+          elevation: 0,
         ),
         child: isLoading
-            ? const SizedBox(
-                width: 20,
-                height: 20,
+            ? SizedBox(
+                width: 22,
+                height: 22,
                 child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                  strokeWidth: 2.5,
+                  valueColor: AlwaysStoppedAnimation<Color>(loadingColor ?? fg),
                 ),
               )
-            : Text(
-                text,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
+            : icon == null
+            ? label
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 20),
+                  const SizedBox(width: 8),
+                  label,
+                ],
               ),
       ),
     );

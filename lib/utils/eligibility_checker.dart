@@ -1,44 +1,60 @@
 import '../constants/app_constants.dart';
 
-/// Utility class for checking donor eligibility
+/// 90-day donation interval, computed on UTC calendar days.
+///
+/// A donor who last donated on UTC day D is eligible again from UTC day
+/// D + 90 (00:00 UTC). Every function takes an optional [now] so it is
+/// deterministic in tests. Pure Dart.
 class EligibilityChecker {
-  /// Check if donor is eligible based on last donation date
-  static bool isEligibleForDonation(DateTime? lastDonationDate) {
-    if (lastDonationDate == null) {
-      return true; // First-time donor
-    }
+  EligibilityChecker._();
 
-    DateTime now = DateTime.now();
-    int daysSinceLastDonation = now.difference(lastDonationDate).inDays;
+  static const int intervalDays = AppConstants.minDaysBetweenDonations;
 
-    return daysSinceLastDonation >= AppConstants.minDaysBetweenDonations;
+  static DateTime _utcDay(DateTime d) {
+    final u = d.toUtc();
+    return DateTime.utc(u.year, u.month, u.day);
   }
 
-  /// Get days until eligible
-  static int? daysUntilEligible(DateTime? lastDonationDate) {
-    if (lastDonationDate == null) {
-      return 0; // Already eligible
-    }
-
-    DateTime now = DateTime.now();
-    int daysSinceLastDonation = now.difference(lastDonationDate).inDays;
-    int daysUntilEligible =
-        AppConstants.minDaysBetweenDonations - daysSinceLastDonation;
-
-    return daysUntilEligible > 0 ? daysUntilEligible : 0;
+  /// First UTC day on which the donor may donate again, or null if they have
+  /// never donated (eligible now).
+  static DateTime? nextEligibleDate(DateTime? lastDonationDate) {
+    if (lastDonationDate == null) return null;
+    return _utcDay(lastDonationDate).add(const Duration(days: intervalDays));
   }
 
-  /// Get eligibility message
-  static String getEligibilityMessage(DateTime? lastDonationDate) {
-    if (isEligibleForDonation(lastDonationDate)) {
-      return 'You are eligible to donate blood!';
-    }
+  /// Whole UTC days since the last donation (null if never donated).
+  static int? daysSinceLastDonation(DateTime? lastDonationDate,
+      {DateTime? now}) {
+    if (lastDonationDate == null) return null;
+    return _utcDay(now ?? DateTime.now())
+        .difference(_utcDay(lastDonationDate))
+        .inDays;
+  }
 
-    int? daysLeft = daysUntilEligible(lastDonationDate);
-    if (daysLeft != null && daysLeft > 0) {
-      return 'You can donate again in $daysLeft days';
-    }
+  static bool isEligible(DateTime? lastDonationDate, {DateTime? now}) {
+    final days = daysSinceLastDonation(lastDonationDate, now: now);
+    return days == null || days >= intervalDays;
+  }
 
-    return 'You are eligible to donate blood!';
+  /// Days left until eligible (0 when already eligible).
+  static int daysUntilEligible(DateTime? lastDonationDate, {DateTime? now}) {
+    final days = daysSinceLastDonation(lastDonationDate, now: now);
+    if (days == null) return 0;
+    final left = intervalDays - days;
+    return left > 0 ? left : 0;
+  }
+
+  /// Legacy name used by existing screens.
+  static bool isEligibleForDonation(DateTime? lastDonationDate,
+          {DateTime? now}) =>
+      isEligible(lastDonationDate, now: now);
+
+  static String getEligibilityMessage(DateTime? lastDonationDate,
+      {DateTime? now}) {
+    final left = daysUntilEligible(lastDonationDate, now: now);
+    if (left == 0) return 'You are eligible to donate blood!';
+    return left == 1
+        ? 'You can donate again in 1 day'
+        : 'You can donate again in $left days';
   }
 }
