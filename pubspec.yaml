@@ -51,6 +51,15 @@ dependencies:
   share_plus: ^13.3.1
   path_provider: ^2.1.5
   package_info_plus: ^10.2.2
+  pdf: ^3.13.1
+  printing: ^5.15.1
+  qr_flutter: ^4.1.0
+  agora_rtc_engine: ^6.6.4
+  flutter_callkit_incoming: ^3.1.6
+  permission_handler: ^13.0.2
+  firebase_app_check: ^0.3.2+10
+  firebase_crashlytics: ^4.3.10
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
