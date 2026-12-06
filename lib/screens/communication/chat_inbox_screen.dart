@@ -7,6 +7,7 @@ import '../../models/conversation_model.dart';
 import '../../services/chat_service.dart';
 import 'call_history_screen.dart';
 import 'chat_screen.dart';
+import '../../l10n/app_localizations.dart';
 
 /// List of the user's per-request chats, newest activity first.
 class ChatInboxScreen extends StatefulWidget {
@@ -22,12 +23,13 @@ class _ChatInboxScreenState extends State<ChatInboxScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Chats'),
+        title: Text(l.t('chat.inboxTitle')),
         actions: [
           IconButton(
-            tooltip: 'Calls',
+            tooltip: l.t('call.historyTitle'),
             icon: const Icon(Icons.call_outlined),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => const CallHistoryScreen())),
@@ -38,15 +40,14 @@ class _ChatInboxScreenState extends State<ChatInboxScreen> {
         stream: _inbox,
         builder: (context, snap) {
           if (snap.hasError) {
-            return const _Empty(icon: Icons.error_outline, text: 'Could not load your chats.');
+            return _Empty(icon: Icons.error_outline, text: l.t('chat.loadFailed'));
           }
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final list = snap.data!;
           if (list.isEmpty) {
-            return const _Empty(
+            return _Empty(
               icon: Icons.forum_outlined,
-              text: 'No chats yet. A chat opens when a donor accepts a request, '
-                  'so the donor and requester can coordinate.',
+              text: l.t('chat.inboxEmpty'),
             );
           }
           return ListView.separated(
@@ -70,11 +71,20 @@ class ConversationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = conversation;
+    final l = context.l10n;
     final unread = c.unreadFor(me);
-    final role = me == c.requesterId ? 'Donor' : 'Requester';
+    final role = l.t(me == c.requesterId ? 'chat.roleDonor' : 'chat.roleRequester');
     final preview = c.lastMessage.isEmpty
-        ? (c.closed ? 'Chat closed' : 'No messages yet')
-        : (c.lastSenderId == me ? 'You: ${c.lastMessage}' : c.lastMessage);
+        ? l.t(c.closed ? 'chat.closedShort' : 'chat.noMessages')
+        : (c.lastSenderId == me
+            ? l.t('chat.youPrefix', {'text': c.lastMessage})
+            : c.lastMessage);
+    final details = [
+      role,
+      l.t('chat.groupRequest', {'group': c.requestBloodGroup}),
+      if (c.preAccept) l.t('chat.notAcceptedYet'),
+      if (c.closed) l.t('chat.closedTag'),
+    ].join(' · ');
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: AppColors.primaryRed.withValues(alpha: 0.12),
@@ -87,21 +97,19 @@ class ConversationTile extends StatelessWidget {
       title: Row(
         children: [
           Expanded(
-            child: Text(c.otherName(me),
+            child: Text(l.m(c.otherName(me)),
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w500)),
           ),
           if (c.lastMessageAt != null)
-            Text(_when(c.lastMessageAt!),
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            Text(_when(c.lastMessageAt!, l.localeName),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ],
       ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$role · ${c.requestBloodGroup} request'
-              '${c.preAccept ? ' · not accepted yet' : ''}${c.closed ? ' · closed' : ''}',
-              style: const TextStyle(fontSize: 12)),
+          Text(details, style: const TextStyle(fontSize: 12)),
           Text(preview,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -111,20 +119,27 @@ class ConversationTile extends StatelessWidget {
       ),
       isThreeLine: true,
       trailing: unread > 0
-          ? Badge(label: Text(unread > 99 ? '99+' : '$unread'), backgroundColor: AppColors.primaryRed)
+          ? Semantics(
+              label: l.t('chat.unreadCount', {'count': unread}),
+              child: ExcludeSemantics(
+                child: Badge(
+                    label: Text(unread > 99 ? '99+' : '$unread'),
+                    backgroundColor: AppColors.primaryRed),
+              ),
+            )
           : null,
       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => ChatScreen(conversationId: c.id))),
     );
   }
 
-  static String _when(DateTime t) {
+  static String _when(DateTime t, String locale) {
     final local = t.toLocal();
     final now = DateTime.now();
     if (local.year == now.year && local.month == now.month && local.day == now.day) {
-      return DateFormat('h:mm a').format(local);
+      return DateFormat('h:mm a', locale).format(local);
     }
-    return DateFormat('d MMM').format(local);
+    return DateFormat('d MMM', locale).format(local);
   }
 }
 
@@ -152,8 +167,11 @@ class _ChatInboxButtonState extends State<ChatInboxButton> {
       stream: _unread,
       builder: (context, snap) {
         final count = snap.data ?? 0;
+        final l = context.l10n;
         return IconButton(
-          tooltip: 'Chats',
+          tooltip: count > 0
+              ? '${l.t('chat.inboxTitle')}, ${l.t('chat.unreadCount', {'count': count})}'
+              : l.t('chat.inboxTitle'),
           onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const ChatInboxScreen())),
           icon: Badge(
@@ -180,10 +198,10 @@ class _Empty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: AppColors.textLight),
+            ExcludeSemantics(child: Icon(icon, size: 48, color: AppColors.textLight)),
             const SizedBox(height: 12),
             Text(text, textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.textSecondary)),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ],
         ),
       ),

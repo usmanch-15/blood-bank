@@ -27,8 +27,12 @@ enum NotificationDestination {
 }
 
 class NotificationTarget {
-  const NotificationTarget(this.destination,
-      {this.requestId, this.sosId, this.conversationId});
+  const NotificationTarget(
+    this.destination, {
+    this.requestId,
+    this.sosId,
+    this.conversationId,
+  });
 
   final NotificationDestination destination;
   final String? requestId;
@@ -47,14 +51,12 @@ String? _str(Object? v) {
 }
 
 /// Legacy notification types that carried a request id in `relatedId`.
-const Set<String> _legacyRequestTypes = {
-  'blood_request',
-  'commitment',
-  'sos',
-};
+const Set<String> _legacyRequestTypes = {'blood_request', 'commitment', 'sos'};
 
 NotificationTarget notificationTargetFor(
-    String type, Map<String, dynamic> data) {
+  String type,
+  Map<String, dynamic> data,
+) {
   final t = type.trim().toLowerCase();
   final sosId = _str(data['sosId']);
   var requestId = _str(data['requestId']);
@@ -65,26 +67,36 @@ NotificationTarget notificationTargetFor(
   if (t == 'chat_message') {
     final conversationId = _str(data['conversationId']);
     if (conversationId != null) {
-      return NotificationTarget(NotificationDestination.chat,
-          conversationId: conversationId, requestId: requestId);
+      return NotificationTarget(
+        NotificationDestination.chat,
+        conversationId: conversationId,
+        requestId: requestId,
+      );
     }
   }
   if (t == 'missed_call') {
-    return NotificationTarget(NotificationDestination.calls,
-        requestId: requestId);
+    return NotificationTarget(
+      NotificationDestination.calls,
+      requestId: requestId,
+    );
   }
   if (t == 'sos_alert' || t == 'sos') {
     if (sosId != null) {
-      return NotificationTarget(NotificationDestination.sos,
-          sosId: sosId, requestId: requestId);
+      return NotificationTarget(
+        NotificationDestination.sos,
+        sosId: sosId,
+        requestId: requestId,
+      );
     }
   }
   if (t == 'eligible_again' || t == 'eligibility') {
     return const NotificationTarget(NotificationDestination.eligibility);
   }
   if (requestId != null) {
-    return NotificationTarget(NotificationDestination.request,
-        requestId: requestId);
+    return NotificationTarget(
+      NotificationDestination.request,
+      requestId: requestId,
+    );
   }
   if (t == 'donation_confirmed' || t == 'donation') {
     return const NotificationTarget(NotificationDestination.history);

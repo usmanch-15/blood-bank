@@ -1,3 +1,12 @@
+import 'strings/donor_main.dart';
+import 'strings/donor_more.dart';
+import 'strings/receiver.dart';
+import 'strings/requests.dart';
+import 'strings/comms.dart';
+import 'strings/admin.dart';
+import 'strings/server_errors.dart';
+import 'strings/enums.dart';
+
 /// English strings. Keys are grouped by screen; `{name}` marks a placeholder.
 /// Every key here must also exist in strings_ur.dart (see l10n_test.dart).
 const Map<String, String> enStrings = {
@@ -265,4 +274,14 @@ const Map<String, String> enStrings = {
   'account.delete.downloadFirst': 'Download my data first',
   'account.delete.typeLabel': 'Type {word} to confirm',
   'account.delete.action': 'Delete my account',
+
+  // ------------------------------------------------- area string files
+  ...enDonorMain,
+  ...enDonorMore,
+  ...enReceiver,
+  ...enRequests,
+  ...enComms,
+  ...enAdmin,
+  ...enServerErrors,
+  ...enEnums,
 };

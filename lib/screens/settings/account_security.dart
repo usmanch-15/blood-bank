@@ -250,7 +250,7 @@ class _ChangeEmailDialogState extends State<_ChangeEmailDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(l.t('account.changeEmail.explain'),
-                  style: const TextStyle(color: AppColors.textSecondary)),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _email,

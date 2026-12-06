@@ -283,7 +283,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       const SizedBox(height: 6),
       Text(
         l.t('signup.pickHint'),
-        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
       const SizedBox(height: 24),
       _SectionLabel(l.t('auth.password')),
@@ -346,7 +346,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
           Flexible(
             child: Text(
               l.t('signup.haveAccount'),
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           ),
           TextButton(
@@ -425,10 +425,10 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w700,
-          color: AppColors.textSecondary,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
     );

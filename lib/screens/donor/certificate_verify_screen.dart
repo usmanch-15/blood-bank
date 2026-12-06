@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../constants/app_colors.dart';
+import '../../l10n/app_localizations.dart';
 import '../../services/certificate_service.dart';
 import '../../services/rewards_service.dart';
 
@@ -34,10 +35,11 @@ class _CertificateVerifyScreenState extends State<CertificateVerifyScreen> {
   }
 
   Future<void> _verify() async {
+    final l = context.l10n;
     final id = parseCertificateCode(_code.text);
     if (id == null) {
       setState(() {
-        _error = 'Enter a code like BLOODBANK-CERT:abc123_xyz';
+        _error = l.t('cert.verify.badCode', {'example': 'BLOODBANK-CERT:abc123_xyz'});
         _result = null;
       });
       return;
@@ -51,7 +53,7 @@ class _CertificateVerifyScreenState extends State<CertificateVerifyScreen> {
       final r = await _svc.verifyCertificate(id);
       if (mounted) setState(() => _result = r);
     } catch (e) {
-      if (mounted) setState(() => _error = e is ServerActionException ? e.message : 'Could not verify right now. Check your connection and try again.');
+      if (mounted) setState(() => _error = e is ServerActionException ? l.m(e.message) : l.t('cert.verify.failed'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -59,20 +61,21 @@ class _CertificateVerifyScreenState extends State<CertificateVerifyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text('Verify a certificate')),
+      appBar: AppBar(title: Text(l.t('rewards.verifyCertificate'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Enter the code printed under the QR code on a Blood Connect donation certificate.'),
+          Text(l.t('cert.verify.intro')),
           const SizedBox(height: 12),
           TextField(
             controller: _code,
             decoration: InputDecoration(
-              labelText: 'Certificate code',
+              labelText: l.t('cert.verify.code'),
               hintText: 'BLOODBANK-CERT:…',
               errorText: _error,
-              suffixIcon: IconButton(tooltip: 'Paste', icon: const Icon(Icons.content_paste), onPressed: _paste),
+              suffixIcon: IconButton(tooltip: l.t('cert.verify.paste'), icon: const Icon(Icons.content_paste), onPressed: _paste),
             ),
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _verify(),
@@ -83,7 +86,7 @@ class _CertificateVerifyScreenState extends State<CertificateVerifyScreen> {
             icon: _busy
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.verified_outlined),
-            label: const Text('Verify certificate'),
+            label: Text(l.t('cert.verify.action')),
           ),
           if (_result != null) ...[
             const SizedBox(height: 16),
@@ -103,7 +106,9 @@ class CertificateVerificationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = result;
-    final color = r.valid ? AppColors.success : AppColors.error;
+    final l = context.l10n;
+    final color = AppColors.readableOn(
+        r.valid ? AppColors.success : AppColors.error, Theme.of(context).brightness);
     return Card(
       shape: RoundedRectangleBorder(
           side: BorderSide(color: color), borderRadius: BorderRadius.circular(12)),
@@ -113,18 +118,19 @@ class CertificateVerificationCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(children: [
-              Icon(r.valid ? Icons.verified : Icons.gpp_bad_outlined, color: color),
+              Icon(r.valid ? Icons.verified : Icons.gpp_bad_outlined,
+                  color: color),
               const SizedBox(width: 8),
               Expanded(
-                  child: Text(r.message,
+                  child: Text(l.m(r.message),
                       style: TextStyle(fontWeight: FontWeight.bold, color: color))),
             ]),
             if (r.valid) ...[
               const SizedBox(height: 12),
-              _row('Donor', r.donorFirstName.isEmpty ? '—' : r.donorFirstName),
-              _row('Blood group', r.bloodGroup),
-              _row('Date', r.donationDate == null ? '—' : DateFormat('d MMM yyyy').format(r.donationDate!.toLocal())),
-              _row('Hospital', r.hospitalName),
+              _row(context, l.t('cert.verify.donor'), r.donorFirstName.isEmpty ? '—' : r.donorFirstName),
+              _row(context, l.t('signup.bloodGroup'), r.bloodGroup),
+              _row(context, l.t('cert.verify.date'), r.donationDate == null ? '—' : DateFormat('d MMM yyyy', l.localeName).format(r.donationDate!.toLocal())),
+              _row(context, l.t('cert.verify.hospital'), r.hospitalName),
             ],
           ],
         ),
@@ -132,10 +138,10 @@ class CertificateVerificationCard extends StatelessWidget {
     );
   }
 
-  Widget _row(String k, String v) => Padding(
+  Widget _row(BuildContext context, String k, String v) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(children: [
-          SizedBox(width: 100, child: Text(k, style: const TextStyle(color: AppColors.textSecondary))),
+          SizedBox(width: 110, child: Text(k, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))),
           Expanded(child: Text(v)),
         ]),
       );

@@ -10,14 +10,16 @@ import 'notification_routing.dart';
 
 /// Pushes the screen for [target] on [navigator]. Returns false when there
 /// is nothing to open.
-bool openNotificationTarget(NavigatorState navigator, NotificationTarget target) {
+bool openNotificationTarget(
+  NavigatorState navigator,
+  NotificationTarget target,
+) {
   Widget? page;
   switch (target.destination) {
     case NotificationDestination.request:
       page = RequestTrackingScreen(requestId: target.requestId!);
     case NotificationDestination.sos:
-      page = SosStatusScreen(
-          sosId: target.sosId!, requestId: target.requestId);
+      page = SosStatusScreen(sosId: target.sosId!, requestId: target.requestId);
     case NotificationDestination.eligibility:
       page = const EligibilityStatusScreen();
     case NotificationDestination.history:

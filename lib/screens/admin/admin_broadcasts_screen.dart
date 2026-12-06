@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../services/admin_service.dart';
 import 'admin_logic.dart';
 import 'widgets/admin_widgets.dart';
@@ -30,14 +31,15 @@ class _AdminBroadcastsPageState extends State<AdminBroadcastsPage> {
 
   Future<void> _send() async {
     if (!_form.currentState!.validate()) return;
+    final l = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Send this announcement?'),
-        content: Text('It will be delivered to ${_audienceLabel(_audience).toLowerCase()} as a notification. This cannot be recalled.'),
+        title: Text(l.t('admin.broadcast.confirmTitle')),
+        content: Text(l.t('admin.broadcast.confirmBody', {'audience': l.t('admin.broadcast.to.${_audienceKey(_audience)}')})),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep editing')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Send announcement')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(l.t('admin.broadcast.keepEditing'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(l.t('admin.broadcast.send'))),
         ],
       ),
     );
@@ -45,40 +47,43 @@ class _AdminBroadcastsPageState extends State<AdminBroadcastsPage> {
     Map<String, dynamic>? out;
     final sent = await runAdminAction(context, () async {
       return out = await _svc.sendBroadcast(title: _title.text.trim(), body: _body.text.trim(), audience: _audience);
-    }, success: 'Announcement sent');
+    }, success: l.t('admin.broadcast.sent'));
     if (!sent || !mounted) return;
     _title.clear();
     _body.clear();
     setState(() => _gen++);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Delivered to ${out?['recipientCount'] ?? 0} users (${out?['mutedCount'] ?? 0} have announcements turned off)')));
+        content: Text(l.t('admin.broadcast.delivered',
+            {'count': out?['recipientCount'] ?? 0, 'muted': out?['mutedCount'] ?? 0}))));
   }
 
-  static String _audienceLabel(String a) =>
-      a == 'donors' ? 'All donors' : a == 'receivers' ? 'All receivers' : 'All users';
+  static String _audienceKey(String a) => a == 'donors' || a == 'receivers' ? a : 'all';
+
+  String _audienceLabel(String a) => context.l10n.t('admin.broadcast.audience.${_audienceKey(a)}');
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     final compose = Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Form(
           key: _form,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('New announcement', style: Theme.of(context).textTheme.titleMedium),
+            Text(l.t('admin.broadcast.new'), style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 12),
             TextFormField(
               controller: _title,
               maxLength: 100,
-              decoration: const InputDecoration(labelText: 'Title'),
-              validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a title' : null,
+              decoration: InputDecoration(labelText: l.t('admin.broadcast.title')),
+              validator: (v) => (v ?? '').trim().isEmpty ? l.t('admin.rewards.enterTitle') : null,
             ),
             TextFormField(
               controller: _body,
               maxLength: 1000,
               maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Message'),
-              validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a message' : null,
+              decoration: InputDecoration(labelText: l.t('admin.broadcast.message')),
+              validator: (v) => (v ?? '').trim().isEmpty ? l.t('admin.broadcast.enterMessage') : null,
             ),
             const SizedBox(height: 8),
             SegmentedButton<String>(
@@ -91,8 +96,11 @@ class _AdminBroadcastsPageState extends State<AdminBroadcastsPage> {
             ),
             const SizedBox(height: 12),
             Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(onPressed: _send, icon: const Icon(Icons.send), label: const Text('Send announcement')),
+              alignment: AlignmentDirectional.centerEnd,
+              child: FilledButton.icon(
+                  onPressed: _send,
+                  icon: const Icon(Icons.send),
+                  label: Text(l.t('admin.broadcast.send'))),
             ),
           ]),
         ),
@@ -101,13 +109,17 @@ class _AdminBroadcastsPageState extends State<AdminBroadcastsPage> {
     final history = PagedQueryList(
       key: ValueKey('bc-$_gen'),
       query: _svc.col('broadcasts').orderBy('createdAt', descending: true),
-      emptyText: 'No announcements sent yet',
+      emptyText: l.t('admin.broadcast.empty'),
       itemBuilder: (context, doc) {
         final b = doc.data() ?? const {};
         return Card(
           child: ListTile(
             title: Text('${b['title'] ?? ''}'),
-            subtitle: Text('${b['body'] ?? ''}\n${_audienceLabel('${b['audience']}')} · ${b['recipientCount'] ?? 0} recipients · ${fmtDateTime(b['createdAt'])}'),
+            subtitle: Text('${b['body'] ?? ''}\n${l.t('admin.broadcast.historyLine', {
+                  'audience': _audienceLabel('${b['audience']}'),
+                  'count': b['recipientCount'] ?? 0,
+                  'date': fmtDateTime(b['createdAt']),
+                })}'),
             isThreeLine: true,
             trailing: StatusPill(b['status']),
           ),
@@ -117,7 +129,7 @@ class _AdminBroadcastsPageState extends State<AdminBroadcastsPage> {
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth >= 1000) {
         return Column(children: [
-          const AdminPageHeader('Broadcasts'),
+          AdminPageHeader(l.t('admin.section.broadcasts')),
           Expanded(
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(width: 440, child: SingleChildScrollView(padding: const EdgeInsets.all(8), child: compose)),
@@ -127,7 +139,7 @@ class _AdminBroadcastsPageState extends State<AdminBroadcastsPage> {
         ]);
       }
       return Column(children: [
-        const AdminPageHeader('Broadcasts'),
+        AdminPageHeader(l.t('admin.section.broadcasts')),
         Expanded(
           child: NestedScrollView(
             headerSliverBuilder: (_, _) => [SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(8), child: compose))],

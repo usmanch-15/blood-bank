@@ -18,6 +18,8 @@ import '../communication/voice_call_screen.dart';
 import '../receiver/blood_request_form_screen.dart';
 import '../requests/request_tracking_logic.dart';
 import 'hospital_location_picker_screen.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/enum_labels.dart';
 
 /// Search radii offered on the map (km).
 const List<int> donorSearchRadiiKm = [5, 10, 25, 50];
@@ -72,6 +74,17 @@ class NearbyDonor {
     if (d < 1) return 'Less than 1 km away';
     return '~${d.ceil()} km away';
   }
+
+  /// Localised [distanceLabel].
+  String localizedDistance(AppLocalizations l) {
+    final d = distanceKm;
+    if (d == null) return l.t('maps.distanceUnknown');
+    if (d < 1) return l.t('maps.lessThan1km');
+    return l.t('maps.kmAway', {'km': d.ceil()});
+  }
+
+  /// Name, or the localised "Donor" when the server sent none.
+  String displayName(AppLocalizations l) => l.m(name);
 }
 
 /// Find compatible, available donors around the hospital / current location
@@ -102,7 +115,8 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
   final _mapController = MapController();
 
   LatLng? _center;
-  String _centerLabel = 'You';
+  /// Empty means "your location" (shown localised).
+  String _centerLabel = '';
   String? _locationError;
   bool _locating = true;
 
@@ -181,13 +195,14 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
       if (p == null) throw Exception('Could not get your location.');
       setState(() {
         _center = LatLng(p.latitude, p.longitude);
-        _centerLabel = 'You';
+        _centerLabel = '';
       });
       _moveMap();
       if (search) _search();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _locationError = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _locationError =
+          context.l10n.m(e.toString().replaceFirst('Exception: ', '')));
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -195,15 +210,19 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
 
   Future<void> _pickArea() async {
     final c = _center;
+    final l = context.l10n;
     final picked = await Navigator.of(context).push<HospitalLocation>(
       MaterialPageRoute(
         builder: (_) => HospitalLocationPickerScreen(
-          title: 'Choose search area',
-          nameLabel: 'Place name',
+          title: l.t('maps.chooseSearchArea'),
+          nameLabel: l.t('maps.placeName'),
           initial: c == null
               ? null
               : HospitalLocation(
-                  name: _centerLabel, address: '', lat: c.latitude, lng: c.longitude),
+                  name: _centerLabel.isEmpty ? l.t('maps.you') : _centerLabel,
+                  address: '',
+                  lat: c.latitude,
+                  lng: c.longitude),
         ),
       ),
     );
@@ -255,10 +274,10 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
         _searched = true;
       });
     } on ServerActionException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _error = context.l10n.m(e.message));
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Could not search donors. Check your connection and try again.');
+        setState(() => _error = context.l10n.t('maps.searchFailed'));
       }
     } finally {
       if (mounted) {
@@ -274,6 +293,8 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
 
   Future<void> _sendRequest(NearbyDonor d) async {
     final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
+    final name = d.displayName(l);
     String? requestId = widget.requestId;
     if (requestId == null) {
       requestId = await _chooseMyRequest(d);
@@ -282,12 +303,18 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('Ask ${d.name} to donate?'),
-          content: Text('${d.name} will get a notification about '
-              '${_request?.patientName.isNotEmpty == true ? "${_request!.patientName}'s" : 'your'} request.'),
+          title: Text(l.t('maps.askTitle', {'name': name})),
+          content: Text(_request?.patientName.isNotEmpty == true
+              ? l.t('maps.askBodyPatient',
+                  {'name': name, 'patient': _request!.patientName})
+              : l.t('maps.askBodyYour', {'name': name})),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Go back')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Send request')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.t('maps.goBack'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.t('maps.sendRequest'))),
           ],
         ),
       );
@@ -297,12 +324,13 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
       await _functions.inviteDonor(requestId: requestId, donorId: d.uid);
       if (!mounted) return;
       setState(() => _invited.add(d.uid));
-      messenger.showSnackBar(SnackBar(content: Text('Request sent to ${d.name}.')));
+      messenger.showSnackBar(
+          SnackBar(content: Text(l.t('maps.requestSentTo', {'name': name}))));
     } on ServerActionException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      messenger.showSnackBar(SnackBar(content: Text(l.m(e.message))));
     } catch (_) {
       messenger.showSnackBar(
-          const SnackBar(content: Text('Could not send the request. Please try again.')));
+          SnackBar(content: Text(l.t('maps.sendFailed'))));
     }
   }
 
@@ -310,6 +338,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
   Future<String?> _chooseMyRequest(NearbyDonor d, {String? title}) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return null;
+    final l = context.l10n;
     List<BloodRequestModel> open;
     try {
       final all = await _firestore.streamMyRequests(uid).first;
@@ -317,7 +346,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not load your requests.')));
+            SnackBar(content: Text(l.t('maps.loadRequestsFailed'))));
       }
       return null;
     }
@@ -326,12 +355,15 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
       final create = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('No open request'),
-          content: const Text(
-              'Create a blood request first (approved and not expired), then invite donors to it.'),
+          title: Text(l.t('maps.noOpenRequest')),
+          content: Text(l.t('maps.noOpenRequestBody')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Close')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create request')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.t('common.close'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.t('maps.createRequest'))),
           ],
         ),
       );
@@ -349,15 +381,22 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
           shrinkWrap: true,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(title ?? 'Send which request to ${d.name}?',
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
+              child: Text(
+                  title ??
+                      l.t('maps.whichRequest', {'name': d.displayName(l)}),
                   style: Theme.of(ctx).textTheme.titleMedium),
             ),
             for (final r in open)
               ListTile(
                 leading: BloodGroupBadge(bloodGroup: r.bloodGroup, size: 36),
-                title: Text(r.patientName.isEmpty ? 'Request' : r.patientName),
-                subtitle: Text('${r.hospitalName} · ${r.unitsRemaining} unit(s) open'),
+                title: Text(r.patientName.isEmpty
+                    ? l.t('maps.requestFallback')
+                    : r.patientName),
+                subtitle: Text(l.t('maps.requestSubtitle', {
+                  'hospital': r.hospitalName,
+                  'units': l.tp('maps.unitsOpen', r.unitsRemaining),
+                })),
                 onTap: () => Navigator.pop(ctx, r.id),
               ),
           ],
@@ -371,15 +410,20 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
   Future<void> _markNotReady(NearbyDonor d) async {
     final requestId = widget.requestId;
     if (requestId == null) return;
+    final l = context.l10n;
+    final name = d.displayName(l);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Mark ${d.name} as not ready?'),
-        content: Text('${d.name} will no longer appear in donor search for this '
-            'request, and any commitment they made to it is released.'),
+        title: Text(l.t('maps.notReadyTitle', {'name': name})),
+        content: Text(l.t('maps.notReadyBody', {'name': name})),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Go back')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Mark not ready')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l.t('maps.goBack'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(l.t('maps.markNotReady'))),
         ],
       ),
     );
@@ -389,20 +433,23 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
       await _functions.markDonorNotReady(requestId: requestId, donorId: d.uid);
       if (!mounted) return;
       setState(() => _donors = _donors.where((x) => x.uid != d.uid).toList());
-      messenger.showSnackBar(SnackBar(content: Text('${d.name} marked as not ready.')));
+      messenger.showSnackBar(
+          SnackBar(content: Text(l.t('maps.markedNotReady', {'name': name}))));
     } on ServerActionException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      messenger.showSnackBar(SnackBar(content: Text(l.m(e.message))));
     } catch (_) {
       messenger.showSnackBar(
-          const SnackBar(content: Text('Could not mark the donor. Please try again.')));
+          SnackBar(content: Text(l.t('maps.markFailed'))));
     }
   }
 
   /// v4: opens (or reuses) a pre-accept chat with [d] for one of my open
   /// requests. Returns (requestId, conversationId) or null.
   Future<(String, String)?> _preAcceptChat(NearbyDonor d) async {
+    final l = context.l10n;
     final requestId = widget.requestId ??
-        await _chooseMyRequest(d, title: 'Contact ${d.name} about which request?');
+        await _chooseMyRequest(d,
+            title: l.t('maps.contactWhich', {'name': d.displayName(l)}));
     if (requestId == null || !mounted) return null;
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -410,10 +457,10 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
           .startPreAcceptChat(requestId: requestId, donorId: d.uid);
       return (requestId, cid);
     } on ServerActionException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      messenger.showSnackBar(SnackBar(content: Text(l.m(e.message))));
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(
-          content: Text('Could not open the chat. Please try again.')));
+      messenger.showSnackBar(
+          SnackBar(content: Text(l.t('maps.chatFailed'))));
     }
     return null;
   }
@@ -437,10 +484,11 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
     if (uid == null) return;
     final result = await showDialog<(String, String)>(
       context: context,
-      builder: (_) => _ReportDialog(name: d.name),
+      builder: (_) => _ReportDialog(name: d.displayName(context.l10n)),
     );
     if (result == null || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
     try {
       await _firestore.createMisuseReport(MisuseReportModel(
         id: '',
@@ -448,14 +496,14 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
         reportedUserId: d.uid,
         requestId: widget.requestId,
         reportType: result.$1,
-        title: 'Report about donor ${d.name}',
+        title: 'Report about donor ${d.name}', // l10n-ignore: stored for admins
         description: result.$2,
       ));
-      messenger.showSnackBar(const SnackBar(
-          content: Text('Report sent. An admin will review it.')));
+      messenger.showSnackBar(
+          SnackBar(content: Text(l.t('maps.reportSent'))));
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(
-          content: Text('Could not send the report. Please try again.')));
+      messenger.showSnackBar(
+          SnackBar(content: Text(l.t('maps.reportFailed'))));
     }
   }
 
@@ -465,7 +513,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 16),
           child: _DonorTile(
             donor: d,
             invited: _invited.contains(d.uid),
@@ -509,27 +557,28 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
     );
     if (!widget.showAppBar) return body;
     return Scaffold(
-      appBar: AppBar(title: const Text('Nearby donors')),
+      appBar: AppBar(title: Text(context.l10n.t('receiver.title.donors'))),
       body: body,
     );
   }
 
   Widget _filters() {
+    final l = context.l10n;
     return Material(
       color: Colors.white,
       elevation: 1,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Text('Patient group:'),
+                Flexible(child: Text(l.t('maps.patientGroup'))),
                 const SizedBox(width: 8),
                 DropdownButton<String>(
                   value: _bloodGroup,
-                  hint: const Text('Choose'),
+                  hint: Text(l.t('maps.choose')),
                   underline: const SizedBox.shrink(),
                   items: [
                     for (final g in AppConstants.bloodGroups)
@@ -542,12 +591,12 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                 ),
                 const Spacer(),
                 IconButton(
-                  tooltip: 'Use my location',
+                  tooltip: l.t('maps.useMyLocation'),
                   onPressed: _locating ? null : () => _locate(),
                   icon: const Icon(Icons.my_location),
                 ),
                 IconButton(
-                  tooltip: 'Choose area on map',
+                  tooltip: l.t('maps.chooseAreaOnMap'),
                   onPressed: _pickArea,
                   icon: const Icon(Icons.edit_location_alt_outlined),
                 ),
@@ -559,9 +608,9 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                 children: [
                   for (final km in donorSearchRadiiKm)
                     Padding(
-                      padding: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsetsDirectional.only(end: 8),
                       child: ChoiceChip(
-                        label: Text('$km km'),
+                        label: Text(l.t('common.km', {'km': km})),
                         selected: _radiusKm == km,
                         onSelected: (_) {
                           setState(() => _radiusKm = km);
@@ -581,13 +630,14 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
 
   Widget _content() {
     final c = _center;
+    final l = context.l10n;
     if (c == null) {
       if (_locating) {
-        return const Center(
+        return Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 12),
-            Text('Finding your location…'),
+            const CircularProgressIndicator(),
+            const SizedBox(height: 12),
+            Text(l.t('maps.finding')),
           ]),
         );
       }
@@ -597,29 +647,32 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.location_off_outlined, size: 48, color: AppColors.textSecondary),
+              const ExcludeSemantics(
+                child: Icon(Icons.location_off_outlined,
+                    size: 48, color: AppColors.textSecondary),
+              ),
               const SizedBox(height: 12),
               Text(
-                _locationError ?? 'Location unavailable.',
+                _locationError ?? l.t('maps.locationUnavailable'),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Allow location access, or choose the area on the map instead.',
+              Text(
+                l.t('maps.allowLocation'),
                 textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.textSecondary),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 16),
               Wrap(spacing: 12, alignment: WrapAlignment.center, children: [
                 OutlinedButton.icon(
                   onPressed: () => _locate(),
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Try again'),
+                  label: Text(l.t('common.tryAgain')),
                 ),
                 FilledButton.icon(
                   onPressed: _pickArea,
                   icon: const Icon(Icons.map_outlined),
-                  label: const Text('Choose on map'),
+                  label: Text(l.t('maps.chooseOnMap')),
                 ),
               ]),
             ],
@@ -656,7 +709,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                 height: 44,
                 alignment: Alignment.topCenter,
                 child: Tooltip(
-                  message: _centerLabel,
+                  message: _centerLabel.isEmpty ? l.t('maps.you') : _centerLabel,
                   child: const MapPin(color: AppColors.secondaryBlue),
                 ),
               ),
@@ -664,11 +717,23 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                 if (d.point != null)
                   Marker(
                     point: d.point!,
-                    width: 40,
-                    height: 40,
-                    child: GestureDetector(
+                    // 48 px tap target around the 40 px badge.
+                    width: 48,
+                    height: 48,
+                    child: Semantics(
+                      button: true,
+                      label: l.t('maps.donorMarker', {
+                        'group': d.bloodGroup,
+                        'distance': d.localizedDistance(l),
+                      }),
+                      excludeSemantics: true,
                       onTap: () => _showDonor(d),
-                      child: BloodGroupBadge(bloodGroup: d.bloodGroup),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _showDonor(d),
+                        child: Center(
+                            child: BloodGroupBadge(bloodGroup: d.bloodGroup)),
+                      ),
                     ),
                   ),
             ]),
@@ -698,8 +763,9 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
   }
 
   Widget _list(ScrollController scroll) {
+    final l = context.l10n;
     final header = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
       child: Column(
         children: [
           Container(
@@ -714,18 +780,21 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
               Expanded(
                 child: Text(
                   _bloodGroup == null
-                      ? 'Choose the patient blood group'
+                      ? l.t('maps.chooseGroup')
                       : _searched
-                          ? '${_donors.length}${_nextCursor != null ? '+' : ''} compatible donor${_donors.length == 1 ? '' : 's'} within $_radiusKm km'
-                          : 'Searching…',
+                          ? l.tp('maps.donorsFound', _donors.length, {
+                              'plus': _nextCursor != null ? '+' : '',
+                              'km': _radiusKm,
+                            })
+                          : l.t('maps.searching'),
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
             ],
           ),
-          const Text(
-            'Locations are approximate (about 1 km) to protect donor privacy.',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          Text(
+            l.t('maps.approxNote'),
+            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ],
       ),
@@ -734,18 +803,19 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
     final items = <Widget>[header];
     if (_error != null) {
       items.add(ListTile(
-        leading: const Icon(Icons.error_outline, color: AppColors.error),
+        leading: const ExcludeSemantics(
+            child: Icon(Icons.error_outline, color: AppColors.error)),
         title: Text(_error!),
-        trailing: TextButton(onPressed: () => _search(), child: const Text('Retry')),
+        trailing: TextButton(
+            onPressed: () => _search(), child: Text(l.t('common.retry'))),
       ));
     } else if (_searched && _donors.isEmpty && !_loading) {
       items.add(Padding(
         padding: const EdgeInsets.all(16),
         child: Text(
           _radiusKm < donorSearchRadiiKm.last
-              ? 'No available donors in this area. Try a larger radius.'
-              : 'No available donors found within ${donorSearchRadiiKm.last} km. '
-                  'Consider an SOS alert or contacting a blood bank.',
+              ? l.t('maps.noneInArea')
+              : l.t('maps.noneWithin', {'km': donorSearchRadiiKm.last}),
           textAlign: TextAlign.center,
         ),
       ));
@@ -775,7 +845,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
               ? const CircularProgressIndicator()
               : TextButton(
                   onPressed: () => _search(more: true),
-                  child: const Text('Load more donors')),
+                  child: Text(l.t('maps.loadMore'))),
         ),
       ));
     }
@@ -811,45 +881,60 @@ class _DonorTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Card(
       margin: EdgeInsets.zero,
       child: ListTile(
         onTap: onTap,
-        leading: BloodGroupBadge(bloodGroup: donor.bloodGroup),
+        leading: Semantics(
+          label: l.t('maps.bloodGroupLabel', {'group': donor.bloodGroup}),
+          excludeSemantics: true,
+          child: BloodGroupBadge(bloodGroup: donor.bloodGroup),
+        ),
         title: Row(
           children: [
-            Flexible(child: Text(donor.name, overflow: TextOverflow.ellipsis)),
+            Flexible(
+                child: Text(donor.displayName(l),
+                    overflow: TextOverflow.ellipsis)),
             if (donor.verified) ...[
               const SizedBox(width: 4),
-              const Tooltip(
-                message: 'Verified donor',
-                child: Icon(Icons.verified, size: 16, color: AppColors.info),
+              Tooltip(
+                message: l.t('maps.verifiedDonor'),
+                child: Icon(Icons.verified,
+                    size: 16,
+                    color: AppColors.info,
+                    semanticLabel: l.t('maps.verifiedDonor')),
               ),
             ],
           ],
         ),
-        subtitle: Text(donor.distanceLabel),
+        subtitle: Text(donor.localizedDistance(l)),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (onMessage != null)
               IconButton(
-                tooltip: 'Message',
+                tooltip: l.t('chat.messageLabel'),
                 onPressed: onMessage,
                 icon: const Icon(Icons.chat_bubble_outline),
               ),
             invited
-                ? const Tooltip(
-                    message: 'Request sent',
-                    child: Icon(Icons.check_circle, color: AppColors.success),
+                ? Tooltip(
+                    message: l.t('maps.requestSent'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Icon(Icons.check_circle,
+                          color: AppColors.success,
+                          semanticLabel: l.t('maps.requestSent')),
+                    ),
                   )
                 : IconButton(
-                    tooltip: 'Send request',
+                    tooltip: l.t('maps.sendRequest'),
                     onPressed: onSend,
                     icon: const Icon(Icons.send, color: AppColors.primaryRed),
                   ),
             PopupMenuButton<String>(
-              tooltip: 'More',
+              tooltip: l.t('common.more'),
               onSelected: (v) {
                 if (v == 'report') onReport();
                 if (v == 'not_ready') onNotReady?.call();
@@ -858,12 +943,16 @@ class _DonorTile extends StatelessWidget {
               },
               itemBuilder: (_) => [
                 if (onCall != null)
-                  const PopupMenuItem(value: 'call', child: Text('Voice call')),
+                  PopupMenuItem(
+                      value: 'call', child: Text(l.t('call.voiceCall'))),
                 if (onMessage != null)
-                  const PopupMenuItem(value: 'message', child: Text('Message')),
+                  PopupMenuItem(
+                      value: 'message', child: Text(l.t('chat.messageLabel'))),
                 if (onNotReady != null)
-                  const PopupMenuItem(value: 'not_ready', child: Text('Mark not ready')),
-                const PopupMenuItem(value: 'report', child: Text('Report donor')),
+                  PopupMenuItem(
+                      value: 'not_ready', child: Text(l.t('maps.markNotReady'))),
+                PopupMenuItem(
+                    value: 'report', child: Text(l.t('maps.reportDonor'))),
               ],
             ),
           ],
@@ -882,13 +971,6 @@ class _ReportDialog extends StatefulWidget {
 }
 
 class _ReportDialogState extends State<_ReportDialog> {
-  static const _labels = {
-    'fraud': 'Fraud / asking for money',
-    'fake_profile': 'Fake profile',
-    'harassment': 'Harassment',
-    'misuse': 'Misuse of the app',
-    'other': 'Other',
-  };
   String _type = 'fake_profile';
   final _ctrl = TextEditingController();
   String? _error;
@@ -901,18 +983,19 @@ class _ReportDialogState extends State<_ReportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return AlertDialog(
-      title: Text('Report ${widget.name}'),
+      title: Text(l.t('chat.reportTitle', {'name': widget.name})),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<String>(
               initialValue: _type,
-              decoration: const InputDecoration(labelText: 'Reason'),
+              decoration: InputDecoration(labelText: l.t('maps.reason')),
               items: [
                 for (final t in MisuseReportModel.reportTypes)
-                  DropdownMenuItem(value: t, child: Text(_labels[t] ?? t)),
+                  DropdownMenuItem(value: t, child: Text(l.reportType(t))),
               ],
               onChanged: (v) => setState(() => _type = v ?? 'other'),
             ),
@@ -922,7 +1005,7 @@ class _ReportDialogState extends State<_ReportDialog> {
               maxLines: 3,
               maxLength: 500,
               decoration: InputDecoration(
-                labelText: 'What happened?',
+                labelText: l.t('maps.whatHappened'),
                 errorText: _error,
                 alignLabelWithHint: true,
               ),
@@ -931,17 +1014,19 @@ class _ReportDialogState extends State<_ReportDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l.t('common.cancel'))),
         FilledButton(
           onPressed: () {
             final text = _ctrl.text.trim();
             if (text.length < 10) {
-              setState(() => _error = 'Please describe the problem (at least 10 characters).');
+              setState(() => _error = l.t('maps.describeProblem'));
               return;
             }
             Navigator.pop(context, (_type, text));
           },
-          child: const Text('Send report'),
+          child: Text(l.t('chat.sendReport')),
         ),
       ],
     );

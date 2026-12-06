@@ -2,15 +2,17 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../services/admin_service.dart';
 import 'admin_logic.dart';
 import 'widgets/admin_widgets.dart';
 
 const _tabs = ['pending', 'more_info_needed', 'approved', 'rejected', 'revoked'];
+/// Decision value -> l10n key.
 const _decisions = {
-  'approve': 'Approve',
-  'reject': 'Reject',
-  'more_info_needed': 'Ask for more information',
+  'approve': 'admin.review.approve',
+  'reject': 'admin.review.reject',
+  'more_info_needed': 'admin.verify.moreInfo',
 };
 
 /// Donor verification review: evidence uploaded to Storage
@@ -30,11 +32,12 @@ class _AdminVerificationPageState extends State<AdminVerificationPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Column(
       children: [
-        AdminPageHeader('Donor verification', actions: [
+        AdminPageHeader(l.t('admin.verify.title'), actions: [
           FilterDropdown(
-            label: 'Status',
+            label: l.t('admin.filter.status'),
             value: _tab,
             values: _tabs,
             onChanged: (v) => setState(() => _tab = v ?? 'pending'),
@@ -44,7 +47,7 @@ class _AdminVerificationPageState extends State<AdminVerificationPage> {
           child: PagedQueryList(
             key: ValueKey('ver-$_tab-$_gen'),
             query: _svc.col('verification_requests').where('status', isEqualTo: _tab).orderBy('createdAt', descending: true),
-            emptyText: 'No verification requests',
+            emptyText: l.t('admin.verify.empty'),
             itemBuilder: (context, doc) {
               final v = doc.data() ?? const {};
               final paths = ((v['filePaths'] as List?) ?? const []).map((e) => e.toString()).toList();
@@ -61,29 +64,29 @@ class _AdminVerificationPageState extends State<AdminVerificationPage> {
                         ),
                         StatusPill(v['status']),
                       ]),
-                      KV('User ID', v['userId']),
-                      KV('Document', humanize(v['documentType'])),
-                      KV('Donor note', v['note']),
-                      KV('Submitted', fmtDateTime(v['createdAt'])),
-                      if (v['adminNote'] != null) KV('Admin note', v['adminNote']),
-                      if (v['revokeNote'] != null) KV('Revoke note', v['revokeNote']),
+                      KV(l.t('admin.kv.userId'), v['userId']),
+                      KV(l.t('admin.kv.document'), adminValueLabel(context, v['documentType'])),
+                      KV(l.t('admin.kv.donorNote'), v['note']),
+                      KV(l.t('admin.kv.submitted'), fmtDateTime(v['createdAt'])),
+                      if (v['adminNote'] != null) KV(l.t('admin.kv.adminNote'), v['adminNote']),
+                      if (v['revokeNote'] != null) KV(l.t('admin.kv.revokeNote'), v['revokeNote']),
                       const SizedBox(height: 8),
                       Wrap(spacing: 8, runSpacing: 8, children: [for (final p in paths) _EvidenceThumb(path: p)]),
                       const SizedBox(height: 8),
                       Align(
-                        alignment: Alignment.centerRight,
+                        alignment: AlignmentDirectional.centerEnd,
                         child: Wrap(spacing: 8, children: [
                           if (v['status'] == 'pending')
                             FilledButton.icon(
                               onPressed: () => _review(doc.id),
                               icon: const Icon(Icons.fact_check),
-                              label: const Text('Review evidence'),
+                              label: Text(l.t('admin.verify.reviewEvidence')),
                             ),
                           if (v['status'] == 'approved')
                             OutlinedButton.icon(
                               onPressed: () => _revoke((v['userId'] ?? '').toString()),
                               icon: const Icon(Icons.block),
-                              label: const Text('Revoke verification'),
+                              label: Text(l.t('admin.users.revokeVerification')),
                             ),
                         ]),
                       ),
@@ -99,19 +102,25 @@ class _AdminVerificationPageState extends State<AdminVerificationPage> {
   }
 
   Future<void> _review(String id) async {
+    final l = context.l10n;
+    final choices = {for (final e in _decisions.entries) e.key: l.t(e.value)};
     final d = await showDecisionDialog(context,
-        title: 'Verification decision', choices: _decisions, noteLabel: 'Note to the donor (required)');
+        title: l.t('admin.verify.decisionTitle'), choices: choices, noteLabel: l.t('admin.verify.noteLabel'));
     if (d == null || !mounted) return;
     final ok = await runAdminAction(context, () => _svc.reviewVerification(id, d.choice, d.note),
-        success: 'Decision saved: ${_decisions[d.choice]}');
+        success: l.t('admin.decisionSaved', {'decision': choices[d.choice]}));
     if (ok && mounted) setState(() => _gen++);
   }
 
   Future<void> _revoke(String uid) async {
+    final l = context.l10n;
     final d = await showDecisionDialog(context,
-        title: 'Revoke verification', choices: const {'revoke': 'Revoke'}, confirmLabel: 'Revoke verification');
+        title: l.t('admin.users.revokeVerification'),
+        choices: {'revoke': l.t('admin.users.revoke')},
+        confirmLabel: l.t('admin.users.revokeVerification'));
     if (d == null || !mounted) return;
-    final ok = await runAdminAction(context, () => _svc.revokeVerification(uid, d.note), success: 'Verification revoked');
+    final ok = await runAdminAction(context, () => _svc.revokeVerification(uid, d.note),
+        success: l.t('admin.users.revoked'));
     if (ok && mounted) setState(() => _gen++);
   }
 }
@@ -134,16 +143,19 @@ class _EvidenceThumbState extends State<_EvidenceThumb> {
       future: _url,
       builder: (context, snap) {
         final url = snap.data;
+        final l = context.l10n;
+        final file = widget.path.split('/').last;
         final child = snap.hasError
-            ? const Center(child: Text('Not available', textAlign: TextAlign.center))
+            ? Center(child: Text(l.t('admin.verify.notAvailable'), textAlign: TextAlign.center))
             : url == null
                 ? const Center(child: CircularProgressIndicator())
                 : _isPdf
-                    ? const Center(child: Icon(Icons.picture_as_pdf, size: 48))
+                    ? const Center(child: ExcludeSemantics(child: Icon(Icons.picture_as_pdf, size: 48)))
                     : Image.network(url, fit: BoxFit.cover,
+                        semanticLabel: l.t('admin.verify.evidenceImage', {'file': file}),
                         errorBuilder: (_, _, _) => const Center(child: Icon(Icons.broken_image)));
         return Tooltip(
-          message: 'Open ${widget.path.split('/').last}',
+          message: l.t('admin.verify.open', {'file': file}),
           child: InkWell(
             onTap: url == null ? null : () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
             child: Container(

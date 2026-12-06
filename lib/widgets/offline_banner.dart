@@ -71,19 +71,33 @@ class _OfflineBannerState extends State<OfflineBanner> {
               ? Material(
                   color: AppColors.textPrimary,
                   child: Padding(
-                    padding: EdgeInsets.only(
-                        top: padding.top + 6, bottom: 6, left: 12, right: 12),
+                    padding: EdgeInsetsDirectional.only(
+                      top: padding.top + 6,
+                      bottom: 6,
+                      start: 12,
+                      end: 12,
+                    ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.cloud_off,
-                            color: Colors.white, size: 16),
+                        const ExcludeSemantics(
+                          child: Icon(
+                            Icons.cloud_off,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                        ),
                         const SizedBox(width: 8),
                         Flexible(
-                          child: Text(
-                            context.l10n.t('offline.banner'),
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 13),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              context.l10n.t('offline.banner'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -95,7 +109,10 @@ class _OfflineBannerState extends State<OfflineBanner> {
         Expanded(
           child: _offline
               ? MediaQuery.removePadding(
-                  context: context, removeTop: true, child: widget.child)
+                  context: context,
+                  removeTop: true,
+                  child: widget.child,
+                )
               : widget.child,
         ),
       ],

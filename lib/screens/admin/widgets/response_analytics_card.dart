@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../constants/app_colors.dart';
+import '../../../l10n/app_localizations.dart';
 
 /// Response-rate and timing analytics (spec 6.10) from `adminAnalytics.response`:
 /// `{overall: Stats, byUrgency: {critical|urgent|normal|low: Stats}}` where
@@ -25,6 +25,14 @@ class ResponseAnalyticsCard extends StatelessWidget {
     return '${(minutes / 1440).toStringAsFixed(1)} d';
   }
 
+  /// Localised form of [duration] (same thresholds).
+  static String localizedDuration(AppLocalizations l, Object? minutes) {
+    if (minutes is! num) return '—';
+    if (minutes < 60) return l.t('admin.dur.min', {'n': minutes.round()});
+    if (minutes < 48 * 60) return l.t('admin.dur.h', {'n': (minutes / 60).toStringAsFixed(1)});
+    return l.t('admin.dur.d', {'n': (minutes / 1440).toStringAsFixed(1)});
+  }
+
   static Map<String, dynamic> _m(Object? v) =>
       v is Map ? Map<String, dynamic>.from(v) : const <String, dynamic>{};
 
@@ -33,57 +41,60 @@ class ResponseAnalyticsCard extends StatelessWidget {
     final theme = Theme.of(context);
     final overall = _m(response?['overall']);
     final byUrgency = _m(response?['byUrgency']);
+    final l = context.l10n;
+    String duration(Object? m) => localizedDuration(l, m);
     Widget metric(String label, String value) => SizedBox(
           width: 170,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(value, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            Text(label, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+            Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
           ]),
         );
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Response rate & timing', style: theme.textTheme.titleMedium),
+          Text(l.t('admin.response.title'), style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
-          const Text(
-            'Requests created in the range. Response = at least one donor accepted.',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+          Text(
+            l.t('admin.response.subtitle'),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
           ),
           const SizedBox(height: 12),
           if (response == null)
-            const Text('No response data (backend not updated yet).')
+            Text(l.t('admin.response.none'))
           else ...[
             Wrap(spacing: 12, runSpacing: 12, children: [
-              metric('Response rate (${overall['withAcceptance'] ?? 0}/${overall['requests'] ?? 0})',
+              metric(l.t('admin.response.rate', {'accepted': overall['withAcceptance'] ?? 0, 'total': overall['requests'] ?? 0}),
                   pct(overall['responseRate'])),
-              metric('Median time to 1st acceptance', duration(overall['medianMinutesToFirstAcceptance'])),
-              metric('Avg time to 1st acceptance', duration(overall['avgMinutesToFirstAcceptance'])),
-              metric('Fulfilment rate (${overall['fulfilled'] ?? 0})', pct(overall['fulfilmentRate'])),
-              metric('Median time to fulfilment', duration(overall['medianMinutesToFulfilment'])),
+              metric(l.t('admin.response.medianAccept'), duration(overall['medianMinutesToFirstAcceptance'])),
+              metric(l.t('admin.response.avgAccept'), duration(overall['avgMinutesToFirstAcceptance'])),
+              metric(l.t('admin.response.fulfilRate', {'count': overall['fulfilled'] ?? 0}), pct(overall['fulfilmentRate'])),
+              metric(l.t('admin.response.medianFulfil'), duration(overall['medianMinutesToFulfilment'])),
             ]),
             const SizedBox(height: 16),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: DataTable(
-                headingRowHeight: 36,
+                // Rows grow with the text scale instead of clipping.
+                headingRowHeight: 36 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.0),
                 dataRowMinHeight: 32,
-                dataRowMaxHeight: 40,
-                columns: const [
-                  DataColumn(label: Text('Urgency')),
-                  DataColumn(label: Text('Requests'), numeric: true),
-                  DataColumn(label: Text('Response'), numeric: true),
-                  DataColumn(label: Text('Median to accept'), numeric: true),
-                  DataColumn(label: Text('Avg to accept'), numeric: true),
-                  DataColumn(label: Text('Fulfilled'), numeric: true),
-                  DataColumn(label: Text('Median to fulfil'), numeric: true),
+                dataRowMaxHeight: 40 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.0),
+                columns: [
+                  DataColumn(label: Text(l.t('admin.response.col.urgency'))),
+                  DataColumn(label: Text(l.t('admin.response.col.requests')), numeric: true),
+                  DataColumn(label: Text(l.t('admin.response.col.response')), numeric: true),
+                  DataColumn(label: Text(l.t('admin.response.col.medianAccept')), numeric: true),
+                  DataColumn(label: Text(l.t('admin.response.col.avgAccept')), numeric: true),
+                  DataColumn(label: Text(l.t('admin.response.col.fulfilled')), numeric: true),
+                  DataColumn(label: Text(l.t('admin.response.col.medianFulfil')), numeric: true),
                 ],
                 rows: [
                   for (final u in urgencies)
                     () {
                       final s = _m(byUrgency[u]);
                       return DataRow(cells: [
-                        DataCell(Text(u[0].toUpperCase() + u.substring(1))),
+                        DataCell(Text(l.t('enum.urgency.$u'))),
                         DataCell(Text('${s['requests'] ?? 0}')),
                         DataCell(Text(pct(s['responseRate']))),
                         DataCell(Text(duration(s['medianMinutesToFirstAcceptance']))),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../services/admin_service.dart';
 import 'admin_logic.dart';
 import 'widgets/admin_widgets.dart';
@@ -55,7 +56,8 @@ class _AdminExportPageState extends State<AdminExportPage> {
         _started = true;
       });
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (!mounted) return;
+      setState(() => _error = context.l10n.m(e.toString()));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -66,15 +68,17 @@ class _AdminExportPageState extends State<AdminExportPage> {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Copied ${_rows.length} rows as ${format.toUpperCase()} (${text.length} characters)')));
+        SnackBar(content: Text(context.l10n.t('admin.export.copied',
+            {'rows': _rows.length, 'format': format.toUpperCase(), 'chars': text.length}))));
   }
 
   @override
   Widget build(BuildContext context) {
     final more = !_started || _cursor != null;
+    final l = context.l10n;
     return ListView(
       children: [
-        const AdminPageHeader('Export', subtitle: 'Phone numbers, CNIC and exact locations are never exported'),
+        AdminPageHeader(l.t('admin.section.export'), subtitle: l.t('admin.export.subtitle')),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -82,7 +86,7 @@ class _AdminExportPageState extends State<AdminExportPage> {
               width: 240,
               child: DropdownButtonFormField<String>(
                 initialValue: _collection,
-                decoration: const InputDecoration(labelText: 'Collection', isDense: true),
+                decoration: InputDecoration(labelText: l.t('admin.export.collection'), isDense: true),
                 items: [for (final c in _collections) DropdownMenuItem(value: c, child: Text(c))],
                 onChanged: _loading ? null : (v) => _reset(v ?? 'users'),
               ),
@@ -92,24 +96,28 @@ class _AdminExportPageState extends State<AdminExportPage> {
               icon: _loading
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.download),
-              label: Text(!_started ? 'Load first 500 rows' : more ? 'Load next 500 rows' : 'All rows loaded'),
+              label: Text(l.t(!_started ? 'admin.export.loadFirst' : more ? 'admin.export.loadNext' : 'admin.export.allLoaded')),
             ),
             OutlinedButton.icon(
               onPressed: _rows.isEmpty ? null : () => _copy('json'),
               icon: const Icon(Icons.data_object),
-              label: const Text('Copy JSON'),
+              label: Text(l.t('admin.export.copyJson')),
             ),
             OutlinedButton.icon(
               onPressed: _rows.isEmpty ? null : () => _copy('csv'),
               icon: const Icon(Icons.table_chart_outlined),
-              label: const Text('Copy CSV'),
+              label: Text(l.t('admin.export.copyCsv')),
             ),
           ]),
         ),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            _error ?? (_started ? '${_rows.length} rows loaded from $_collection${more ? ' (more available)' : ''}' : 'Nothing loaded yet'),
+            _error ??
+                (_started
+                    ? l.t('admin.export.loaded', {'rows': _rows.length, 'collection': _collection}) +
+                        (more ? l.t('admin.export.more') : '')
+                    : l.t('admin.export.nothing')),
             style: TextStyle(color: _error != null ? Theme.of(context).colorScheme.error : null),
           ),
         ),
@@ -121,15 +129,16 @@ class _AdminExportPageState extends State<AdminExportPage> {
                 padding: const EdgeInsets.all(12),
                 child: SelectableText(
                   toPrettyJson(_rows.take(3).toList()),
+                  textDirection: TextDirection.ltr,
                   style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                 ),
               ),
             ),
           ),
         if (_rows.length > 3)
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('Preview shows the first 3 rows.'),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(l.t('admin.export.preview')),
           ),
       ],
     );

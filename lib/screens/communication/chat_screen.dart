@@ -1,6 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/app_colors.dart';
@@ -9,6 +9,7 @@ import '../../services/chat_service.dart';
 import '../../services/functions_service.dart';
 import '../requests/request_tracking_screen.dart';
 import 'voice_call_screen.dart';
+import '../../l10n/app_localizations.dart';
 
 /// Private chat between a requester and one committed donor (spec 6.6).
 /// Read-only once closed or blocked; phone sharing, call, block and report
@@ -25,14 +26,23 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-enum _MenuAction { voiceCall, call, sharePhone, block, unblock, report, viewRequest }
+enum _MenuAction {
+  voiceCall,
+  call,
+  sharePhone,
+  block,
+  unblock,
+  report,
+  viewRequest,
+}
 
 class _ChatScreenState extends State<ChatScreen> {
   late final ChatService _chat = widget.chat ?? ChatService();
-  late final Stream<ConversationModel?> _conversation =
-      _chat.streamConversation(widget.conversationId);
-  late final Stream<List<ChatMessage>> _messages =
-      _chat.streamMessages(widget.conversationId);
+  late final Stream<ConversationModel?> _conversation = _chat
+      .streamConversation(widget.conversationId);
+  late final Stream<List<ChatMessage>> _messages = _chat.streamMessages(
+    widget.conversationId,
+  );
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final String _me = FirebaseAuth.instance.currentUser?.uid ?? '';
@@ -58,7 +68,10 @@ class _ChatScreenState extends State<ChatScreen> {
   void _maybeMarkRead(ConversationModel c) {
     if (_marking || c.unreadFor(_me) == 0) return;
     _marking = true;
-    _chat.markRead(c.id).catchError((_) {}).whenComplete(() => _marking = false);
+    _chat
+        .markRead(c.id)
+        .catchError((_) {})
+        .whenComplete(() => _marking = false);
   }
 
   /// The list is reversed (newest at offset 0); keep the newest in view when
@@ -70,8 +83,11 @@ class _ChatScreenState extends State<ChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
       if (mine || _scroll.offset < 300) {
-        _scroll.animateTo(0,
-            duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+        _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
       }
     });
   }
@@ -84,7 +100,7 @@ class _ChatScreenState extends State<ChatScreen> {
       await _chat.sendText(widget.conversationId, _me, text);
       _input.clear();
     } on ServerActionException catch (e) {
-      _snack(e.message);
+      if (mounted) _snack(context.l10n.m(e.message));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -97,16 +113,20 @@ class _ChatScreenState extends State<ChatScreen> {
       await action();
       _snack(success);
     } on ServerActionException catch (e) {
-      _snack(e.message);
+      if (mounted) _snack(context.l10n.m(e.message));
     } catch (_) {
-      _snack('Something went wrong. Please try again.');
+      if (mounted) _snack(context.l10n.t('common.error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<bool> _confirm(String title, String body, String action,
-      {bool destructive = false}) async {
+  Future<bool> _confirm(
+    String title,
+    String body,
+    String action, {
+    bool destructive = false,
+  }) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -114,8 +134,9 @@ class _ChatScreenState extends State<ChatScreen> {
         content: Text(body),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.l10n.t('common.cancel')),
+          ),
           FilledButton(
             style: destructive
                 ? FilledButton.styleFrom(backgroundColor: AppColors.error)
@@ -130,39 +151,53 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _onMenu(_MenuAction a, ConversationModel c) async {
-    final name = c.otherName(_me);
+    final l = context.l10n;
+    final name = l.m(c.otherName(_me));
     switch (a) {
       case _MenuAction.voiceCall:
-        await startVoiceCall(context,
-            requestId: c.requestId, calleeId: c.otherUid(_me), calleeName: name);
+        await startVoiceCall(
+          context,
+          requestId: c.requestId,
+          calleeId: c.otherUid(_me),
+          calleeName: name,
+        );
       case _MenuAction.call:
         final phone = c.otherSharedPhone(_me);
         if (phone == null) return;
         final ok = await launchUrl(Uri(scheme: 'tel', path: phone));
-        if (!ok) _snack('Could not open the dialer.');
+        if (!ok) _snack(l.t('chat.dialerFailed'));
       case _MenuAction.sharePhone:
         if (!await _confirm(
-            'Share your phone number?',
-            '$name will see your phone number in this chat and can call you. '
-                'This cannot be undone.',
-            'Share')) {
+          l.t('chat.shareTitle'),
+          l.t('chat.shareBody', {'name': name}),
+          l.t('chat.shareAction'),
+        )) {
           return;
         }
         await _run(() async {
           final shared = await _chat.sharePhoneNumber(c.id);
-          if (!shared) throw ServerActionException('ok', 'Your number is already shared.');
-        }, 'Phone number shared.');
+          if (!shared) {
+            throw ServerActionException('ok', l.t('chat.alreadyShared'));
+          }
+        }, l.t('chat.shared'));
       case _MenuAction.block:
         if (!await _confirm(
-            'Block $name?',
-            'Neither of you will be able to send messages in this chat until you unblock.',
-            'Block',
-            destructive: true)) {
+          l.t('chat.blockTitle', {'name': name}),
+          l.t('chat.blockBody'),
+          l.t('chat.block'),
+          destructive: true,
+        )) {
           return;
         }
-        await _run(() => _chat.block(c.id), '$name blocked.');
+        await _run(
+          () => _chat.block(c.id),
+          l.t('chat.blocked', {'name': name}),
+        );
       case _MenuAction.unblock:
-        await _run(() => _chat.unblock(c.id), '$name unblocked.');
+        await _run(
+          () => _chat.unblock(c.id),
+          l.t('chat.unblocked', {'name': name}),
+        );
       case _MenuAction.report:
         final result = await showDialog<(String, String)>(
           context: context,
@@ -170,12 +205,16 @@ class _ChatScreenState extends State<ChatScreen> {
         );
         if (result == null) return;
         await _run(
-            () => _chat.report(c.id, reason: result.$1, details: result.$2),
-            'Report sent. Our team will review it.');
+          () => _chat.report(c.id, reason: result.$1, details: result.$2),
+          l.t('chat.reportSent'),
+        );
       case _MenuAction.viewRequest:
         if (!mounted) return;
-        Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => RequestTrackingScreen(requestId: c.requestId)));
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => RequestTrackingScreen(requestId: c.requestId),
+          ),
+        );
     }
   }
 
@@ -185,16 +224,24 @@ class _ChatScreenState extends State<ChatScreen> {
       stream: _conversation,
       builder: (context, snap) {
         final c = snap.data;
+        final l = context.l10n;
         if (snap.hasError) {
-          return _scaffold(const _Centered(
-              icon: Icons.error_outline, text: 'Could not load this chat.'));
+          return _scaffold(
+            _Centered(
+              icon: Icons.error_outline,
+              text: l.t('chat.loadOneFailed'),
+            ),
+          );
         }
         if (c == null) {
-          return _scaffold(snap.connectionState == ConnectionState.waiting
-              ? const Center(child: CircularProgressIndicator())
-              : const _Centered(
-                  icon: Icons.chat_bubble_outline,
-                  text: 'This chat is not available yet. It opens once a donor accepts the request.'));
+          return _scaffold(
+            snap.connectionState == ConnectionState.waiting
+                ? const Center(child: CircularProgressIndicator())
+                : _Centered(
+                    icon: Icons.chat_bubble_outline,
+                    text: l.t('chat.notAvailable'),
+                  ),
+          );
         }
         _maybeMarkRead(c);
         return Scaffold(
@@ -203,14 +250,18 @@ class _ChatScreenState extends State<ChatScreen> {
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(c.otherName(_me), overflow: TextOverflow.ellipsis),
+                Text(l.m(c.otherName(_me)), overflow: TextOverflow.ellipsis),
                 Text(
                   [
-                    if (c.preAccept) 'Not accepted yet',
-                    if (c.requestBloodGroup.isNotEmpty) '${c.requestBloodGroup} request',
+                    if (c.preAccept) l.t('chat.notAcceptedYetTitle'),
+                    if (c.requestBloodGroup.isNotEmpty)
+                      l.t('chat.groupRequest', {'group': c.requestBloodGroup}),
                     if (c.hospitalName.isNotEmpty) c.hospitalName,
                   ].join(' · '),
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.normal,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ],
@@ -219,27 +270,47 @@ class _ChatScreenState extends State<ChatScreen> {
               // In-app voice call (Agora); the phone dialer stays in the menu.
               if (c.sendBlockedReason(_me) == null)
                 IconButton(
-                  tooltip: 'Voice call',
+                  tooltip: l.t('call.voiceCall'),
                   icon: const Icon(Icons.call),
                   onPressed: () => _onMenu(_MenuAction.voiceCall, c),
                 ),
               PopupMenuButton<_MenuAction>(
+                tooltip: l.t('common.more'),
                 enabled: !_busy,
                 onSelected: (a) => _onMenu(a, c),
                 itemBuilder: (_) => [
                   if (c.otherSharedPhone(_me) != null)
                     PopupMenuItem(
-                        value: _MenuAction.call,
-                        child: Text('Call ${c.otherSharedPhone(_me)} (phone)')),
+                      value: _MenuAction.call,
+                      child: Text(
+                        l.t('chat.callPhone', {
+                          'phone': c.otherSharedPhone(_me),
+                        }),
+                      ),
+                    ),
                   if (!c.iSharedPhone(_me) && c.sendBlockedReason(_me) == null)
-                    const PopupMenuItem(
-                        value: _MenuAction.sharePhone, child: Text('Share my phone number')),
+                    PopupMenuItem(
+                      value: _MenuAction.sharePhone,
+                      child: Text(l.t('chat.shareMenu')),
+                    ),
                   if (c.blockedByMe(_me))
-                    const PopupMenuItem(value: _MenuAction.unblock, child: Text('Unblock'))
+                    PopupMenuItem(
+                      value: _MenuAction.unblock,
+                      child: Text(l.t('chat.unblock')),
+                    )
                   else
-                    const PopupMenuItem(value: _MenuAction.block, child: Text('Block')),
-                  const PopupMenuItem(value: _MenuAction.report, child: Text('Report')),
-                  const PopupMenuItem(value: _MenuAction.viewRequest, child: Text('View request')),
+                    PopupMenuItem(
+                      value: _MenuAction.block,
+                      child: Text(l.t('chat.block')),
+                    ),
+                  PopupMenuItem(
+                    value: _MenuAction.report,
+                    child: Text(l.t('chat.report')),
+                  ),
+                  PopupMenuItem(
+                    value: _MenuAction.viewRequest,
+                    child: Text(l.t('chat.viewRequest')),
+                  ),
                 ],
               ),
             ],
@@ -255,24 +326,32 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Widget _scaffold(Widget body) =>
-      Scaffold(appBar: AppBar(title: const Text('Chat')), body: body);
+  Widget _scaffold(Widget body) => Scaffold(
+    appBar: AppBar(title: Text(context.l10n.t('chat.open'))),
+    body: body,
+  );
 
   Widget _messageList(ConversationModel c) {
     return StreamBuilder<List<ChatMessage>>(
       stream: _messages,
       builder: (context, snap) {
         if (snap.hasError) {
-          return const _Centered(icon: Icons.error_outline, text: 'Could not load messages.');
+          return _Centered(
+            icon: Icons.error_outline,
+            text: context.l10n.t('chat.messagesFailed'),
+          );
         }
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        if (!snap.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
         final msgs = snap.data!;
         _autoScroll(msgs);
         if (msgs.isEmpty) {
           return _Centered(
             icon: Icons.forum_outlined,
-            text: 'Say hello to ${c.otherName(_me)}. Coordinate the donation here; '
-                'tap the phone icon for an in-app voice call (your number stays private).',
+            text: context.l10n.t('chat.sayHello', {
+              'name': context.l10n.m(c.otherName(_me)),
+            }),
           );
         }
         return ListView.builder(
@@ -307,11 +386,19 @@ class _ChatScreenState extends State<ChatScreen> {
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              const Icon(Icons.lock_outline, size: 18, color: AppColors.textSecondary),
+              const ExcludeSemantics(
+                child: Icon(
+                  Icons.lock_outline,
+                  size: 18,
+                  color: AppColors.textSecondary,
+                ),
+              ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(reason,
-                    style: const TextStyle(color: AppColors.textSecondary)),
+                child: Text(
+                  context.l10n.m(reason),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
               ),
             ],
           ),
@@ -321,7 +408,7 @@ class _ChatScreenState extends State<ChatScreen> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 8, 8),
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 8),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -332,8 +419,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 maxLines: 5,
                 maxLength: maxChatMessageLength,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Message',
+                decoration: InputDecoration(
+                  labelText: context.l10n.t('chat.messageLabel'),
                   counterText: '',
                   border: OutlineInputBorder(),
                   isDense: true,
@@ -343,11 +430,14 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             const SizedBox(width: 4),
             IconButton.filled(
-              tooltip: 'Send',
+              tooltip: context.l10n.t('common.send'),
               onPressed: _sending ? null : _send,
               icon: _sending
                   ? const SizedBox(
-                      width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                   : const Icon(Icons.send),
             ),
           ],
@@ -358,7 +448,12 @@ class _ChatScreenState extends State<ChatScreen> {
 }
 
 class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message, required this.mine, this.tick, this.onCall});
+  const _MessageBubble({
+    required this.message,
+    required this.mine,
+    this.tick,
+    this.onCall,
+  });
 
   final ChatMessage message;
   final bool mine;
@@ -372,29 +467,47 @@ class _MessageBubble extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Center(
-          child: Text(m.text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          child: Text(
+            m.text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
       );
     }
     final bg = mine ? AppColors.primaryRed : AppColors.backgroundLight;
     final fg = mine ? Colors.white : AppColors.textPrimary;
-    final time = m.createdAt == null ? '' : DateFormat('h:mm a').format(m.createdAt!.toLocal());
+    final l = context.l10n;
+    final time = m.createdAt == null
+        ? ''
+        : DateFormat('h:mm a', l.localeName).format(m.createdAt!.toLocal());
     Widget content;
     if (m.type == ChatMessageType.phoneShare) {
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(mine ? 'You shared your phone number' : 'Shared their phone number',
-              style: TextStyle(color: fg, fontSize: 12)),
+          Text(
+            l.t(mine ? 'chat.youSharedPhone' : 'chat.theySharedPhone'),
+            style: TextStyle(color: fg, fontSize: 12),
+          ),
           const SizedBox(height: 2),
-          Text(m.text, style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 16)),
+          Text(
+            m.text,
+            textDirection: TextDirection.ltr,
+            style: TextStyle(
+              color: fg,
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+            ),
+          ),
           if (onCall != null)
             TextButton.icon(
               onPressed: onCall,
               icon: const Icon(Icons.call, size: 18),
-              label: const Text('Call'),
+              label: Text(l.t('common.call')),
             ),
         ],
       );
@@ -402,31 +515,44 @@ class _MessageBubble extends StatelessWidget {
       content = Text(m.text, style: TextStyle(color: fg, fontSize: 15));
     }
     return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      alignment: mine
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.78,
+        ),
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 3),
-          padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 10, 6),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(14),
-              topRight: const Radius.circular(14),
-              bottomLeft: Radius.circular(mine ? 14 : 4),
-              bottomRight: Radius.circular(mine ? 4 : 14),
+            borderRadius: BorderRadiusDirectional.only(
+              topStart: const Radius.circular(14),
+              topEnd: const Radius.circular(14),
+              bottomStart: Radius.circular(mine ? 14 : 4),
+              bottomEnd: Radius.circular(mine ? 4 : 14),
             ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Align(alignment: Alignment.centerLeft, child: content),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: content,
+              ),
               const SizedBox(height: 2),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(time, style: TextStyle(fontSize: 11, color: fg.withValues(alpha: 0.75))),
+                  Text(
+                    time,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: fg.withValues(alpha: 0.9),
+                    ),
+                  ),
                   if (tick != null) ...[
                     const SizedBox(width: 4),
                     _TickIcon(tick: tick!, color: fg),
@@ -448,13 +574,29 @@ class _TickIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     switch (tick) {
       case MessageTick.pending:
-        return Icon(Icons.schedule, size: 14, color: color.withValues(alpha: 0.75), semanticLabel: 'Sending');
+        return Icon(
+          Icons.schedule,
+          size: 14,
+          color: color.withValues(alpha: 0.75),
+          semanticLabel: l.t('chat.tick.sending'),
+        );
       case MessageTick.sent:
-        return Icon(Icons.done, size: 15, color: color.withValues(alpha: 0.75), semanticLabel: 'Sent');
+        return Icon(
+          Icons.done,
+          size: 15,
+          color: color.withValues(alpha: 0.75),
+          semanticLabel: l.t('chat.tick.sent'),
+        );
       case MessageTick.seen:
-        return Icon(Icons.done_all, size: 15, color: color, semanticLabel: 'Seen');
+        return Icon(
+          Icons.done_all,
+          size: 15,
+          color: color,
+          semanticLabel: l.t('chat.tick.seen'),
+        );
     }
   }
 }
@@ -479,8 +621,9 @@ class _ReportDialogState extends State<_ReportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return AlertDialog(
-      title: Text('Report ${widget.name}'),
+      title: Text(l.t('chat.reportTitle', {'name': widget.name})),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -493,7 +636,7 @@ class _ReportDialogState extends State<_ReportDialog> {
                   for (final e in chatReportReasons.entries)
                     RadioListTile<String>(
                       value: e.key,
-                      title: Text(e.value),
+                      title: Text(l.t('chat.reason.${e.key}')),
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                     ),
@@ -504,8 +647,8 @@ class _ReportDialogState extends State<_ReportDialog> {
               controller: _details,
               maxLength: 2000,
               maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Details (optional)',
+              decoration: InputDecoration(
+                labelText: l.t('chat.reportDetails'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -513,10 +656,13 @@ class _ReportDialogState extends State<_ReportDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.t('common.cancel')),
+        ),
         FilledButton(
           onPressed: () => Navigator.pop(context, (_reason, _details.text)),
-          child: const Text('Send report'),
+          child: Text(l.t('chat.sendReport')),
         ),
       ],
     );
@@ -536,11 +682,15 @@ class _Centered extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: AppColors.textLight),
+            ExcludeSemantics(
+              child: Icon(icon, size: 48, color: AppColors.textLight),
+            ),
             const SizedBox(height: 12),
-            Text(text,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.textSecondary)),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
           ],
         ),
       ),

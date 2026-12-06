@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../constants/app_colors.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/enum_labels.dart';
 import '../../models/blood_request_model.dart';
 import '../../models/commitment_model.dart';
 import '../../models/enums.dart';
@@ -33,7 +35,9 @@ class SosStatusScreen extends StatefulWidget {
 class _SosStatusScreenState extends State<SosStatusScreen> {
   final _functions = FunctionsService();
   final _firestore = FirestoreService();
-  late final Stream<Map<String, dynamic>?> _sos = _functions.streamSos(widget.sosId);
+  late final Stream<Map<String, dynamic>?> _sos = _functions.streamSos(
+    widget.sosId,
+  );
   String? _requestId;
   Stream<BloodRequestModel?>? _request;
   Stream<List<CommitmentModel>>? _commitments;
@@ -56,16 +60,19 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Cancel this SOS?'),
-        content: const Text(
-            'No more donors will be alerted, and the linked request is cancelled '
-            'if it is not fulfilled yet.'),
+        title: Text(ctx.l10n.t('sos.cancelTitle')),
+        content: Text(ctx.l10n.t('sos.cancelBody')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep SOS active')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.l10n.t('sos.keepActive')),
+          ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primaryDarkRed,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cancel SOS'),
+            child: Text(ctx.l10n.t('sos.cancel')),
           ),
         ],
       ),
@@ -73,14 +80,16 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
     if (ok != true || !mounted) return;
     setState(() => _resolving = true);
     final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
     try {
       await _functions.resolveSos(widget.sosId);
-      messenger.showSnackBar(const SnackBar(content: Text('SOS cancelled.')));
-    } on ServerActionException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
       messenger.showSnackBar(
-          const SnackBar(content: Text('Could not cancel the SOS. Please try again.')));
+        SnackBar(content: Text(l.t('sos.cancelledShort'))),
+      );
+    } on ServerActionException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(l.m(e.message))));
+    } catch (_) {
+      messenger.showSnackBar(SnackBar(content: Text(l.t('sos.cancelFailed'))));
     } finally {
       if (mounted) setState(() => _resolving = false);
     }
@@ -89,20 +98,21 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
   void _openRequest() {
     final id = _requestId;
     if (id == null) return;
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => RequestTrackingScreen(requestId: id),
-    ));
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => RequestTrackingScreen(requestId: id)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('SOS status'),
+        title: Text(l.t('sos.statusTitle')),
         backgroundColor: AppColors.primaryDarkRed,
         actions: [
           IconButton(
-            tooltip: 'Call 1122',
+            tooltip: l.t('sos.call1122'),
             onPressed: () => callEmergency1122(context),
             icon: const Icon(Icons.phone_in_talk),
           ),
@@ -112,15 +122,15 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
         stream: _sos,
         builder: (context, sosSnap) {
           if (sosSnap.hasError) {
-            return _centerText(Icons.error_outline,
-                'Could not load the SOS status. Check your connection.');
+            return _centerText(Icons.error_outline, l.t('sos.loadError'));
           }
-          if (!sosSnap.hasData && sosSnap.connectionState == ConnectionState.waiting) {
+          if (!sosSnap.hasData &&
+              sosSnap.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
           final sos = sosSnap.data;
           if (sos == null) {
-            return _centerText(Icons.search_off, 'This SOS no longer exists.');
+            return _centerText(Icons.search_off, l.t('sos.gone'));
           }
           _bindRequest(sos['requestId'] as String?);
           return StreamBuilder<BloodRequestModel?>(
@@ -136,30 +146,57 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
     );
   }
 
-  Widget _body(Map<String, dynamic> sos, BloodRequestModel? r, List<CommitmentModel> commitments) {
+  Widget _body(
+    Map<String, dynamic> sos,
+    BloodRequestModel? r,
+    List<CommitmentModel> commitments,
+  ) {
     final active = (sos['status'] ?? 'active') == 'active';
     // Only the SOS owner may cancel it (server enforces this too).
-    final isOwner = sos['requesterId'] == FirebaseAuth.instance.currentUser?.uid;
+    final isOwner =
+        sos['requesterId'] == FirebaseAuth.instance.currentUser?.uid;
     final radius = sosCurrentRadiusKm(sos['radiusStepKm']);
     final notified = (sos['notifiedDonorIds'] as List?)?.length ?? 0;
     final createdAt = parseDate(sos['createdAt']);
     final responding = commitments.where((c) => c.isActive).length;
-    final completed = commitments.where((c) => c.commitmentStatus == CommitmentStatus.completed).length;
-    final unitsNeeded = r?.unitsNeeded ?? (sos['unitsNeeded'] as num?)?.toInt() ?? 1;
+    final completed = commitments
+        .where((c) => c.commitmentStatus == CommitmentStatus.completed)
+        .length;
+    final unitsNeeded =
+        r?.unitsNeeded ?? (sos['unitsNeeded'] as num?)?.toInt() ?? 1;
     final unitsDone = r?.unitsFulfilled ?? completed;
     final fulfilled = r?.requestStatus == RequestStatus.fulfilled;
     final lat = (sos['lat'] as num?)?.toDouble() ?? r?.hospitalLat;
     final lng = (sos['lng'] as num?)?.toDouble() ?? r?.hospitalLng;
 
+    final l = context.l10n;
     final steps = <_Step>[
-      _Step('SOS sent',
-          createdAt == null ? 'Just now' : DateFormat('h:mm a').format(createdAt), true),
-      _Step('Alerting donors within $radius km',
-          notified == 0 ? 'Looking for compatible donors…' : '$notified donor${notified == 1 ? '' : 's'} alerted', true),
-      _Step('Donors responding',
-          responding == 0 ? 'Waiting for a donor to accept' : '$responding donor${responding == 1 ? '' : 's'} on the way',
-          responding > 0 || unitsDone > 0),
-      _Step('Blood received', '$unitsDone of $unitsNeeded unit${unitsNeeded == 1 ? '' : 's'}', fulfilled),
+      _Step(
+        l.t('sos.step.sent'),
+        createdAt == null
+            ? l.t('common.justNow')
+            : DateFormat('h:mm a', l.localeName).format(createdAt),
+        true,
+      ),
+      _Step(
+        l.t('sos.step.alerting', {'km': radius}),
+        notified == 0
+            ? l.t('sos.step.looking')
+            : l.tp('sos.step.alerted', notified),
+        true,
+      ),
+      _Step(
+        l.t('sos.step.responding'),
+        responding == 0
+            ? l.t('sos.step.waiting')
+            : l.tp('sos.step.onTheWay', responding),
+        responding > 0 || unitsDone > 0,
+      ),
+      _Step(
+        l.t('sos.step.received'),
+        l.tp('sos.unitsOf', unitsNeeded, {'done': unitsDone}),
+        fulfilled,
+      ),
     ];
 
     return ListView(
@@ -171,14 +208,30 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                Icon(active ? Icons.sos : Icons.check_circle, color: Colors.white, size: 40),
+                ExcludeSemantics(
+                  child: Icon(
+                    active ? Icons.sos : Icons.check_circle,
+                    color: Colors.white,
+                    size: 40,
+                  ),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(active ? 'SOS active' : (fulfilled ? 'SOS fulfilled' : 'SOS closed'),
-                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                      Text(
+                        l.t(
+                          active
+                              ? 'sos.active'
+                              : (fulfilled ? 'sos.fulfilled' : 'sos.closed'),
+                        ),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       Text(
                         '${sos['bloodGroup'] ?? r?.bloodGroup ?? ''} · ${r?.hospitalName ?? ''}',
                         style: const TextStyle(color: Colors.white),
@@ -192,32 +245,48 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
         ),
         const SizedBox(height: 12),
         if (active) ...[
-          Text('Search radius', style: Theme.of(context).textTheme.titleSmall),
+          Text(
+            l.t('sos.searchRadius'),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
           const SizedBox(height: 6),
           Row(
             children: [
               for (final km in sosRadiusStagesKm)
                 Expanded(
                   child: Container(
-                    margin: const EdgeInsets.only(right: 4),
+                    margin: const EdgeInsetsDirectional.only(end: 4),
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: km <= radius ? AppColors.primaryRed : Colors.grey.shade200,
+                      color: km <= radius
+                          ? AppColors.primaryRed
+                          : Colors.grey.shade200,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Text('$km km',
-                        style: TextStyle(
-                            color: km <= radius ? Colors.white : AppColors.textSecondary,
-                            fontWeight: FontWeight.w600)),
+                    child: Text(
+                      l.t('common.km', {'km': km}),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: km <= radius
+                            ? Colors.white
+                            : Colors.grey.shade800,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
             ],
           ),
-          const Padding(
-            padding: EdgeInsets.only(top: 4),
-            child: Text('The radius widens every 5 minutes while the SOS is active.',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 4),
+            child: Text(
+              l.t('sos.radiusNote'),
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
           const SizedBox(height: 12),
         ],
@@ -239,26 +308,42 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('$unitsDone of $unitsNeeded units received',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(
+                  l.tp('sos.unitsReceived', unitsNeeded, {'done': unitsDone}),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
                 const SizedBox(height: 8),
                 LinearProgressIndicator(
-                  value: unitsNeeded == 0 ? 0 : (unitsDone / unitsNeeded).clamp(0, 1).toDouble(),
+                  value: unitsNeeded == 0
+                      ? 0
+                      : (unitsDone / unitsNeeded).clamp(0, 1).toDouble(),
                   minHeight: 10,
                   color: AppColors.success,
                   backgroundColor: Colors.grey.shade200,
                 ),
                 if (commitments.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  for (final c in commitments.where((c) => c.isActive || c.commitmentStatus == CommitmentStatus.completed))
+                  for (final c in commitments.where(
+                    (c) =>
+                        c.isActive ||
+                        c.commitmentStatus == CommitmentStatus.completed,
+                  ))
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: BloodGroupBadge(bloodGroup: c.donorBloodGroup, size: 32),
-                      title: Text(c.donorName.isEmpty ? 'Donor' : c.donorName),
-                      subtitle: Text(c.commitmentStatus == CommitmentStatus.awaitingConfirmation
-                          ? 'Ready – confirm in request details'
-                          : c.commitmentStatus.value.replaceAll('_', ' ')),
+                      leading: BloodGroupBadge(
+                        bloodGroup: c.donorBloodGroup,
+                        size: 32,
+                      ),
+                      title: Text(
+                        c.donorName.isEmpty ? l.t('sos.donor') : c.donorName,
+                      ),
+                      subtitle: Text(
+                        c.commitmentStatus ==
+                                CommitmentStatus.awaitingConfirmation
+                            ? l.t('sos.readyConfirm')
+                            : l.commitmentStatus(c.commitmentStatus),
+                      ),
                     ),
                 ],
               ],
@@ -274,7 +359,7 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           onPressed: _requestId == null ? null : _openRequest,
           icon: const Icon(Icons.assignment_outlined),
-          label: const Text('Open request details'),
+          label: Text(l.t('sos.openRequest')),
         ),
         const SizedBox(height: 8),
         if (active && isOwner)
@@ -285,9 +370,13 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
             ),
             onPressed: _resolving ? null : _resolve,
             icon: _resolving
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 : const Icon(Icons.cancel_outlined),
-            label: const Text('Cancel SOS'),
+            label: Text(l.t('sos.cancel')),
           ),
         const SizedBox(height: 24),
       ],
@@ -295,18 +384,20 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
   }
 
   Widget _centerText(IconData icon, String text) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 48, color: AppColors.textSecondary),
-              const SizedBox(height: 12),
-              Text(text, textAlign: TextAlign.center),
-            ],
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExcludeSemantics(
+            child: Icon(icon, size: 48, color: AppColors.textSecondary),
           ),
-        ),
-      );
+          const SizedBox(height: 12),
+          Text(text, textAlign: TextAlign.center),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Step {
@@ -324,32 +415,51 @@ class _TimelineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = step.done ? AppColors.success : Colors.grey.shade400;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: 48,
-            child: Column(
-              children: [
-                Icon(step.done ? Icons.check_circle : Icons.radio_button_unchecked, color: color),
-                if (!isLast) Expanded(child: Container(width: 2, color: color)),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 16, right: 12),
+    return MergeSemantics(
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 48,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(step.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(step.subtitle, style: const TextStyle(color: AppColors.textSecondary)),
+                  Icon(
+                    step.done
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    color: color,
+                    semanticLabel: context.l10n.t(
+                      step.done ? 'sos.step.done' : 'sos.step.notDone',
+                    ),
+                  ),
+                  if (!isLast)
+                    Expanded(child: Container(width: 2, color: color)),
                 ],
               ),
             ),
-          ),
-        ],
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 16, end: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      step.title,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      step.subtitle,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

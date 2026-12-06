@@ -138,11 +138,11 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(first.isEmpty ? 'Hello!' : 'Hello, $first!',
+                  Text(first.isEmpty ? context.l10n.t('rx.hello') : context.l10n.t('rx.helloName', {'name': first}),
                       style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
-                  const Text('Find blood donors quickly and track your requests.',
-                      style: TextStyle(color: Colors.white70)),
+                  Text(context.l10n.t('rx.tagline'),
+                      style: const TextStyle(color: Colors.white70)),
                 ],
               ),
             );
@@ -154,24 +154,24 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: _openSos,
-            child: const Padding(
-              padding: EdgeInsets.all(16),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  Icon(Icons.sos, color: Colors.white, size: 40),
-                  SizedBox(width: 16),
+                  const Icon(Icons.sos, color: Colors.white, size: 40),
+                  const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Need help urgently?',
-                            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                        Text('Send an SOS to nearby compatible donors',
-                            style: TextStyle(color: Colors.white70)),
+                        Text(context.l10n.t('rx.sosTitle'),
+                            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                        Text(context.l10n.t('rx.sosSubtitle'),
+                            style: const TextStyle(color: Colors.white70)),
                       ],
                     ),
                   ),
-                  Icon(Icons.chevron_right, color: Colors.white),
+                  const Icon(Icons.chevron_right, color: Colors.white),
                 ],
               ),
             ),
@@ -183,7 +183,7 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
             Expanded(
               child: _ActionCard(
                 icon: Icons.add_circle_outline,
-                title: 'Create blood request',
+                title: context.l10n.t('rx.createRequest'),
                 onTap: _openForm,
               ),
             ),
@@ -191,7 +191,7 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
             Expanded(
               child: _ActionCard(
                 icon: Icons.person_search_outlined,
-                title: 'Find nearby donors',
+                title: context.l10n.t('rx.findDonors'),
                 onTap: () => _goTab(2),
               ),
             ),
@@ -201,19 +201,19 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
         Row(
           children: [
             Expanded(
-              child: Text('Active requests',
+              child: Text(context.l10n.t('rx.activeRequests'),
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
             ),
-            TextButton(onPressed: () => _goTab(1), child: const Text('See all')),
+            TextButton(onPressed: () => _goTab(1), child: Text(context.l10n.t('common.viewAll'))),
           ],
         ),
         StreamBuilder<List<BloodRequestModel>>(
           stream: _myRequests,
           builder: (context, snap) {
             if (snap.hasError) {
-              return const _EmptyState(
+              return _EmptyState(
                 icon: Icons.error_outline,
-                text: 'Could not load your requests. Check your connection.',
+                text: context.l10n.t('rx.loadError'),
               );
             }
             if (!snap.hasData) {
@@ -229,8 +229,8 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
             if (active.isEmpty) {
               return _EmptyState(
                 icon: Icons.bloodtype_outlined,
-                text: 'No active requests.',
-                action: TextButton(onPressed: _openForm, child: const Text('Create a request')),
+                text: context.l10n.t('rx.noActive'),
+                action: TextButton(onPressed: _openForm, child: Text(context.l10n.t('rx.createARequest'))),
               );
             }
             return Column(
@@ -251,9 +251,9 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
       stream: _myRequests,
       builder: (context, snap) {
         if (snap.hasError) {
-          return const _EmptyState(
+          return _EmptyState(
             icon: Icons.error_outline,
-            text: 'Could not load your requests. Check your connection.',
+            text: context.l10n.t('rx.loadError'),
           );
         }
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
@@ -262,17 +262,17 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
           return Center(
             child: _EmptyState(
               icon: Icons.assignment_outlined,
-              text: "You haven't created any blood requests yet.",
+              text: context.l10n.t('rx.noRequests'),
               action: FilledButton.icon(
                 onPressed: _openForm,
                 icon: const Icon(Icons.add),
-                label: const Text('Create blood request'),
+                label: Text(context.l10n.t('rx.createRequest')),
               ),
             ),
           );
         }
         return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 96),
           itemCount: list.length,
           itemBuilder: (_, i) => _RequestCard(request: list[i], onTap: () => _openRequest(list[i].id)),
         );
@@ -320,6 +320,7 @@ class _RequestCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = request;
+    final l = context.l10n;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
@@ -327,7 +328,7 @@ class _RequestCard extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         leading: BloodGroupBadge(bloodGroup: r.bloodGroup, size: 44),
         title: Text(
-          '${r.patientName.isEmpty ? 'Request' : r.patientName}${r.isSos ? ' · SOS' : ''}',
+          '${r.patientName.isEmpty ? l.t('rx.request') : r.patientName}${r.isSos ? ' · SOS' : ''}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -336,7 +337,11 @@ class _RequestCard extends StatelessWidget {
           children: [
             Text(r.hospitalName, maxLines: 1, overflow: TextOverflow.ellipsis),
             Text(
-              '${r.unitsFulfilled}/${r.unitsNeeded} units · by ${DateFormat('d MMM, h:mm a').format(r.requiredBy)}',
+              l.t('rx.unitsBy', {
+                'done': r.unitsFulfilled,
+                'needed': r.unitsNeeded,
+                'date': DateFormat('d MMM, h:mm a', l.localeName).format(r.requiredBy),
+              }),
               style: const TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 4),
@@ -362,9 +367,9 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 48, color: AppColors.textSecondary),
+          ExcludeSemantics(child: Icon(icon, size: 48, color: AppColors.textSecondary)),
           const SizedBox(height: 8),
-          Text(text, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textSecondary)),
+          Text(text, textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
           if (action != null) ...[const SizedBox(height: 12), action!],
         ],
       ),

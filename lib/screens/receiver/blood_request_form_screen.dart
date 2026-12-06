@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 
 import '../../constants/app_colors.dart';
 import '../../constants/app_constants.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/enum_labels.dart';
 import '../../models/blood_request_model.dart';
 import '../../models/enums.dart';
 import '../../services/auth_service.dart';
@@ -104,19 +106,19 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
       initialDate: _requiredBy.isAfter(now) ? _requiredBy : now,
       firstDate: DateTime(now.year, now.month, now.day),
       lastDate: now.add(const Duration(days: 60)),
-      helpText: 'Blood needed by (date)',
+      helpText: context.l10n.t('requestForm.neededByDate'),
     );
     if (!mounted || date == null) return;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(_requiredBy),
-      helpText: 'Blood needed by (time)',
+      helpText: context.l10n.t('requestForm.neededByTime'),
     );
     if (!mounted || time == null) return;
     final picked = RequestFormRules.combine(date, time.hour, time.minute);
     setState(() {
       _requiredBy = picked;
-      _requiredByError = RequestFormRules.validateRequiredBy(picked);
+      _requiredByError = context.l10n.msg(RequestFormRules.validateRequiredBy(picked));
     });
   }
 
@@ -124,15 +126,15 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
     if (_submitting) return;
     setState(() {
       _submitError = null;
-      _hospitalError = _hospital == null ? 'Choose the hospital on the map' : null;
-      _requiredByError = RequestFormRules.validateRequiredBy(_requiredBy);
+      _hospitalError = _hospital == null ? context.l10n.t('requestForm.chooseHospitalError') : null;
+      _requiredByError = context.l10n.msg(RequestFormRules.validateRequiredBy(_requiredBy));
     });
     final formOk = _formKey.currentState?.validate() ?? false;
     if (!formOk || _hospitalError != null || _requiredByError != null) return;
 
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
-      setState(() => _submitError = 'Please sign in again.');
+      setState(() => _submitError = context.l10n.t('requestForm.signInAgain'));
       return;
     }
     final hospital = _hospital!;
@@ -163,26 +165,23 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
       if (!mounted) return;
       _submitted = true;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_urgency.needsReview
-            ? 'Request created. An admin will review it before donors are alerted.'
-            : 'Request created. Nearby compatible donors will be alerted.'),
+        content: Text(context.l10n.t(_urgency.needsReview
+            ? 'requestForm.createdReview'
+            : 'requestForm.created')),
       ));
       Navigator.of(context).pushReplacement(MaterialPageRoute(
         builder: (_) => RequestTrackingScreen(requestId: id),
       ));
     } on FirestoreServiceException catch (e) {
-      if (mounted) setState(() => _submitError = e.message);
+      if (mounted) setState(() => _submitError = context.l10n.m(e.message));
     } on FirebaseException catch (e) {
       if (!mounted) return;
       setState(() => _submitError = e.code == 'permission-denied'
-          ? 'The request was refused. Check that the deadline is in the future '
-              'and your account is active.'
-          : 'Could not save the request (${e.code}). Check your connection and '
-              'try again — retrying will not create a duplicate.');
+          ? context.l10n.t('requestForm.refused')
+          : context.l10n.t('requestForm.saveFailed', {'code': e.code}));
     } catch (_) {
       if (mounted) {
-        setState(() => _submitError =
-            'Something went wrong. Please try again — retrying will not create a duplicate.');
+        setState(() => _submitError = context.l10n.t('requestForm.genericError'));
       }
     } finally {
       if (mounted && !_submitted) setState(() => _submitting = false);
@@ -192,23 +191,25 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l = context.l10n;
+    String? tr(String? e) => l.msg(e);
     return Scaffold(
-      appBar: AppBar(title: const Text('Create blood request')),
+      appBar: AppBar(title: Text(l.t('rx.createRequest'))),
       body: SafeArea(
         child: Form(
           key: _formKey,
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              _section('Patient'),
+              _section(l.t('requestForm.patient')),
               TextFormField(
                 controller: _patientNameCtrl,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                  labelText: 'Patient name',
-                  prefixIcon: Icon(Icons.person_outline),
+                decoration: InputDecoration(
+                  labelText: l.t('requestForm.patientName'),
+                  prefixIcon: const Icon(Icons.person_outline),
                 ),
-                validator: RequestFormRules.validatePatientName,
+                validator: (v) => tr(RequestFormRules.validatePatientName(v)),
               ),
               const SizedBox(height: 12),
               Row(
@@ -218,8 +219,8 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
                     child: TextFormField(
                       controller: _ageCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Age'),
-                      validator: RequestFormRules.validateAge,
+                      decoration: InputDecoration(labelText: l.t('requestForm.age')),
+                      validator: (v) => tr(RequestFormRules.validateAge(v)),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -227,11 +228,11 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
                     flex: 2,
                     child: DropdownButtonFormField<String>(
                       initialValue: _gender,
-                      decoration: const InputDecoration(labelText: 'Gender'),
-                      items: const [
-                        DropdownMenuItem(value: 'Male', child: Text('Male')),
-                        DropdownMenuItem(value: 'Female', child: Text('Female')),
-                        DropdownMenuItem(value: 'Other', child: Text('Other')),
+                      decoration: InputDecoration(labelText: l.t('requestForm.gender')),
+                      items: [
+                        DropdownMenuItem(value: 'Male', child: Text(l.t('requestForm.gender.male'))),
+                        DropdownMenuItem(value: 'Female', child: Text(l.t('requestForm.gender.female'))),
+                        DropdownMenuItem(value: 'Other', child: Text(l.t('requestForm.gender.other'))),
                       ],
                       onChanged: (v) => setState(() => _gender = v ?? 'Male'),
                     ),
@@ -239,29 +240,29 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
                 ],
               ),
               const SizedBox(height: 20),
-              _section('Blood needed'),
+              _section(l.t('requestForm.bloodNeeded')),
               DropdownButtonFormField<String>(
                 initialValue: _bloodGroup,
-                decoration: const InputDecoration(
-                  labelText: 'Blood group',
-                  prefixIcon: Icon(Icons.bloodtype_outlined),
+                decoration: InputDecoration(
+                  labelText: l.t('signup.bloodGroup'),
+                  prefixIcon: const Icon(Icons.bloodtype_outlined),
                 ),
                 items: [
                   for (final g in AppConstants.bloodGroups)
                     DropdownMenuItem(value: g, child: Text(g)),
                 ],
                 onChanged: (v) => setState(() => _bloodGroup = v),
-                validator: (v) => v == null ? 'Choose a blood group' : null,
+                validator: (v) => v == null ? l.t('requestForm.chooseBloodGroup') : null,
               ),
               const SizedBox(height: 16),
-              Text('Units needed', style: theme.textTheme.bodyMedium),
+              Text(l.t('requestForm.unitsNeeded'), style: theme.textTheme.bodyMedium),
               const SizedBox(height: 4),
               UnitsStepper(
                 value: _units,
                 onChanged: (v) => setState(() => _units = v),
               ),
               const SizedBox(height: 16),
-              Text('Urgency', style: theme.textTheme.bodyMedium),
+              Text(l.t('requestForm.urgency'), style: theme.textTheme.bodyMedium),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
@@ -269,7 +270,7 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
                 children: [
                   for (final u in Urgency.values)
                     ChoiceChip(
-                      label: Text(u.label),
+                      label: Text(l.urgency(u)),
                       selected: _urgency == u,
                       selectedColor: urgencyColor(u).withValues(alpha: 0.2),
                       onSelected: (_) => setState(() => _urgency = u),
@@ -278,22 +279,20 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
               ),
               if (_urgency.needsReview)
                 Padding(
-                  padding: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsetsDirectional.only(top: 8),
                   child: _InfoBanner(
                     icon: Icons.admin_panel_settings_outlined,
                     color: AppColors.warning,
-                    text: '${_urgency.label} requests are reviewed by an admin '
-                        'before donors are alerted (usually within 2 hours). '
-                        'For a life-threatening emergency use SOS instead.',
+                    text: l.t('requestForm.reviewNote', {'urgency': l.urgency(_urgency)}),
                   ),
                 ),
               const SizedBox(height: 20),
-              _section('Where and when'),
+              _section(l.t('requestForm.whereWhen')),
               _PickerTile(
                 icon: Icons.local_hospital_outlined,
-                title: _hospital?.name ?? 'Choose hospital on map',
+                title: _hospital?.name ?? l.t('requestForm.chooseHospital'),
                 subtitle: _hospital == null
-                    ? 'Search, tap the map or use your location'
+                    ? l.t('requestForm.chooseHospitalHint')
                     : (_hospital!.address.isEmpty
                         ? '${_hospital!.lat.toStringAsFixed(4)}, ${_hospital!.lng.toStringAsFixed(4)}'
                         : _hospital!.address),
@@ -303,35 +302,38 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
               const SizedBox(height: 12),
               _PickerTile(
                 icon: Icons.schedule,
-                title: 'Needed by ${DateFormat('EEE d MMM, h:mm a').format(_requiredBy)}',
-                subtitle: 'Tap to change date and time',
+                title: l.t('requestForm.neededBy', {
+                  'date': DateFormat('EEE d MMM, h:mm a', l.localeName).format(_requiredBy),
+                }),
+                subtitle: l.t('requestForm.changeDateTime'),
                 error: _requiredByError,
                 onTap: _pickRequiredBy,
               ),
               const SizedBox(height: 20),
-              _section('Contact'),
+              _section(l.t('requestForm.contact')),
               TextFormField(
                 controller: _phoneCtrl,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Contact phone',
+                decoration: InputDecoration(
+                  labelText: l.t('requestForm.contactPhone'),
                   hintText: '03XXXXXXXXX',
-                  prefixIcon: Icon(Icons.phone_outlined),
-                  helperText: 'Shared only with donors who commit to donate',
+                  prefixIcon: const Icon(Icons.phone_outlined),
+                  helperText: l.t('requestForm.contactPhoneHelper'),
+                  helperMaxLines: 2,
                 ),
-                validator: Validators.validatePhone,
+                validator: (v) => tr(Validators.validatePhone(v)),
               ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _notesCtrl,
                 maxLines: 3,
                 maxLength: RequestFormRules.maxNotesLength,
-                decoration: const InputDecoration(
-                  labelText: 'Notes (optional)',
-                  hintText: 'Ward, bed number, reason…',
+                decoration: InputDecoration(
+                  labelText: l.t('requestForm.notes'),
+                  hintText: l.t('requestForm.notesHint'),
                   alignLabelWithHint: true,
                 ),
-                validator: RequestFormRules.validateNotes,
+                validator: (v) => tr(RequestFormRules.validateNotes(v)),
               ),
               if (_submitError != null) ...[
                 const SizedBox(height: 8),
@@ -355,7 +357,7 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
                             strokeWidth: 2, color: Colors.white),
                       )
                     : const Icon(Icons.send),
-                label: Text(_submitting ? 'Submitting…' : 'Submit request'),
+                label: Text(l.t(_submitting ? 'requestForm.submitting' : 'requestForm.submit')),
               ),
               const SizedBox(height: 24),
             ],
@@ -366,7 +368,7 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
   }
 
   Widget _section(String title) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsetsDirectional.only(bottom: 10),
         child: Text(title,
             style: Theme.of(context)
                 .textTheme
@@ -398,17 +400,18 @@ class UnitsStepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final min = AppConstants.minUnitsPerRequest;
     final max = AppConstants.maxUnitsPerRequest;
+    final l = context.l10n;
     return Row(
       children: [
         IconButton.outlined(
-          tooltip: 'Fewer units',
+          tooltip: l.t('requestForm.fewerUnits'),
           onPressed: value > min
               ? () => onChanged(RequestFormRules.clampUnits(value - 1))
               : null,
           icon: const Icon(Icons.remove),
         ),
-        SizedBox(
-          width: 72,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 72),
           child: Text(
             '$value',
             key: const ValueKey('units-value'),
@@ -420,14 +423,14 @@ class UnitsStepper extends StatelessWidget {
           ),
         ),
         IconButton.outlined(
-          tooltip: 'More units',
+          tooltip: l.t('requestForm.moreUnits'),
           onPressed: value < max
               ? () => onChanged(RequestFormRules.clampUnits(value + 1))
               : null,
           icon: const Icon(Icons.add),
         ),
         const SizedBox(width: 12),
-        Text(value == 1 ? 'unit (bag)' : 'units (bags)'),
+        Flexible(child: Text(l.t(value == 1 ? 'requestForm.unitBag' : 'requestForm.unitsBags'))),
       ],
     );
   }
@@ -450,15 +453,19 @@ class _PickerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasError = error != null;
+    final theme = Theme.of(context);
+    final errorColor = AppColors.readableOn(AppColors.error, theme.brightness);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Material(
-          color: AppColors.surfaceField,
+          color: theme.brightness == Brightness.dark
+              ? theme.colorScheme.surfaceContainerHighest
+              : AppColors.surfaceField,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
-                color: hasError ? AppColors.error : Colors.grey.shade400),
+                color: hasError ? errorColor : Colors.grey.shade400),
           ),
           child: ListTile(
             leading: Icon(icon),
@@ -470,9 +477,9 @@ class _PickerTile extends StatelessWidget {
         ),
         if (hasError)
           Padding(
-            padding: const EdgeInsets.only(left: 12, top: 6),
+            padding: const EdgeInsetsDirectional.only(start: 12, top: 6),
             child: Text(error!,
-                style: const TextStyle(color: AppColors.error, fontSize: 12)),
+                style: TextStyle(color: errorColor, fontSize: 12)),
           ),
       ],
     );
@@ -497,7 +504,7 @@ class _InfoBanner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: color, size: 20),
+          ExcludeSemantics(child: Icon(icon, color: color, size: 20)),
           const SizedBox(width: 8),
           Expanded(child: Text(text)),
         ],

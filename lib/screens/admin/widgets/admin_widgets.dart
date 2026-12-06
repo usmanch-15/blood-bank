@@ -2,7 +2,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../../constants/app_colors.dart';
+import '../../../l10n/app_localizations.dart';
+import '../../../l10n/strings_en.dart';
 import '../admin_logic.dart';
+
+/// Localised label for a known Firestore value (status, urgency, report
+/// type, role...) via `admin.value.<raw>`; unknown values are humanised.
+String adminValueLabel(BuildContext context, Object? raw) {
+  final key = 'admin.value.${raw ?? ''}';
+  return enStrings.containsKey(key) ? context.l10n.t(key) : humanize(raw);
+}
 
 /// Page header used by every admin section.
 class AdminPageHeader extends StatelessWidget {
@@ -27,7 +36,7 @@ class AdminPageHeader extends StatelessWidget {
             children: [
               Text(title, style: Theme.of(context).textTheme.headlineSmall),
               if (subtitle != null)
-                Text(subtitle!, style: const TextStyle(color: AppColors.textSecondary)),
+                Text(subtitle!, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ],
           ),
           Wrap(spacing: 8, runSpacing: 8, children: actions),
@@ -62,7 +71,7 @@ class StatTile extends StatelessWidget {
                     Text('${value ?? '—'}',
                         style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                     Text(label,
-                        style: const TextStyle(color: AppColors.textSecondary),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                         overflow: TextOverflow.ellipsis),
                   ],
                 ),
@@ -95,23 +104,23 @@ class AdminBarChart extends StatelessWidget {
           children: [
             Text(title, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 12),
-            if (rows.isEmpty) const Text('No data'),
+            if (rows.isEmpty) Text(context.l10n.t('admin.noData')),
             for (final r in rows)
               Semantics(
-                label: '${r.label}: ${r.value}',
+                label: '${humanizeLabels ? adminValueLabel(context, r.label) : r.label}: ${r.value}',
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Row(
                     children: [
                       SizedBox(
                         width: 130,
-                        child: Text(humanizeLabels ? humanize(r.label) : r.label,
+                        child: Text(humanizeLabels ? adminValueLabel(context, r.label) : r.label,
                             overflow: TextOverflow.ellipsis),
                       ),
                       Expanded(
                         child: LayoutBuilder(
                           builder: (_, c) => Align(
-                            alignment: Alignment.centerLeft,
+                            alignment: AlignmentDirectional.centerStart,
                             child: Container(
                               height: 16,
                               width: (c.maxWidth * r.fraction).clamp(2, c.maxWidth).toDouble(),
@@ -125,7 +134,7 @@ class AdminBarChart extends StatelessWidget {
                       ),
                       SizedBox(
                         width: 48,
-                        child: Text('${r.value}', textAlign: TextAlign.right),
+                        child: Text('${r.value}', textAlign: TextAlign.end),
                       ),
                     ],
                   ),
@@ -147,14 +156,15 @@ class PagedQueryList extends StatefulWidget {
     required this.itemBuilder,
     this.pageSize = 25,
     this.filter,
-    this.emptyText = 'Nothing here yet',
+    this.emptyText,
   });
 
   final Query<Map<String, dynamic>> query;
   final Widget Function(BuildContext, DocumentSnapshot<Map<String, dynamic>>) itemBuilder;
   final int pageSize;
   final bool Function(Map<String, dynamic>)? filter;
-  final String emptyText;
+  /// Defaults to a localised "Nothing here yet".
+  final String? emptyText;
 
   @override
   State<PagedQueryList> createState() => PagedQueryListState();
@@ -209,15 +219,15 @@ class PagedQueryListState extends State<PagedQueryList> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Could not load this list. Check your connection and try again.'),
+            Text(context.l10n.t('admin.list.loadFailed'), textAlign: TextAlign.center),
             const SizedBox(height: 8),
-            OutlinedButton.icon(onPressed: reload, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+            OutlinedButton.icon(onPressed: reload, icon: const Icon(Icons.refresh), label: Text(context.l10n.t('common.tryAgain'))),
           ]),
         ),
       );
     }
     if (!_loading && visible.isEmpty && _done) {
-      return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(widget.emptyText)));
+      return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(widget.emptyText ?? context.l10n.t('admin.list.empty'), textAlign: TextAlign.center)));
     }
     return RefreshIndicator(
       onRefresh: reload,
@@ -236,7 +246,7 @@ class PagedQueryListState extends State<PagedQueryList> {
           return Padding(
             padding: const EdgeInsets.all(12),
             child: Center(
-              child: OutlinedButton(onPressed: _load, child: const Text('Load more')),
+              child: OutlinedButton(onPressed: _load, child: Text(context.l10n.t('admin.list.loadMore'))),
             ),
           );
         },
@@ -252,9 +262,10 @@ Future<({String choice, String note})?> showDecisionDialog(
   required Map<String, String> choices,
   String? initial,
   bool noteRequired = true,
-  String noteLabel = 'Note (required)',
-  String confirmLabel = 'Save decision',
+  String? noteLabel,
+  String? confirmLabel,
 }) {
+  final l = context.l10n;
   return showDialog<({String choice, String note})>(
     context: context,
     builder: (_) => _DecisionDialog(
@@ -262,8 +273,8 @@ Future<({String choice, String note})?> showDecisionDialog(
       choices: choices,
       initial: initial ?? choices.keys.first,
       noteRequired: noteRequired,
-      noteLabel: noteLabel,
-      confirmLabel: confirmLabel,
+      noteLabel: noteLabel ?? l.t('admin.decision.noteRequired'),
+      confirmLabel: confirmLabel ?? l.t('admin.decision.save'),
     ),
   );
 }
@@ -324,14 +335,14 @@ class _DecisionDialogState extends State<_DecisionDialog> {
                 maxLines: 3,
                 maxLength: 1000,
                 decoration: InputDecoration(labelText: widget.noteLabel),
-                validator: (v) => validateNote(v, required: widget.noteRequired),
+                validator: (v) => context.l10n.msg(validateNote(v, required: widget.noteRequired)),
               ),
             ],
           ),
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(context.l10n.t('common.cancel'))),
         FilledButton(
           onPressed: () {
             if (!_form.currentState!.validate()) return;
@@ -348,6 +359,7 @@ class _DecisionDialogState extends State<_DecisionDialog> {
 Future<bool> runAdminAction(BuildContext context, Future<Object?> Function() action, {required String success}) async {
   final messenger = ScaffoldMessenger.of(context);
   final nav = Navigator.of(context);
+  final l = context.l10n;
   showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -361,7 +373,7 @@ Future<bool> runAdminAction(BuildContext context, Future<Object?> Function() act
   } catch (e) {
     nav.pop();
     messenger.showSnackBar(SnackBar(
-      content: Text(e.toString().isEmpty ? 'Something went wrong. Please try again.' : e.toString()),
+      content: Text(e.toString().isEmpty ? l.t('common.error') : l.m(e.toString())),
       backgroundColor: AppColors.error,
     ));
     return false;
@@ -380,7 +392,7 @@ class KV extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(width: 140, child: Text(k, style: const TextStyle(color: AppColors.textSecondary))),
+            SizedBox(width: 140, child: Text(k, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))),
             Expanded(child: SelectableText(v == null || '$v'.isEmpty ? '—' : '$v')),
           ],
         ),
@@ -426,7 +438,11 @@ class StatusPill extends StatelessWidget {
           color: _color.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Text(humanize(status), style: TextStyle(color: _color, fontSize: 12, fontWeight: FontWeight.w600)),
+        child: Text(adminValueLabel(context, status),
+            style: TextStyle(
+                color: AppColors.readableOn(_color, Theme.of(context).brightness),
+                fontSize: 12,
+                fontWeight: FontWeight.w600)),
       );
 }
 
@@ -443,13 +459,14 @@ class FilterDropdown extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
         width: 180,
         child: DropdownButtonFormField<String?>(
+          isExpanded: true,
           initialValue: value,
           isDense: true,
           decoration: InputDecoration(labelText: label, isDense: true),
           items: [
-            const DropdownMenuItem<String?>(value: null, child: Text('All')),
+            DropdownMenuItem<String?>(value: null, child: Text(context.l10n.t('admin.filter.all'))),
             for (final v in values)
-              DropdownMenuItem<String?>(value: v, child: Text(humanizeValues ? humanize(v) : v)),
+              DropdownMenuItem<String?>(value: v, child: Text(humanizeValues ? adminValueLabel(context, v) : v)),
           ],
           onChanged: onChanged,
         ),

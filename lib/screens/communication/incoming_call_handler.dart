@@ -5,9 +5,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../l10n/app_localizations.dart';
 import '../../models/call_session_model.dart';
+import '../../services/locale_controller.dart';
 import '../../services/call_service.dart';
 import 'voice_call_screen.dart';
+
+/// The saved app language, readable without a BuildContext (the FCM
+/// background isolate). Falls back to English.
+Future<AppLocalizations> _savedLocalizations() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    return AppLocalizations(
+        LocaleController.parse(prefs.getString(LocaleController.prefsKey)));
+  } catch (_) {
+    return const AppLocalizations(Locale('en'));
+  }
+}
 
 bool get _callKitSupported =>
     !kIsWeb &&
@@ -22,39 +38,40 @@ Future<void> showIncomingCallKit(Map<String, dynamic> data) async {
   if (call == null) return;
   final remaining = call.remainingRingMs(DateTime.now());
   if (remaining <= 0) return;
+  final l = await _savedLocalizations();
   try {
     await FlutterCallkitIncoming.showCallkitIncoming(CallKitParams(
       id: call.callId,
       nameCaller: call.callerName,
-      appName: 'Blood Connect',
+      appName: l.t('app.name'),
       handle: call.requestBloodGroup.isEmpty
-          ? 'Blood Connect voice call'
-          : '${call.requestBloodGroup} blood request',
+          ? l.t('call.appVoiceCall')
+          : l.t('call.bloodRequest', {'group': call.requestBloodGroup}),
       type: 0, // audio
       duration: remaining,
-      missedCallNotification: const NotificationParams(
+      missedCallNotification: NotificationParams(
         showNotification: true,
         isShowCallback: false,
-        subtitle: 'Missed call',
+        subtitle: l.t('call.missed'),
       ),
       extra: <String, dynamic>{
         'callId': call.callId,
         'callerName': call.callerName,
         'requestId': call.requestId,
       },
-      android: const AndroidParams(
+      android: AndroidParams(
         isCustomNotification: true,
         isShowLogo: false,
         ringtonePath: 'system_ringtone_default',
         backgroundColor: '#B71C1C',
         actionColor: '#4CAF50',
         textColor: '#ffffff',
-        incomingCallNotificationChannelName: 'Incoming calls',
-        missedCallNotificationChannelName: 'Missed calls',
+        incomingCallNotificationChannelName: l.t('call.channelIncoming'),
+        missedCallNotificationChannelName: l.t('call.channelMissed'),
         isShowCallID: false,
         isShowFullLockedScreen: true,
-        textAccept: 'Accept',
-        textDecline: 'Decline',
+        textAccept: l.t('call.accept'),
+        textDecline: l.t('call.decline'),
       ),
       ios: const IOSParams(
         handleType: 'generic',

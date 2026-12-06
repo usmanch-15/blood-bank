@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../models/reward_item_model.dart';
 import '../../services/rewards_service.dart';
 import 'admin_logic.dart';
@@ -12,13 +13,14 @@ class AdminRewardsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const DefaultTabController(
+    final l = context.l10n;
+    return DefaultTabController(
       length: 2,
       child: Column(
         children: [
-          AdminPageHeader('Rewards catalog'),
-          TabBar(tabs: [Tab(text: 'Catalog'), Tab(text: 'Redemptions')]),
-          Expanded(child: TabBarView(children: [_CatalogTab(), _RedemptionsTab()])),
+          AdminPageHeader(l.t('admin.section.rewards')),
+          TabBar(tabs: [Tab(text: l.t('admin.rewards.catalog')), Tab(text: l.t('admin.rewards.redemptions'))]),
+          const Expanded(child: TabBarView(children: [_CatalogTab(), _RedemptionsTab()])),
         ],
       ),
     );
@@ -37,16 +39,17 @@ class _CatalogTabState extends State<_CatalogTab> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Column(
       children: [
         Align(
-          alignment: Alignment.centerRight,
+          alignment: AlignmentDirectional.centerEnd,
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: FilledButton.icon(
               onPressed: () => _edit(null),
               icon: const Icon(Icons.add),
-              label: const Text('Add reward'),
+              label: Text(l.t('admin.rewards.add')),
             ),
           ),
         ),
@@ -55,26 +58,29 @@ class _CatalogTabState extends State<_CatalogTab> {
             stream: _stream,
             builder: (context, snap) {
               if (snap.hasError) {
-                return const Center(child: Text('Could not load the catalog. Check your connection and try again.'));
+                return Center(child: Text(l.t('admin.rewards.loadFailed'), textAlign: TextAlign.center));
               }
               if (!snap.hasData) return const Center(child: CircularProgressIndicator());
               final items = snap.data!;
-              if (items.isEmpty) return const Center(child: Text('No rewards yet. Add the first one.'));
+              if (items.isEmpty) return Center(child: Text(l.t('admin.rewards.empty'), textAlign: TextAlign.center));
               return ListView(
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
                 children: [
                   for (final i in items)
                     Card(
                       child: ListTile(
-                        leading: const Icon(Icons.redeem),
+                        leading: const ExcludeSemantics(child: Icon(Icons.redeem)),
                         title: Text(i.titleUr.isEmpty ? i.title : '${i.title} · ${i.titleUr}'),
-                        subtitle: Text('${i.costPoints} points · stock ${i.stock ?? 'unlimited'}'
-                            '${i.description.isEmpty ? '' : '\n${i.description}'}'),
+                        subtitle: Text(l.t('admin.rewards.subtitle', {
+                              'points': i.costPoints,
+                              'stock': i.stock ?? l.t('admin.rewards.unlimited'),
+                            }) +
+                            (i.description.isEmpty ? '' : '\n${i.description}')),
                         isThreeLine: i.description.isNotEmpty,
                         trailing: Wrap(spacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
                           StatusPill(i.active ? 'active' : 'inactive'),
-                          IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(i)),
-                          IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(i)),
+                          IconButton(tooltip: l.t('common.edit'), icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(i)),
+                          IconButton(tooltip: l.t('common.delete'), icon: const Icon(Icons.delete_outline), onPressed: () => _delete(i)),
                         ]),
                       ),
                     ),
@@ -88,29 +94,31 @@ class _CatalogTabState extends State<_CatalogTab> {
   }
 
   Future<void> _edit(RewardItem? existing) async {
+    final l = context.l10n;
     final item = await showDialog<RewardItem>(context: context, builder: (_) => _ItemDialog(existing: existing));
     if (item == null || !mounted) return;
     await runAdminAction(
       context,
       () => _svc.manageRewardItem(existing == null ? 'create' : 'update', itemId: existing?.id, item: item),
-      success: existing == null ? 'Reward added' : 'Reward updated',
+      success: l.t(existing == null ? 'admin.rewards.added' : 'admin.rewards.updated'),
     );
   }
 
   Future<void> _delete(RewardItem i) async {
+    final l = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('Delete "${i.title}"?'),
-        content: const Text('Existing redemptions keep their title and cost. To hide it temporarily, edit it and turn "Active" off instead.'),
+        title: Text(l.t('admin.rewards.deleteTitle', {'title': i.title})),
+        content: Text(l.t('admin.rewards.deleteBody')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep reward')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete reward')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(l.t('admin.rewards.keep'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(l.t('admin.rewards.delete'))),
         ],
       ),
     );
     if (ok != true || !mounted) return;
-    await runAdminAction(context, () => _svc.manageRewardItem('delete', itemId: i.id), success: 'Reward deleted');
+    await runAdminAction(context, () => _svc.manageRewardItem('delete', itemId: i.id), success: l.t('admin.rewards.deleted'));
   }
 }
 
@@ -140,8 +148,9 @@ class _ItemDialogState extends State<_ItemDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return AlertDialog(
-      title: Text(widget.existing == null ? 'Add reward' : 'Edit reward'),
+      title: Text(l.t(widget.existing == null ? 'admin.rewards.add' : 'admin.rewards.edit')),
       content: SizedBox(
         width: 420,
         child: Form(
@@ -151,44 +160,45 @@ class _ItemDialogState extends State<_ItemDialog> {
               TextFormField(
                 controller: _title,
                 maxLength: 100,
-                decoration: const InputDecoration(labelText: 'Title (English)'),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a title' : null,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(labelText: l.t('admin.rewards.titleEn')),
+                validator: (v) => (v ?? '').trim().isEmpty ? l.t('admin.rewards.enterTitle') : null,
               ),
               TextFormField(
                 controller: _titleUr,
                 maxLength: 100,
                 textDirection: TextDirection.rtl,
-                decoration: const InputDecoration(labelText: 'Title (Urdu, optional)'),
+                decoration: InputDecoration(labelText: l.t('admin.rewards.titleUr')),
               ),
               TextFormField(
                 controller: _desc,
                 maxLength: 500,
                 maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description (optional)'),
+                decoration: InputDecoration(labelText: l.t('admin.rewards.description')),
               ),
               TextFormField(
                 controller: _cost,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Cost in points'),
+                decoration: InputDecoration(labelText: l.t('admin.rewards.cost')),
                 validator: (v) {
                   final n = int.tryParse((v ?? '').trim());
-                  return n == null || n < 1 || n > 100000 ? 'Enter a whole number 1–100000' : null;
+                  return n == null || n < 1 || n > 100000 ? l.t('admin.rewards.costInvalid') : null;
                 },
               ),
               TextFormField(
                 controller: _stock,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Stock', helperText: 'Leave empty for unlimited'),
+                decoration: InputDecoration(labelText: l.t('admin.rewards.stock'), helperText: l.t('admin.rewards.stockHelper')),
                 validator: (v) {
                   final s = (v ?? '').trim();
                   if (s.isEmpty) return null;
                   final n = int.tryParse(s);
-                  return n == null || n < 0 ? 'Enter a whole number (0 or more) or leave empty' : null;
+                  return n == null || n < 0 ? l.t('admin.rewards.stockInvalid') : null;
                 },
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Active (visible to donors)'),
+                title: Text(l.t('admin.rewards.active')),
                 value: _active,
                 onChanged: (v) => setState(() => _active = v),
               ),
@@ -197,7 +207,7 @@ class _ItemDialogState extends State<_ItemDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(l.t('common.cancel'))),
         FilledButton(
           onPressed: () {
             if (!_form.currentState!.validate()) return;
@@ -215,7 +225,7 @@ class _ItemDialogState extends State<_ItemDialog> {
               ),
             );
           },
-          child: const Text('Save reward'),
+          child: Text(l.t('admin.rewards.save')),
         ),
       ],
     );
@@ -237,33 +247,34 @@ class _RedemptionsTabState extends State<_RedemptionsTab> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Column(
       children: [
         Align(
-          alignment: Alignment.centerRight,
+          alignment: AlignmentDirectional.centerEnd,
           child: Padding(
             padding: const EdgeInsets.all(8),
-            child: FilterDropdown(label: 'Status', value: _status, values: _redemptionStatuses, onChanged: (v) => setState(() => _status = v)),
+            child: FilterDropdown(label: l.t('admin.filter.status'), value: _status, values: _redemptionStatuses, onChanged: (v) => setState(() => _status = v)),
           ),
         ),
         Expanded(
           child: PagedQueryList(
             key: ValueKey('red-$_status-$_gen'),
             query: _svc.redemptionsQuery(status: _status),
-            emptyText: 'No redemptions',
+            emptyText: l.t('admin.rewards.noRedemptions'),
             itemBuilder: (context, doc) {
               final r = Redemption.fromMap(doc.data() ?? const {}, doc.id);
               return Card(
                 child: ListTile(
-                  leading: const Icon(Icons.redeem),
-                  title: Text('${r.title} · ${r.costPoints} pts'),
+                  leading: const ExcludeSemantics(child: Icon(Icons.redeem)),
+                  title: Text(l.t('admin.rewards.redemptionTitle', {'title': r.title, 'points': r.costPoints})),
                   subtitle: Text('${r.userName.isEmpty ? r.userId : '${r.userName} (${r.userId})'} · ${fmtDateTime(doc.data()?['createdAt'])}'
-                      '${r.adminNote.isEmpty ? '' : '\nNote: ${r.adminNote}'}'),
+                      '${r.adminNote.isEmpty ? '' : '\n${l.t('admin.rewards.note', {'note': r.adminNote})}'}'),
                   isThreeLine: r.adminNote.isNotEmpty,
                   trailing: r.isPending
                       ? Wrap(spacing: 4, children: [
-                          OutlinedButton(onPressed: () => _update(r, 'cancelled'), child: const Text('Cancel + refund')),
-                          FilledButton(onPressed: () => _update(r, 'fulfilled'), child: const Text('Mark fulfilled')),
+                          OutlinedButton(onPressed: () => _update(r, 'cancelled'), child: Text(l.t('admin.rewards.cancelRefund'))),
+                          FilledButton(onPressed: () => _update(r, 'fulfilled'), child: Text(l.t('admin.rewards.markFulfilled'))),
                         ])
                       : StatusPill(r.status),
                 ),
@@ -276,17 +287,21 @@ class _RedemptionsTabState extends State<_RedemptionsTab> {
   }
 
   Future<void> _update(Redemption r, String status) async {
+    final l = context.l10n;
+    final fulfil = status == 'fulfilled';
     final d = await showDecisionDialog(
       context,
-      title: status == 'fulfilled' ? 'Mark "${r.title}" fulfilled' : 'Cancel "${r.title}" and refund ${r.costPoints} points',
-      choices: {status: humanize(status)},
+      title: fulfil
+          ? l.t('admin.rewards.fulfillTitle', {'title': r.title})
+          : l.t('admin.rewards.cancelTitle', {'title': r.title, 'points': r.costPoints}),
+      choices: {status: adminValueLabel(context, status)},
       noteRequired: status == 'cancelled',
-      noteLabel: status == 'cancelled' ? 'Reason (required, shared with the donor)' : 'Note for the donor (optional)',
-      confirmLabel: status == 'fulfilled' ? 'Mark fulfilled' : 'Cancel and refund',
+      noteLabel: l.t(status == 'cancelled' ? 'admin.rewards.cancelReason' : 'admin.rewards.fulfillNote'),
+      confirmLabel: l.t(fulfil ? 'admin.rewards.markFulfilled' : 'admin.rewards.cancelAndRefund'),
     );
     if (d == null || !mounted) return;
     final ok = await runAdminAction(context, () => _svc.updateRedemption(r.id, status, note: d.note),
-        success: status == 'fulfilled' ? 'Redemption fulfilled' : 'Redemption cancelled and points refunded');
+        success: l.t(fulfil ? 'admin.rewards.fulfilled' : 'admin.rewards.refunded'));
     if (ok && mounted) setState(() => _gen++);
   }
 }

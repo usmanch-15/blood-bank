@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../constants/app_colors.dart';
+import '../../l10n/app_localizations.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
 import '../../utils/eligibility_checker.dart';
@@ -32,17 +33,18 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text('Eligibility')),
+      appBar: AppBar(title: Text(l.t('eligibility.title'))),
       body: _stream == null
-          ? const EmptyState(
-              icon: Icons.lock_outline, title: 'Please sign in again.')
+          ? EmptyState(
+              icon: Icons.lock_outline, title: l.t('donor.signInAgain'))
           : StreamBuilder<UserModel?>(
               stream: _stream,
               builder: (context, snap) {
                 if (snap.hasError) {
                   return ErrorState(
-                    message: friendlyError(snap.error),
+                    message: l.m(friendlyError(snap.error)),
                     onRetry: () =>
                         setState(() => _stream = _db.streamUser(_uid!)),
                   );
@@ -52,10 +54,10 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                 }
                 final user = snap.data;
                 if (user == null) {
-                  return const EmptyState(
+                  return EmptyState(
                       icon: Icons.person_off,
-                      title: 'Profile not found',
-                      message: 'Please sign out and sign in again.');
+                      title: l.t('donor.profileNotFound'),
+                      message: l.t('donor.profileNotFound.body'));
                 }
                 return _body(user);
               },
@@ -64,12 +66,13 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
   }
 
   Widget _body(UserModel user) {
+    final l = context.l10n;
     final last = user.lastDonationDate;
     final eligible = EligibilityChecker.isEligible(last);
     final daysLeft = EligibilityChecker.daysUntilEligible(last);
     final next = EligibilityChecker.nextEligibleDate(last);
     final since = EligibilityChecker.daysSinceLastDonation(last);
-    final df = DateFormat('EEE, d MMM yyyy');
+    final df = DateFormat('EEE, d MMM yyyy', l.localeName);
     final color = eligible ? AppColors.success : AppColors.warning;
     final progress = since == null
         ? 1.0
@@ -88,26 +91,33 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
             padding: const EdgeInsets.all(20),
             child: Column(
               children: [
-                Icon(eligible ? Icons.check_circle : Icons.hourglass_top,
-                    size: 56, color: color),
+                ExcludeSemantics(
+                  child: Icon(eligible ? Icons.check_circle : Icons.hourglass_top,
+                      size: 56, color: color),
+                ),
                 const SizedBox(height: 8),
                 Text(
-                  eligible ? 'You can donate' : 'Please wait $daysLeft more day${daysLeft == 1 ? '' : 's'}',
+                  eligible
+                      ? l.t('eligibility.canDonate')
+                      : l.tp('eligibility.waitDays', daysLeft),
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                      fontSize: 20, fontWeight: FontWeight.bold, color: color),
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.readableOn(
+                          color, Theme.of(context).brightness)),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  eligible
-                      ? 'At least ${EligibilityChecker.intervalDays} days have passed since your last donation.'
-                      : 'Whole blood donors need a ${EligibilityChecker.intervalDays}-day gap between donations.',
+                  l.t(eligible ? 'eligibility.passed' : 'eligibility.gap',
+                      {'days': EligibilityChecker.intervalDays}),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
                 LinearProgressIndicator(
                   value: progress,
                   minHeight: 8,
+                  semanticsLabel: l.t('eligibility.progress'),
                   borderRadius: BorderRadius.circular(8),
                   color: color,
                   backgroundColor: Colors.white,
@@ -122,59 +132,60 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
             children: [
               ListTile(
                 leading: const Icon(Icons.history),
-                title: const Text('Last confirmed donation'),
-                subtitle: Text(last == null ? 'No donation recorded yet' : df.format(last.toLocal())),
+                title: Text(l.t('eligibility.last')),
+                subtitle: Text(last == null ? l.t('eligibility.noDonation') : df.format(last.toLocal())),
               ),
               ListTile(
                 leading: const Icon(Icons.event_available),
-                title: const Text('Next eligible date'),
+                title: Text(l.t('eligibility.next')),
                 subtitle: Text(next == null
-                    ? 'Now'
-                    : '${df.format(next)} (UTC)${eligible ? '' : ' · $daysLeft day${daysLeft == 1 ? '' : 's'} to wait'}'),
+                    ? l.t('eligibility.now')
+                    : '${df.format(next)} (UTC)${eligible ? '' : ' · ${l.tp('eligibility.daysToWait', daysLeft)}'}'),
               ),
               ListTile(
                 leading: const Icon(Icons.bloodtype),
-                title: const Text('Blood group'),
-                subtitle: Text(user.bloodGroup ?? 'Not set'),
+                title: Text(l.t('signup.bloodGroup')),
+                subtitle: Text(user.bloodGroup ?? l.t('donor.notSet')),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        const Text('Quick self-check',
+        Text(l.t('eligibility.selfCheck'),
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         const SizedBox(height: 4),
-        const Text(
-          'Tick what applies to you. This is only a reminder for yourself and is not saved.',
-          style: TextStyle(color: AppColors.textSecondary),
+        Text(
+          l.t('eligibility.selfCheck.hint'),
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         CheckboxListTile(
           value: _age,
           onChanged: (v) => setState(() => _age = v ?? false),
-          title: const Text('I am between 18 and 65 years old'),
+          title: Text(l.t('eligibility.check.age')),
         ),
         CheckboxListTile(
           value: _weight,
           onChanged: (v) => setState(() => _weight = v ?? false),
-          title: const Text('I weigh at least 50 kg'),
+          title: Text(l.t('eligibility.check.weight')),
         ),
         CheckboxListTile(
           value: _well,
           onChanged: (v) => setState(() => _well = v ?? false),
-          title: const Text('I feel healthy and well today'),
+          title: Text(l.t('eligibility.check.well')),
         ),
         CheckboxListTile(
           value: _noRecentIllness,
           onChanged: (v) => setState(() => _noRecentIllness = v ?? false),
-          title: const Text(
-              'No fever, infection, surgery, tattoo or pregnancy recently'),
+          title: Text(l.t('eligibility.check.illness')),
         ),
         if (_age && _weight && _well && _noRecentIllness)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
-              'Looks good. Remember to eat, drink water and rest well before donating.',
-              style: TextStyle(color: AppColors.success),
+              l.t('eligibility.looksGood'),
+              style: TextStyle(
+                  color: AppColors.readableOn(
+                      AppColors.success, Theme.of(context).brightness)),
             ),
           ),
         const SizedBox(height: 8),
@@ -184,17 +195,13 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
             color: AppColors.info.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: const Row(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.medical_information, color: AppColors.info),
-              SizedBox(width: 8),
+              const Icon(Icons.medical_information, color: AppColors.info),
+              const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  'Blood Connect only tracks the 90-day interval. Hospital or '
-                  'blood bank staff screen every donor and make the final '
-                  'medical decision.',
-                ),
+                child: Text(l.t('eligibility.disclaimer')),
               ),
             ],
           ),

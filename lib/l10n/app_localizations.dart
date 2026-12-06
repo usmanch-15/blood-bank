@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart';
 
 import 'strings_en.dart';
+import 'strings/server_errors.dart' show urMessagePatterns;
 import 'strings_ur.dart';
 
 /// Lightweight map-based localizations (English + Urdu).
@@ -39,6 +41,12 @@ class AppLocalizations {
 
   bool get isUrdu => locale.languageCode == 'ur';
 
+  /// Locale name for intl formatters, e.g. `DateFormat('d MMM', l.localeName)`.
+  /// English uses `en_US`, the only intl locale available without async
+  /// initialisation (widget tests); Urdu data is loaded by
+  /// GlobalMaterialLocalizations at runtime.
+  String get localeName => isUrdu ? 'ur' : 'en_US';
+
   Map<String, String> get _table => isUrdu ? urStrings : enStrings;
 
   /// Translated text for [key]; missing keys fall back to English, then the key.
@@ -56,11 +64,35 @@ class AppLocalizations {
     return s!;
   }
 
+  /// Plural-aware lookup: uses `key.one` when [count] is 1, else
+  /// `key.other`, and fills `{count}` with the number formatted for the locale.
+  String tp(String key, num count, [Map<String, Object?> args = const {}]) {
+    final form = count == 1 ? 'one' : 'other';
+    return t('$key.$form', {
+      'count': NumberFormat.decimalPattern(localeName).format(count),
+      ...args,
+    });
+  }
+
+  /// Non-null form of [msg] for text that is never null.
+  String m(String english) => msg(english)!;
+
   /// Translates a known English message (validator / auth error); unknown
   /// messages are returned unchanged. Null stays null (valid field).
   String? msg(String? english) {
     if (english == null || !isUrdu) return english;
-    return urMessages[english] ?? english;
+    final exact = urMessages[english];
+    if (exact != null) return exact;
+    for (final (pattern, template) in urMessagePatterns) {
+      final m = pattern.firstMatch(english);
+      if (m == null) continue;
+      var out = template;
+      for (var i = 1; i <= m.groupCount; i++) {
+        out = out.replaceAll('{$i}', m.group(i) ?? '');
+      }
+      return out;
+    }
+    return english;
   }
 }
 

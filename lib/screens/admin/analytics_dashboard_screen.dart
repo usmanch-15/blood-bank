@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../constants/app_colors.dart';
 import '../../services/admin_service.dart';
 import 'admin_logic.dart';
@@ -59,24 +60,26 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
       future: _future,
       builder: (context, snap) {
         final d = snap.data;
+        final l = context.l10n;
         return ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
             AdminPageHeader(
-              widget.detailed ? 'Analytics' : 'Dashboard',
+              l.t(widget.detailed ? 'admin.section.analytics' : 'admin.section.dashboard'),
               subtitle: d == null
-                  ? 'Loading…'
+                  ? l.t('admin.analytics.loading')
                   : '${fmtDate(d['range']?['from'])} → ${fmtDate(d['range']?['to'])}'
                       '${d['bloodGroup'] != null ? ' · ${d['bloodGroup']}' : ''}'
-                      ' · updated ${fmtDateTime(d['computedAt'])}${d['cached'] == true ? ' (cached)' : ''}',
+                      ' · ${l.t('admin.analytics.updated', {'date': fmtDateTime(d['computedAt'])})}'
+                      '${d['cached'] == true ? ' ${l.t('admin.analytics.cached')}' : ''}',
               actions: [
                 OutlinedButton.icon(
                   onPressed: _pickRange,
                   icon: const Icon(Icons.date_range),
-                  label: Text(_range == null ? 'Last 30 days' : '${fmtDate(_range!.start)} – ${fmtDate(_range!.end)}'),
+                  label: Text(_range == null ? l.t('admin.analytics.last30') : '${fmtDate(_range!.start)} – ${fmtDate(_range!.end)}'),
                 ),
                 FilterDropdown(
-                  label: 'Blood group',
+                  label: l.t('admin.filter.bloodGroup'),
                   value: _bloodGroup,
                   values: kBloodGroups,
                   humanizeValues: false,
@@ -86,7 +89,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
                   },
                 ),
                 IconButton(
-                  tooltip: 'Refresh (skip cache)',
+                  tooltip: l.t('admin.analytics.refresh'),
                   onPressed: () => _load(refresh: true),
                   icon: const Icon(Icons.refresh),
                 ),
@@ -98,9 +101,9 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
               Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(children: [
-                  Text('Could not load analytics: ${snap.error}', textAlign: TextAlign.center),
+                  Text(l.t('admin.analytics.loadFailed', {'error': l.m('${snap.error}')}), textAlign: TextAlign.center),
                   const SizedBox(height: 8),
-                  OutlinedButton(onPressed: _load, child: const Text('Try again')),
+                  OutlinedButton(onPressed: _load, child: Text(l.t('common.tryAgain'))),
                 ]),
               )
             else if (d != null)
@@ -115,9 +118,11 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
     final totals = (d['totals'] as Map?) ?? const {};
     final donors = (d['donors'] as Map?) ?? const {};
     final queues = (d['queues'] as Map?) ?? const {};
+    final l = context.l10n;
+    final warnText = AppColors.readableOn(AppColors.warning, Theme.of(context).brightness);
     Widget queue(String label, Object? n, IconData icon, AdminSection s) => ActionChip(
-          avatar: Icon(icon, size: 18, color: AppColors.warning),
-          label: Text('$label: ${n ?? 0}'),
+          avatar: Icon(icon, size: 18, color: warnText),
+          label: Text(l.t('admin.analytics.queueItem', {'label': label, 'count': n ?? 0})),
           onPressed: widget.onOpen == null ? null : () => widget.onOpen!(s),
         );
     return [
@@ -127,26 +132,25 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            StatTile(label: 'Total users', value: totals['users'], icon: Icons.people),
-            StatTile(label: 'Blood requests', value: totals['requests'], icon: Icons.bloodtype, color: AppColors.secondaryBlue),
-            StatTile(label: 'Donations', value: totals['donations'], icon: Icons.volunteer_activism, color: AppColors.success),
-            StatTile(label: 'Active users (30 d)', value: totals['activeUsers30d'], icon: Icons.trending_up, color: AppColors.warning),
+            StatTile(label: l.t('admin.analytics.totalUsers'), value: totals['users'], icon: Icons.people),
+            StatTile(label: l.t('admin.analytics.requests'), value: totals['requests'], icon: Icons.bloodtype, color: AppColors.secondaryBlue),
+            StatTile(label: l.t('admin.analytics.donations'), value: totals['donations'], icon: Icons.volunteer_activism, color: AppColors.success),
+            StatTile(label: l.t('admin.analytics.active30'), value: totals['activeUsers30d'], icon: Icons.trending_up, color: AppColors.warning),
           ],
         ),
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: Wrap(spacing: 8, runSpacing: 8, children: [
-          queue('Emergency reviews', queues['pendingReviews'], Icons.emergency, AdminSection.emergency),
-          queue('Verifications', queues['pendingVerifications'], Icons.verified_user, AdminSection.verification),
-          queue('Open reports', queues['openReports'], Icons.report, AdminSection.reports),
+          queue(l.t('admin.analytics.queue.emergency'), queues['pendingReviews'], Icons.emergency, AdminSection.emergency),
+          queue(l.t('admin.analytics.queue.verifications'), queues['pendingVerifications'], Icons.verified_user, AdminSection.verification),
+          queue(l.t('admin.analytics.queue.reports'), queues['openReports'], Icons.report, AdminSection.reports),
         ]),
       ),
       if (d['truncated'] == true)
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16),
-          child: Text('Range has more than 5,000 records; breakdowns use the first 5,000.',
-              style: TextStyle(color: AppColors.warning)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(l.t('admin.analytics.truncated'), style: TextStyle(color: warnText)),
         ),
       Padding(
         padding: const EdgeInsets.all(8),
@@ -154,30 +158,30 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
           final w = c.maxWidth >= 900 ? (c.maxWidth - 16) / 2 : c.maxWidth;
           Widget box(Widget child) => SizedBox(width: w, child: child);
           return Wrap(spacing: 8, runSpacing: 8, children: [
-            box(AdminBarChart(title: 'Requests by status', data: _m(d['requestsByStatus']), order: kRequestStatuses)),
-            box(AdminBarChart(title: 'Requests by blood group', data: _m(d['requestsByBloodGroup']), order: kBloodGroups, humanizeLabels: false, color: AppColors.secondaryBlue)),
+            box(AdminBarChart(title: l.t('admin.analytics.byStatus'), data: _m(d['requestsByStatus']), order: kRequestStatuses)),
+            box(AdminBarChart(title: l.t('admin.analytics.byGroup'), data: _m(d['requestsByBloodGroup']), order: kBloodGroups, humanizeLabels: false, color: AppColors.secondaryBlue)),
             box(AdminBarChart(
-              title: 'Donors',
+              title: l.t('admin.analytics.donors'),
               data: {
                 'total': donors['total'] ?? 0,
                 'available': donors['available'] ?? 0,
                 'verified': donors['verified'] ?? 0,
-                'active (30 d)': donors['active30d'] ?? 0,
+                'active_30d': donors['active30d'] ?? 0,
               },
               color: AppColors.success,
             )),
             if (widget.detailed) ...[
-              box(AdminBarChart(title: 'Requests by urgency', data: _m(d['requestsByUrgency']), order: kUrgencies, color: AppColors.warning)),
+              box(AdminBarChart(title: l.t('admin.analytics.byUrgency'), data: _m(d['requestsByUrgency']), order: kUrgencies, color: AppColors.warning)),
               SizedBox(width: c.maxWidth, child: ResponseAnalyticsCard(response: _m(d['response']))),
-              box(AdminBarChart(title: 'Donors by blood group', data: _m(donors['byBloodGroup']), order: kBloodGroups, humanizeLabels: false, color: AppColors.success)),
+              box(AdminBarChart(title: l.t('admin.analytics.donorsByGroup'), data: _m(donors['byBloodGroup']), order: kBloodGroups, humanizeLabels: false, color: AppColors.success)),
               box(Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Notes', style: Theme.of(context).textTheme.titleMedium),
+                    Text(l.t('admin.analytics.notes'), style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 8),
-                    KV('Disputed donations', d['donationsDisputed']),
-                    const KV('Cache', 'Results are cached for 5 minutes; use refresh to recompute.'),
+                    KV(l.t('admin.analytics.disputed'), d['donationsDisputed']),
+                    KV(l.t('admin.analytics.cache'), l.t('admin.analytics.cacheNote')),
                   ]),
                 ),
               )),

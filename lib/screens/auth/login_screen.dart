@@ -169,8 +169,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           Flexible(
                             child: Text(
                               l.t('login.noAccount'),
-                              style: const TextStyle(
-                                  color: AppColors.textSecondary),
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant),
                             ),
                           ),
                           TextButton(
@@ -223,7 +223,7 @@ class _LoginScreenState extends State<LoginScreen> {
         Text(
           context.l10n.t('login.subtitle'),
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 15, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ],
     );
@@ -289,7 +289,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           children: [
             Text(
               l.t('login.resetBody'),
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 16),
             CustomTextField(

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/app_colors.dart';
 import '../../constants/app_constants.dart';
+import '../../l10n/app_localizations.dart';
 import '../../services/auth_service.dart';
 import '../../services/functions_service.dart';
 import '../../utils/location_helper.dart';
@@ -16,10 +17,10 @@ import 'sos_status_screen.dart';
 /// Opens the phone dialer for the Rescue 1122 emergency line.
 Future<void> callEmergency1122(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
+  final failed = context.l10n.t('sos.dialerFailed');
   final ok = await launchUrl(Uri(scheme: 'tel', path: '1122'));
   if (!ok) {
-    messenger.showSnackBar(
-        const SnackBar(content: Text('Could not open the dialer. Dial 1122 manually.')));
+    messenger.showSnackBar(SnackBar(content: Text(failed)));
   }
 }
 
@@ -66,7 +67,9 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
     if (uid == null) return;
     try {
       final c = await AuthService().getContact(uid);
-      if (mounted && c != null && _phoneCtrl.text.isEmpty) _phoneCtrl.text = c.phone;
+      if (mounted && c != null && _phoneCtrl.text.isEmpty) {
+        _phoneCtrl.text = c.phone;
+      }
     } catch (_) {}
   }
 
@@ -88,31 +91,48 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
       final p = await LocationHelper.getCurrentLocation();
       if (!mounted) return;
       if (p == null) throw Exception('Could not get your location.');
-      final address =
-          await LocationHelper.getAddressFromCoordinates(p.latitude, p.longitude);
+      final address = await LocationHelper.getAddressFromCoordinates(
+        p.latitude,
+        p.longitude,
+      );
       if (!mounted) return;
-      setState(() => _location = HospitalLocation(
-            name: 'My current location',
-            address: address ?? '',
-            lat: p.latitude,
-            lng: p.longitude,
-          ));
+      setState(
+        () => _location = HospitalLocation(
+          name: context.l10n.t('sos.myLocation'),
+          address: address ?? '',
+          lat: p.latitude,
+          lng: p.longitude,
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _locationError =
-          '${e.toString().replaceFirst('Exception: ', '')} Choose the hospital on the map instead.');
+      final raw = e.toString();
+      final reason = raw.contains('disabled')
+          ? 'sos.loc.disabled'
+          : raw.contains('permanently')
+          ? 'sos.loc.deniedForever'
+          : raw.contains('denied')
+          ? 'sos.loc.denied'
+          : 'sos.loc.failed';
+      setState(
+        () => _locationError = context.l10n.t('sos.loc.withFallback', {
+          'reason': context.l10n.t(reason),
+        }),
+      );
     } finally {
       if (mounted) setState(() => _locating = false);
     }
   }
 
   Future<void> _pickOnMap() async {
-    final r = await Navigator.of(context).push<HospitalLocation>(MaterialPageRoute(
-      builder: (_) => HospitalLocationPickerScreen(
-        initial: _location,
-        title: 'Hospital / meeting point',
+    final r = await Navigator.of(context).push<HospitalLocation>(
+      MaterialPageRoute(
+        builder: (_) => HospitalLocationPickerScreen(
+          initial: _location,
+          title: context.l10n.t('sos.pickerTitle'),
+        ),
       ),
-    ));
+    );
     if (!mounted || r == null) return;
     setState(() {
       _location = r;
@@ -124,7 +144,7 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
     setState(() => _error = null);
     final ok = _formKey.currentState?.validate() ?? false;
     if (_location == null) {
-      setState(() => _locationError = 'Choose where blood is needed.');
+      setState(() => _locationError = context.l10n.t('sos.chooseWhere'));
       return;
     }
     if (!ok) return;
@@ -135,8 +155,9 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
   void _cancelCountdown() {
     _countdown.cancel();
     setState(() => _phase = _SosPhase.form);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('SOS cancelled. Nothing was sent.')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(context.l10n.t('sos.cancelled'))));
   }
 
   Future<void> _send() async {
@@ -152,29 +173,35 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
         hospitalAddress: loc.address,
         unitsNeeded: _units,
         patientName: _patientCtrl.text.trim(),
-        contactPhone: Validators.normalizePhone(_phoneCtrl.text) ?? _phoneCtrl.text.trim(),
+        contactPhone:
+            Validators.normalizePhone(_phoneCtrl.text) ??
+            _phoneCtrl.text.trim(),
       );
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute(
-        builder: (_) => SosStatusScreen(sosId: res.sosId, requestId: res.requestId),
-      ));
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) =>
+              SosStatusScreen(sosId: res.sosId, requestId: res.requestId),
+        ),
+      );
     } on ServerActionException catch (e) {
       if (!mounted) return;
       setState(() {
         _phase = _SosPhase.form;
-        _error = sosErrorMessage(e.code, e.message);
+        _error = context.l10n.m(sosErrorMessage(e.code, e.message));
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _phase = _SosPhase.form;
-        _error = sosErrorMessage('unavailable', '');
+        _error = context.l10n.m(sosErrorMessage('unavailable', ''));
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return PopScope(
       canPop: _phase == _SosPhase.form,
       onPopInvokedWithResult: (didPop, _) {
@@ -182,11 +209,11 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Emergency SOS'),
+          title: Text(l.t('sos.title')),
           backgroundColor: AppColors.primaryDarkRed,
           actions: [
             IconButton(
-              tooltip: 'Call 1122',
+              tooltip: l.t('sos.call1122'),
               onPressed: () => callEmergency1122(context),
               icon: const Icon(Icons.phone_in_talk),
             ),
@@ -205,6 +232,11 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
 
   Widget _form() {
     final loc = _location;
+    final l = context.l10n;
+    final errorText = AppColors.readableOn(
+      AppColors.error,
+      Theme.of(context).brightness,
+    );
     return Form(
       key: _formKey,
       child: ListView(
@@ -216,11 +248,7 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
               color: AppColors.primaryRed.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Text(
-              'SOS alerts compatible donors near you right away and widens the '
-              'search every 5 minutes (5 → 10 → 25 → 50 km). Use it only for '
-              'real emergencies — max 3 per hour.',
-            ),
+            child: Text(l.t('sos.intro')),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
@@ -230,32 +258,49 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
             ),
             onPressed: () => callEmergency1122(context),
             icon: const Icon(Icons.local_phone),
-            label: const Text('Call emergency (1122)'),
+            label: Text(l.t('sos.callEmergency')),
           ),
           const SizedBox(height: 20),
-          Text('Where is blood needed?',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+          Text(
+            l.t('sos.whereNeeded'),
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 8),
           Card(
             margin: EdgeInsets.zero,
             child: ListTile(
               leading: _locating
                   ? const SizedBox(
-                      width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Icon(loc == null ? Icons.location_searching : Icons.location_on,
-                      color: AppColors.primaryRed),
-              title: Text(loc?.name ?? (_locating ? 'Getting your location…' : 'No location yet')),
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : ExcludeSemantics(
+                      child: Icon(
+                        loc == null
+                            ? Icons.location_searching
+                            : Icons.location_on,
+                        color: AppColors.primaryRed,
+                      ),
+                    ),
+              title: Text(
+                loc?.name ?? l.t(_locating ? 'sos.locating' : 'sos.noLocation'),
+              ),
               subtitle: loc == null
                   ? null
-                  : Text(loc.address.isNotEmpty
-                      ? loc.address
-                      : '${loc.lat.toStringAsFixed(4)}, ${loc.lng.toStringAsFixed(4)}'),
+                  : Text(
+                      loc.address.isNotEmpty
+                          ? loc.address
+                          : '${loc.lat.toStringAsFixed(4)}, ${loc.lng.toStringAsFixed(4)}',
+                    ),
             ),
           ),
           if (_locationError != null)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(_locationError!, style: const TextStyle(color: AppColors.error)),
+              padding: const EdgeInsetsDirectional.only(top: 6),
+              child: Text(_locationError!, style: TextStyle(color: errorText)),
             ),
           const SizedBox(height: 8),
           Row(
@@ -264,7 +309,7 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _locating ? null : _useCurrentLocation,
                   icon: const Icon(Icons.my_location),
-                  label: const Text('Current location'),
+                  label: Text(l.t('sos.currentLocation')),
                 ),
               ),
               const SizedBox(width: 8),
@@ -272,7 +317,7 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _pickOnMap,
                   icon: const Icon(Icons.map_outlined),
-                  label: const Text('Pick hospital'),
+                  label: Text(l.t('sos.pickHospital')),
                 ),
               ),
             ],
@@ -280,40 +325,45 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
           const SizedBox(height: 20),
           DropdownButtonFormField<String>(
             initialValue: _bloodGroup,
-            decoration: const InputDecoration(
-              labelText: 'Blood group needed',
-              prefixIcon: Icon(Icons.bloodtype_outlined),
+            decoration: InputDecoration(
+              labelText: l.t('sos.bloodGroupNeeded'),
+              prefixIcon: const Icon(Icons.bloodtype_outlined),
             ),
             items: [
               for (final g in AppConstants.bloodGroups)
                 DropdownMenuItem(value: g, child: Text(g)),
             ],
             onChanged: (v) => setState(() => _bloodGroup = v),
-            validator: (v) => v == null ? 'Choose a blood group' : null,
+            validator: (v) =>
+                v == null ? l.t('requestForm.chooseBloodGroup') : null,
           ),
           const SizedBox(height: 16),
-          const Text('Units needed'),
-          UnitsStepper(value: _units, onChanged: (v) => setState(() => _units = v)),
+          Text(l.t('requestForm.unitsNeeded')),
+          UnitsStepper(
+            value: _units,
+            onChanged: (v) => setState(() => _units = v),
+          ),
           const SizedBox(height: 16),
           TextFormField(
             controller: _patientCtrl,
             textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Patient name (optional)',
-              prefixIcon: Icon(Icons.person_outline),
+            decoration: InputDecoration(
+              labelText: l.t('sos.patientOptional'),
+              prefixIcon: const Icon(Icons.person_outline),
             ),
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _phoneCtrl,
             keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Contact phone',
+            decoration: InputDecoration(
+              labelText: l.t('requestForm.contactPhone'),
               hintText: '03XXXXXXXXX',
-              prefixIcon: Icon(Icons.phone_outlined),
-              helperText: 'Shared only with donors who respond',
+              prefixIcon: const Icon(Icons.phone_outlined),
+              helperText: l.t('sos.phoneHelper'),
+              helperMaxLines: 2,
             ),
-            validator: Validators.validatePhone,
+            validator: (v) => l.msg(Validators.validatePhone(v)),
           ),
           if (_error != null) ...[
             const SizedBox(height: 16),
@@ -322,14 +372,18 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
               decoration: BoxDecoration(
                 color: AppColors.error.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.error.withValues(alpha: 0.4)),
+                border: Border.all(
+                  color: AppColors.error.withValues(alpha: 0.4),
+                ),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.error_outline, color: AppColors.error),
+                  const ExcludeSemantics(
+                    child: Icon(Icons.error_outline, color: AppColors.error),
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(child: Text('SOS not sent. $_error')),
+                  Expanded(child: Text(l.t('sos.notSent', {'error': _error}))),
                 ],
               ),
             ),
@@ -342,7 +396,7 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
             ),
             onPressed: _locating ? null : _startCountdown,
             icon: const Icon(Icons.sos),
-            label: const Text('Send SOS alert', style: TextStyle(fontSize: 18)),
+            label: Text(l.t('sos.send'), style: const TextStyle(fontSize: 18)),
           ),
           const SizedBox(height: 24),
         ],
@@ -352,50 +406,73 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
 
   Widget _countdownView() {
     final remaining = _countdown.remaining;
+    final l = context.l10n;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('Sending SOS in', style: TextStyle(fontSize: 20)),
+            Text(
+              l.t('sos.sendingIn'),
+              style: const TextStyle(fontSize: 20),
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 16),
-            SizedBox(
-              width: 180,
-              height: 180,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CircularProgressIndicator(
-                    value: remaining / _countdown.seconds,
-                    strokeWidth: 10,
-                    color: AppColors.primaryRed,
-                    backgroundColor: AppColors.primaryRed.withValues(alpha: 0.15),
-                  ),
-                  Center(
-                    child: Text('$remaining',
-                        key: const ValueKey('sos-countdown'),
-                        style: const TextStyle(
-                            fontSize: 72,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primaryRed)),
-                  ),
-                ],
+            Semantics(
+              liveRegion: true,
+              label: l.t('sos.secondsLeft', {'n': remaining}),
+              child: SizedBox(
+                width: 180,
+                height: 180,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CircularProgressIndicator(
+                      value: remaining / _countdown.seconds,
+                      strokeWidth: 10,
+                      color: AppColors.primaryRed,
+                      backgroundColor: AppColors.primaryRed.withValues(
+                        alpha: 0.15,
+                      ),
+                    ),
+                    Center(
+                      child: FittedBox(
+                        child: ExcludeSemantics(
+                          child: Text(
+                            '$remaining',
+                            key: const ValueKey('sos-countdown'),
+                            style: const TextStyle(
+                              fontSize: 72,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primaryRed,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 24),
             Text(
-              '$_bloodGroup · $_units unit${_units == 1 ? '' : 's'} · ${_location?.name ?? ''}',
+              '$_bloodGroup · ${l.tp('common.unitsCount', _units)} · ${_location?.name ?? ''}',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 32),
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                ),
                 onPressed: _cancelCountdown,
                 icon: const Icon(Icons.close),
-                label: const Text('Cancel SOS', style: TextStyle(fontSize: 18)),
+                label: Text(
+                  l.t('sos.cancel'),
+                  style: const TextStyle(fontSize: 18),
+                ),
               ),
             ),
           ],
@@ -405,13 +482,16 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
   }
 
   Widget _sendingView() {
-    return const Center(
+    return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircularProgressIndicator(),
-          SizedBox(height: 16),
-          Text('Sending SOS…', style: TextStyle(fontSize: 18)),
+          const CircularProgressIndicator(),
+          const SizedBox(height: 16),
+          Text(
+            context.l10n.t('sos.sending'),
+            style: const TextStyle(fontSize: 18),
+          ),
         ],
       ),
     );

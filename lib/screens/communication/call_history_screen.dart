@@ -7,6 +7,7 @@ import '../../models/call_session_model.dart';
 import '../../services/call_service.dart';
 import 'chat_screen.dart';
 import 'voice_call_screen.dart';
+import '../../l10n/app_localizations.dart';
 
 /// Calls I made and received (missed calls highlighted), newest first.
 /// Reached from the chat inbox AppBar and from `missed_call` notifications.
@@ -27,24 +28,24 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text('Calls')),
+      appBar: AppBar(title: Text(l.t('call.historyTitle'))),
       body: StreamBuilder<List<CallSessionModel>>(
         stream: _history,
         builder: (context, snap) {
           if (snap.hasError) {
-            return const _Empty(
-                icon: Icons.error_outline, text: 'Could not load your calls.');
+            return _Empty(
+                icon: Icons.error_outline, text: l.t('call.loadFailed'));
           }
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
           final list = snap.data!;
           if (list.isEmpty) {
-            return const _Empty(
+            return _Empty(
               icon: Icons.call_outlined,
-              text: 'No calls yet. Call a donor or requester from a chat or a '
-                  'request to talk in the app without sharing your number.',
+              text: l.t('call.historyEmpty'),
             );
           }
           return ListView.separated(
@@ -70,39 +71,42 @@ class CallHistoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     final kind = callHistoryKind(call, me);
     final missed = kind == CallHistoryKind.missedIncoming;
     final (IconData icon, Color color, String label) = switch (kind) {
-      CallHistoryKind.outgoing => (Icons.call_made, AppColors.success, 'Outgoing'),
-      CallHistoryKind.incoming => (Icons.call_received, AppColors.info, 'Incoming'),
-      CallHistoryKind.missedIncoming => (Icons.call_missed, AppColors.error, 'Missed'),
+      CallHistoryKind.outgoing => (Icons.call_made, AppColors.success, l.t('call.kind.outgoing')),
+      CallHistoryKind.incoming => (Icons.call_received, AppColors.info, l.t('call.kind.incoming')),
+      CallHistoryKind.missedIncoming => (Icons.call_missed, AppColors.error, l.t('call.kind.missed')),
       CallHistoryKind.unansweredOutgoing =>
-        (Icons.call_missed_outgoing, AppColors.textSecondary, 'No answer'),
-      CallHistoryKind.declined => (Icons.call_end, AppColors.textSecondary, 'Declined'),
+        (Icons.call_missed_outgoing, AppColors.textSecondary, l.t('call.kind.noAnswer')),
+      CallHistoryKind.declined => (Icons.call_end, AppColors.textSecondary, l.t('call.kind.declined')),
     };
-    final when = call.createdAt == null ? '' : _when(call.createdAt!);
+    final when = call.createdAt == null ? '' : _when(call.createdAt!, l.localeName);
     final duration = call.durationSec > 0
         ? ' · ${formatCallDuration(Duration(seconds: call.durationSec))}'
         : '';
     return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: color.withValues(alpha: 0.12),
-        child: Icon(icon, color: color),
+      leading: ExcludeSemantics(
+        child: CircleAvatar(
+          backgroundColor: color.withValues(alpha: 0.12),
+          child: Icon(icon, color: AppColors.readableOn(color, Theme.of(context).brightness)),
+        ),
       ),
-      title: Text(call.otherName(me),
+      title: Text(l.m(call.otherName(me)),
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
               fontWeight: missed ? FontWeight.bold : FontWeight.w500,
               color: missed ? AppColors.error : null)),
       subtitle: Text(
           '$label$duration · $when'
-          '${call.requestBloodGroup.isEmpty ? '' : ' · ${call.requestBloodGroup} request'}',
+          '${call.requestBloodGroup.isEmpty ? '' : ' · ${l.t('chat.groupRequest', {'group': call.requestBloodGroup})}'}',
           style: const TextStyle(fontSize: 12)),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            tooltip: 'Chat',
+            tooltip: l.t('chat.open'),
             icon: const Icon(Icons.chat_bubble_outline),
             onPressed: call.donorId.isEmpty
                 ? null
@@ -111,7 +115,7 @@ class CallHistoryTile extends StatelessWidget {
                         ChatScreen(conversationId: call.conversationId))),
           ),
           IconButton(
-            tooltip: 'Call back',
+            tooltip: l.t('call.callBack'),
             icon: const Icon(Icons.call, color: AppColors.success),
             onPressed: () => startVoiceCall(context,
                 requestId: call.requestId,
@@ -124,13 +128,13 @@ class CallHistoryTile extends StatelessWidget {
     );
   }
 
-  static String _when(DateTime t) {
+  static String _when(DateTime t, String locale) {
     final local = t.toLocal();
     final now = DateTime.now();
     if (local.year == now.year && local.month == now.month && local.day == now.day) {
-      return DateFormat('h:mm a').format(local);
+      return DateFormat('h:mm a', locale).format(local);
     }
-    return DateFormat('d MMM, h:mm a').format(local);
+    return DateFormat('d MMM, h:mm a', locale).format(local);
   }
 }
 
@@ -147,11 +151,11 @@ class _Empty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: AppColors.textLight),
+            ExcludeSemantics(child: Icon(icon, size: 48, color: AppColors.textLight)),
             const SizedBox(height: 12),
             Text(text,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.textSecondary)),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ],
         ),
       ),

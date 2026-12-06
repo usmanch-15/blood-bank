@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../constants/app_colors.dart';
 import '../../constants/app_constants.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/enum_labels.dart';
 import '../../models/reward_item_model.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
@@ -47,17 +49,18 @@ class _RewardsScreenState extends State<RewardsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text('Rewards')),
+      appBar: AppBar(title: Text(l.t('rewards.title'))),
       body: _stream == null
-          ? const EmptyState(
-              icon: Icons.lock_outline, title: 'Please sign in again.')
+          ? EmptyState(
+              icon: Icons.lock_outline, title: l.t('history.signInAgain'))
           : StreamBuilder<UserModel?>(
               stream: _stream,
               builder: (context, snap) {
                 if (snap.hasError) {
                   return ErrorState(
-                    message: friendlyError(snap.error),
+                    message: l.m(friendlyError(snap.error)),
                     onRetry: () =>
                         setState(() => _stream = _db.streamUser(_uid!)),
                   );
@@ -67,8 +70,8 @@ class _RewardsScreenState extends State<RewardsScreen> {
                 }
                 final user = snap.data;
                 if (user == null) {
-                  return const EmptyState(
-                      icon: Icons.person_off, title: 'Profile not found');
+                  return EmptyState(
+                      icon: Icons.person_off, title: l.t('rewards.profileNotFound'));
                 }
                 return _body(user);
               },
@@ -77,6 +80,8 @@ class _RewardsScreenState extends State<RewardsScreen> {
   }
 
   Widget _body(UserModel user) {
+    final l = context.l10n;
+    final brightness = Theme.of(context).brightness;
     final p = TierProgress.forPoints(user.lifetimePoints);
     final color = tierColor(p.tier);
     final next = p.nextTier;
@@ -93,16 +98,22 @@ class _RewardsScreenState extends State<RewardsScreen> {
             padding: const EdgeInsets.all(20),
             child: Column(
               children: [
-                Icon(Icons.workspace_premium, size: 56, color: color),
-                Text('${p.tier.label} donor',
+                Icon(Icons.workspace_premium,
+                    size: 56, color: color, semanticLabel: l.rewardTier(p.tier)),
+                Text(l.t('rewards.tierDonor', {'tier': l.rewardTier(p.tier)}),
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
-                        color: color)),
+                        color: AppColors.readableOn(color, brightness))),
                 const SizedBox(height: 4),
-                Text('${user.rewardPoints} points to spend · ${user.totalDonations} confirmed donation${user.totalDonations == 1 ? '' : 's'}'),
-                Text('${p.points} lifetime points (decides your tier)',
-                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                Text(
+                    '${l.t('rewards.toSpend', {'points': user.rewardPoints})} · '
+                    '${l.tp('rewards.confirmedDonations', user.totalDonations)}',
+                    textAlign: TextAlign.center),
+                Text(l.t('rewards.lifetime', {'points': p.points}),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
                 const SizedBox(height: 16),
                 LinearProgressIndicator(
                   value: p.fraction,
@@ -113,10 +124,10 @@ class _RewardsScreenState extends State<RewardsScreen> {
                 const SizedBox(height: 8),
                 Text(
                   next == null
-                      ? 'You have reached the highest tier. Thank you!'
-                      : '${p.pointsToNext} points to ${next.label} '
-                          '(about $donationsToNext more donation${donationsToNext == 1 ? '' : 's'})',
-                  style: const TextStyle(color: AppColors.textSecondary),
+                      ? l.t('rewards.topTier')
+                      : '${l.t('rewards.pointsToNext', {'points': p.pointsToNext, 'tier': l.rewardTier(next)})} '
+                          '${l.tp('rewards.aboutMore', donationsToNext)}',
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   textAlign: TextAlign.center,
                 ),
               ],
@@ -124,72 +135,70 @@ class _RewardsScreenState extends State<RewardsScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        const Text('How to earn points',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-        const Card(
+        Text(l.t('rewards.howToEarn'),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        Card(
           child: Column(
             children: [
               ListTile(
-                leading: Icon(Icons.bloodtype, color: AppColors.primaryRed),
-                title: Text(
-                    '+${AppConstants.pointsPerDonation} points per confirmed donation'),
-                subtitle: Text(
-                    'Points are added automatically when the requester confirms they received your blood.'),
+                leading: const Icon(Icons.bloodtype, color: AppColors.primaryRed),
+                title: Text(l.t('rewards.perDonation',
+                    {'points': AppConstants.pointsPerDonation})),
+                subtitle: Text(l.t('rewards.perDonation.subtitle')),
               ),
               ListTile(
-                leading: Icon(Icons.info_outline),
-                title: Text('Accepting a request does not earn points'),
-                subtitle: Text('Only confirmed donations count.'),
+                leading: const Icon(Icons.info_outline),
+                title: Text(l.t('rewards.acceptNoPoints')),
+                subtitle: Text(l.t('rewards.acceptNoPoints.subtitle')),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        const Text('Tiers',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        Text(l.t('rewards.tiers'),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         Card(
           child: Column(
             children: [
               for (final t in RewardTier.values)
                 ListTile(
                   leading: Icon(Icons.workspace_premium, color: tierColor(t)),
-                  title: Text(t.label),
-                  subtitle: Text('${t.minPoints}+ points'),
+                  title: Text(l.rewardTier(t)),
+                  subtitle: Text(l.t('rewards.minPoints', {'points': t.minPoints})),
                   trailing: t == p.tier
-                      ? const StatusChip(
-                          label: 'Current', color: AppColors.success)
+                      ? StatusChip(
+                          label: l.t('rewards.current'), color: AppColors.success)
                       : null,
                 ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        const Text('Use your points',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-        const Text('Redeeming spends points but never lowers your tier.',
-            style: TextStyle(color: AppColors.textSecondary)),
+        Text(l.t('rewards.usePoints'),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        Text(l.t('rewards.usePoints.subtitle'),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         const SizedBox(height: 4),
         _catalogSection(user),
         _redemptionsSection(),
         const SizedBox(height: 16),
-        const Text('Certificates',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        Text(l.t('rewards.certificates'),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         Card(
           child: Column(
             children: [
               ListTile(
                 leading: const Icon(Icons.card_membership, color: AppColors.primaryRed),
-                title: const Text('My donation certificates'),
-                subtitle: const Text(
-                    'Download, print or share a PDF for each confirmed donation.'),
+                title: Text(l.t('rewards.myCertificates')),
+                subtitle: Text(l.t('rewards.myCertificates.subtitle')),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const DonationHistoryScreen())),
               ),
               ListTile(
                 leading: const Icon(Icons.qr_code_2),
-                title: const Text('Verify a certificate'),
-                subtitle: const Text('Enter or paste a BLOODBANK-CERT code.'),
+                title: Text(l.t('rewards.verifyCertificate')),
+                subtitle: Text(l.t('rewards.verifyCertificate.subtitle')),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const CertificateVerifyScreen())),
@@ -202,12 +211,13 @@ class _RewardsScreenState extends State<RewardsScreen> {
   }
 
   Widget _catalogSection(UserModel user) {
-    final urdu = Localizations.localeOf(context).languageCode == 'ur';
+    final l = context.l10n;
+    final urdu = l.isUrdu;
     return StreamBuilder<List<RewardItem>>(
       stream: _catalog,
       builder: (context, snap) {
         if (snap.hasError) {
-          return Card(child: ListTile(title: Text(friendlyError(snap.error))));
+          return Card(child: ListTile(title: Text(l.m(friendlyError(snap.error)))));
         }
         if (!snap.hasData) {
           return const Padding(
@@ -216,11 +226,11 @@ class _RewardsScreenState extends State<RewardsScreen> {
         }
         final items = snap.data!;
         if (items.isEmpty) {
-          return const Card(
+          return Card(
             child: ListTile(
-              leading: Icon(Icons.redeem),
-              title: Text('No rewards yet'),
-              subtitle: Text('Keep donating — rewards will appear here.'),
+              leading: const Icon(Icons.redeem),
+              title: Text(l.t('rewards.noRewards')),
+              subtitle: Text(l.t('rewards.noRewards.subtitle')),
             ),
           );
         }
@@ -237,12 +247,13 @@ class _RewardsScreenState extends State<RewardsScreen> {
   }
 
   Widget _itemTile(RewardItem item, int points, bool urdu) {
-    final blocker = item.blocker(points);
+    final l = context.l10n;
+    final blocker = _blockerText(l, item, points);
     final busy = _redeeming == item.id;
     final details = [
       if (item.description.isNotEmpty) item.description,
-      '${item.costPoints} points'
-          '${item.stock == null ? '' : ' · ${item.stock} left'}',
+      '${l.tp('common.pointsCount', item.costPoints)}'
+          '${item.stock == null ? '' : ' · ${l.t('rewards.stockLeft', {'count': item.stock})}'}',
       ?blocker,
     ].join('\n');
     return ListTile(
@@ -255,24 +266,32 @@ class _RewardsScreenState extends State<RewardsScreen> {
         child: busy
             ? const SizedBox(
                 width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Text('Redeem'),
+            : Text(l.t('rewards.redeem')),
       ),
     );
   }
 
+  /// Localised form of [RewardItem.blocker] (same rules).
+  static String? _blockerText(AppLocalizations l, RewardItem item, int points) {
+    if (item.blocker(points) == null) return null;
+    if (!item.active) return l.t('rewards.blocker.unavailable');
+    if (!item.inStock) return l.t('rewards.blocker.outOfStock');
+    return l.tp('rewards.blocker.needsMore', item.costPoints - points);
+  }
+
   Future<void> _redeem(RewardItem item) async {
+    final l = context.l10n;
+    final title = item.titleFor(urdu: l.isUrdu);
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('Redeem "${item.title}"?'),
-        content: Text(
-            '${item.costPoints} points will be deducted. Your tier stays the same. '
-            'An admin will contact you to hand over the reward.'),
+        title: Text(l.t('rewards.redeemTitle', {'title': title})),
+        content: Text(l.t('rewards.redeemBody', {'points': item.costPoints})),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(l.t('common.cancel'))),
           FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: Text('Redeem for ${item.costPoints} points')),
+              child: Text(l.t('rewards.redeemFor', {'points': item.costPoints}))),
         ],
       ),
     );
@@ -281,11 +300,10 @@ class _RewardsScreenState extends State<RewardsScreen> {
     setState(() => _redeeming = item.id);
     try {
       await _rewards.redeem(item.id);
-      messenger.showSnackBar(const SnackBar(
-          content: Text('Redeemed! You can follow it under "My redemptions".')));
+      messenger.showSnackBar(SnackBar(content: Text(l.t('rewards.redeemed'))));
     } catch (e) {
       messenger.showSnackBar(SnackBar(
-          content: Text(friendlyError(e)), backgroundColor: AppColors.error));
+          content: Text(l.m(friendlyError(e))), backgroundColor: AppColors.error));
     } finally {
       if (mounted) setState(() => _redeeming = null);
     }
@@ -297,14 +315,15 @@ class _RewardsScreenState extends State<RewardsScreen> {
     return StreamBuilder<List<Redemption>>(
       stream: stream,
       builder: (context, snap) {
+        final l = context.l10n;
         final list = snap.data ?? const <Redemption>[];
         if (list.isEmpty) return const SizedBox.shrink();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 12),
-            const Text('My redemptions',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            Text(l.t('rewards.myRedemptions'),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
             Card(
               child: Column(
                 children: [
@@ -313,14 +332,14 @@ class _RewardsScreenState extends State<RewardsScreen> {
                       dense: true,
                       title: Text(r.title),
                       subtitle: Text([
-                        '${r.costPoints} points',
+                        l.tp('common.pointsCount', r.costPoints),
                         if (r.createdAt != null)
                           '${r.createdAt!.toLocal().day}/${r.createdAt!.toLocal().month}/${r.createdAt!.toLocal().year}',
-                        if (r.refunded) 'points refunded',
+                        if (r.refunded) l.t('rewards.refunded'),
                         if (r.adminNote.isNotEmpty) r.adminNote,
                       ].join(' · ')),
                       trailing: StatusChip(
-                        label: redemptionStatusLabel(r.status),
+                        label: l.t('rewards.redemption.${_redemptionKey(r.status)}'),
                         color: r.status == Redemption.fulfilled
                             ? AppColors.success
                             : r.status == Redemption.cancelled
@@ -337,6 +356,11 @@ class _RewardsScreenState extends State<RewardsScreen> {
     );
   }
 }
+
+String _redemptionKey(String status) => status == Redemption.fulfilled ||
+        status == Redemption.cancelled
+    ? status
+    : Redemption.pending;
 
 String redemptionStatusLabel(String status) {
   switch (status) {

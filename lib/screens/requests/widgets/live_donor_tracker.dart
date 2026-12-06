@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../../constants/app_colors.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../models/blood_request_model.dart';
 import '../../../models/commitment_model.dart';
 import '../../../services/live_location_service.dart';
@@ -39,12 +40,15 @@ class _LiveDonorTrackerState extends State<LiveDonorTracker> {
     final c = widget.commitment;
     final r = widget.request;
     if (!c.isActive || !r.requestStatus.isOpen) return const SizedBox.shrink();
+    final l = context.l10n;
+    final time = DateFormat('h:mm a', l.isUrdu ? 'ur' : null);
     if (c.hasArrived) {
       return _StatusLine(
         icon: Icons.where_to_vote,
         color: AppColors.success,
-        text: 'Arrived at the hospital'
-            '${c.arrivedAt != null ? ' · ${DateFormat('h:mm a').format(c.arrivedAt!)}' : ''}',
+        text: c.arrivedAt != null
+            ? l.t('live.arrivedAt', {'time': time.format(c.arrivedAt!)})
+            : l.t('live.arrived'),
       );
     }
     if (!c.isOnTheWay) return const SizedBox.shrink();
@@ -55,33 +59,35 @@ class _LiveDonorTrackerState extends State<LiveDonorTracker> {
       stream: _live,
       builder: (context, snap) {
         final live = snap.data;
-        final since = c.onTheWayAt != null
-            ? ' since ${DateFormat('h:mm a').format(c.onTheWayAt!)}'
-            : '';
+        final onTheWay = c.onTheWayAt != null
+            ? l.t('live.onTheWaySince', {'time': time.format(c.onTheWayAt!)})
+            : l.t('live.onTheWay');
+        String line(String key) =>
+            l.t('live.statusLine', {'state': onTheWay, 'detail': l.t(key)});
         if (snap.hasError) {
           return _StatusLine(
             icon: Icons.directions_car,
             color: AppColors.info,
-            text: 'On the way$since · live location unavailable',
+            text: line('live.unavailable'),
           );
         }
         if (live == null || !live.active) {
           return _StatusLine(
             icon: Icons.directions_car,
             color: AppColors.info,
-            text: 'On the way$since · ${live == null ? 'live location not shared yet' : 'live location sharing stopped'}',
+            text: line(live == null ? 'live.notSharedYet' : 'live.sharingStopped'),
           );
         }
         return Padding(
-          padding: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsetsDirectional.only(top: 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _StatusLine(
                 icon: Icons.directions_car,
                 color: AppColors.info,
-                text: 'On the way$since · live',
-                padding: EdgeInsets.zero,
+                text: line('live.live'),
+                padding: EdgeInsetsDirectional.zero,
               ),
               const SizedBox(height: 8),
               LiveRouteView(
@@ -103,12 +109,12 @@ class _StatusLine extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.text,
-    this.padding = const EdgeInsets.only(top: 8),
+    this.padding = const EdgeInsetsDirectional.only(top: 8),
   });
   final IconData icon;
   final Color color;
   final String text;
-  final EdgeInsets padding;
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -119,7 +125,10 @@ class _StatusLine extends StatelessWidget {
             const SizedBox(width: 6),
             Expanded(
               child: Text(text,
-                  style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+                  style: TextStyle(
+                      color: AppColors.readableOn(
+                          color, Theme.of(context).brightness),
+                      fontWeight: FontWeight.w600)),
             ),
           ],
         ),

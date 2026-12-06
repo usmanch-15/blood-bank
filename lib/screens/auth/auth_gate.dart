@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../services/app_mode_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/push_service.dart';
@@ -142,11 +143,11 @@ class _AdminGuardState extends State<AdminGuard> {
               children: [
                 const Icon(Icons.lock_outline, size: 48),
                 const SizedBox(height: 12),
-                const Text('Admins only'),
+                Text(context.l10n.t('gate.adminsOnly')),
                 const SizedBox(height: 16),
                 ElevatedButton(
                   onPressed: () => AppRoutes.restart(context),
-                  child: const Text('Go to home'),
+                  child: Text(context.l10n.t('gate.goHome')),
                 ),
                 TextButton(
                   onPressed: () async {
@@ -154,7 +155,7 @@ class _AdminGuardState extends State<AdminGuard> {
                     await AuthService().signOut();
                     nav.pushNamedAndRemoveUntil(kAdminLoginRoute, (_) => false);
                   },
-                  child: const Text('Sign in as an admin'),
+                  child: Text(context.l10n.t('gate.adminSignIn')),
                 ),
               ],
             ),

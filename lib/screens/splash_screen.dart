@@ -2,6 +2,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_localizations.dart';
+
 /// Premium Blood Bank Splash Screen - Modern 3D Effects
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -148,6 +150,8 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.of(context).size;
+    final l = context.l10n;
+    final urdu = l.isUrdu;
 
     return Scaffold(
       body: AnimatedBuilder(
@@ -391,11 +395,13 @@ class _SplashScreenState extends State<SplashScreen>
                                 ).createShader(bounds);
                               },
                               child: Text(
-                                'BLOOD HERO',
+                                context.l10n.t('splash.title'),
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 48,
                                   fontWeight: FontWeight.w900,
-                                  letterSpacing: 2.5,
+                                  // No tracking on cursive Urdu script.
+                                  letterSpacing: urdu ? 0 : 2.5,
                                   height: 1,
                                   shadows: [
                                     Shadow(
@@ -413,23 +419,22 @@ class _SplashScreenState extends State<SplashScreen>
 
                             // Subtitle with animated underline
                             SizedBox(
-                              height: 20,
                               child: Stack(
                                 children: [
                                   Text(
-                                    'LIFE SAVING NETWORK',
+                                    context.l10n.t('splash.subtitle'),
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
-                                      letterSpacing: 5,
+                                      letterSpacing: urdu ? 0 : 5,
                                       color: Colors.white.withValues(
                                         alpha: 0.8,
                                       ),
                                     ),
                                   ),
-                                  Positioned(
+                                  PositionedDirectional(
                                     bottom: 0,
-                                    left: 0,
+                                    start: 0,
                                     child: AnimatedContainer(
                                       duration: const Duration(
                                         milliseconds: 500,
@@ -495,13 +500,17 @@ class _SplashScreenState extends State<SplashScreen>
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Text(
-                                  'INITIALIZING SYSTEM',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 2,
-                                    color: Colors.white.withValues(alpha: 0.9),
+                                Flexible(
+                                  child: Text(
+                                    context.l10n.t('splash.loading'),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: urdu ? 0 : 2,
+                                      color: Colors.white.withValues(
+                                        alpha: 0.9,
+                                      ),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -535,22 +544,6 @@ class _SplashScreenState extends State<SplashScreen>
                         ),
                       ),
 
-                      const SizedBox(height: 40),
-
-                      // Stats counters
-                      FadeTransition(
-                        opacity: _fadeAnimation,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _buildStatCounter('LIVES SAVED', '1,234+'),
-                            const SizedBox(width: 30),
-                            _buildStatCounter('DONORS', '5,678+'),
-                            const SizedBox(width: 30),
-                            _buildStatCounter('ACTIVE', '24/7'),
-                          ],
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -588,36 +581,38 @@ class _SplashScreenState extends State<SplashScreen>
                 ),
 
                 // Top right premium badge
-                Positioned(
+                PositionedDirectional(
                   top: 60,
-                  right: 30,
-                  child: FadeTransition(
-                    opacity: _fadeAnimation,
-                    child: Transform.rotate(
-                      angle: pi / 4,
-                      child: Container(
-                        width: 80,
-                        height: 80,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Colors.redAccent, Colors.red[900]!],
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.redAccent.withValues(alpha: 0.5),
-                              blurRadius: 20,
-                              spreadRadius: 5,
+                  end: 30,
+                  child: ExcludeSemantics(
+                    child: FadeTransition(
+                      opacity: _fadeAnimation,
+                      child: Transform.rotate(
+                        angle: pi / 4,
+                        child: Container(
+                          width: 80,
+                          height: 80,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Colors.redAccent, Colors.red[900]!],
                             ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Transform.rotate(
-                            angle: -pi / 4,
-                            child: const Icon(
-                              Icons.verified,
-                              color: Colors.white,
-                              size: 32,
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.redAccent.withValues(alpha: 0.5),
+                                blurRadius: 20,
+                                spreadRadius: 5,
+                              ),
+                            ],
+                          ),
+                          child: Center(
+                            child: Transform.rotate(
+                              angle: -pi / 4,
+                              child: const Icon(
+                                Icons.verified,
+                                color: Colors.white,
+                                size: 32,
+                              ),
                             ),
                           ),
                         ),
@@ -633,37 +628,6 @@ class _SplashScreenState extends State<SplashScreen>
     );
   }
 
-  Widget _buildStatCounter(String title, String value) {
-    return Column(
-      children: [
-        ShaderMask(
-          shaderCallback: (bounds) {
-            return LinearGradient(
-              colors: [Colors.white, Colors.red[100]!],
-            ).createShader(bounds);
-          },
-          child: Text(
-            value,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w900,
-              height: 1,
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1,
-            color: Colors.white.withValues(alpha: 0.7),
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 /// Particle class for background animation

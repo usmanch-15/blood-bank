@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../constants/app_colors.dart';
 import '../../services/auth_service.dart';
 
@@ -41,26 +42,27 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       _error = null;
     });
     final auth = AuthService();
+    final l = context.l10n;
     try {
       final user = await auth.signIn(email: _email.text.trim(), password: _password.text);
       final profile = await auth.getUserData(user.uid);
       if (profile == null || !profile.isAdmin) {
         await auth.signOut();
-        setState(() => _error = 'This account does not have admin access.');
+        setState(() => _error = l.t('admin.login.noAccess'));
         return;
       }
       if (profile.accountStatus != 'active') {
         await auth.signOut();
-        setState(() => _error = 'This admin account is suspended.');
+        setState(() => _error = l.t('admin.login.suspended'));
         return;
       }
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil('/admin', (_) => false);
     } on AuthFailure catch (e) {
-      setState(() => _error = e.message);
+      setState(() => _error = l.m(e.message));
     } catch (_) {
       if (FirebaseAuth.instance.currentUser != null) await auth.signOut();
-      setState(() => _error = 'Could not sign in. Check your connection and try again.');
+      setState(() => _error = l.t('admin.login.failed'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -68,6 +70,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       body: Center(
@@ -85,15 +88,16 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(Icons.admin_panel_settings, size: 48, color: AppColors.primaryRed),
+                        const ExcludeSemantics(
+                            child: Icon(Icons.admin_panel_settings, size: 48, color: AppColors.primaryRed)),
                         const SizedBox(height: 8),
-                        Text('Blood Connect Admin',
+                        Text(l.t('admin.panelTitle'),
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.headlineSmall),
                         const SizedBox(height: 4),
-                        const Text('Sign in with your staff account',
+                        Text(l.t('admin.login.subtitle'),
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: AppColors.textSecondary)),
+                            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                         const SizedBox(height: 20),
                         if (_error != null) ...[
                           Container(
@@ -102,7 +106,12 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                               color: AppColors.error.withValues(alpha: 0.08),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Text(_error!, style: const TextStyle(color: AppColors.error)),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(_error!,
+                                  style: TextStyle(
+                                      color: AppColors.readableOn(AppColors.error, Theme.of(context).brightness))),
+                            ),
                           ),
                           const SizedBox(height: 12),
                         ],
@@ -110,8 +119,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                           controller: _email,
                           keyboardType: TextInputType.emailAddress,
                           autofillHints: const [AutofillHints.email],
-                          decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email_outlined)),
-                          validator: (v) => (v ?? '').trim().contains('@') ? null : 'Enter your email address',
+                          decoration: InputDecoration(labelText: l.t('auth.email'), prefixIcon: const Icon(Icons.email_outlined)),
+                          validator: (v) => (v ?? '').trim().contains('@') ? null : l.t('admin.login.enterEmail'),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
@@ -120,15 +129,15 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                           autofillHints: const [AutofillHints.password],
                           onFieldSubmitted: (_) => _busy ? null : _submit(),
                           decoration: InputDecoration(
-                            labelText: 'Password',
+                            labelText: l.t('auth.password'),
                             prefixIcon: const Icon(Icons.lock_outline),
                             suffixIcon: IconButton(
-                              tooltip: _obscure ? 'Show password' : 'Hide password',
+                              tooltip: l.t(_obscure ? 'auth.showPassword' : 'auth.hidePassword'),
                               icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
                               onPressed: () => setState(() => _obscure = !_obscure),
                             ),
                           ),
-                          validator: (v) => (v ?? '').isEmpty ? 'Enter your password' : null,
+                          validator: (v) => (v ?? '').isEmpty ? l.t('admin.login.enterPassword') : null,
                         ),
                         const SizedBox(height: 20),
                         FilledButton(
@@ -137,7 +146,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             child: _busy
                                 ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                                : const Text('Sign in to admin panel'),
+                                : Text(l.t('admin.login.submit')),
                           ),
                         ),
                       ],

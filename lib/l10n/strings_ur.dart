@@ -1,3 +1,12 @@
+import 'strings/donor_main.dart';
+import 'strings/donor_more.dart';
+import 'strings/receiver.dart';
+import 'strings/requests.dart';
+import 'strings/comms.dart';
+import 'strings/admin.dart';
+import 'strings/server_errors.dart';
+import 'strings/enums.dart';
+
 /// Urdu strings (right-to-left). Same keys as strings_en.dart.
 const Map<String, String> urStrings = {
   // ------------------------------------------------------------- common
@@ -264,6 +273,16 @@ const Map<String, String> urStrings = {
   'account.delete.downloadFirst': 'پہلے میرا ڈیٹا ڈاؤن لوڈ کریں',
   'account.delete.typeLabel': 'تصدیق کے لیے {word} لکھیں',
   'account.delete.action': 'میرا اکاؤنٹ حذف کریں',
+
+  // ------------------------------------------------- area string files
+  ...urDonorMain,
+  ...urDonorMore,
+  ...urReceiver,
+  ...urRequests,
+  ...urComms,
+  ...urAdmin,
+  ...urServerErrors,
+  ...urEnums,
 };
 
 /// Urdu for English messages produced by non-localized code (Validators,
@@ -336,4 +355,13 @@ const Map<String, String> urMessages = {
   'Your account is suspended. Please contact support to delete it.':
       'آپ کا اکاؤنٹ معطل ہے۔ اسے حذف کرنے کے لیے سپورٹ سے رابطہ کریں۔',
   'Type DELETE to confirm.': 'تصدیق کے لیے DELETE لکھیں۔',
+  // area message maps
+  ...urDonorMainMessages,
+  ...urDonorMoreMessages,
+  ...urReceiverMessages,
+  ...urRequestsMessages,
+  ...urCommsMessages,
+  ...urAdminMessages,
+  ...urServerErrorsMessages,
+  ...urEnumsMessages,
 };

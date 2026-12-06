@@ -39,41 +39,49 @@ class CustomButton extends StatelessWidget {
           textStyle ??
           const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
     );
-    return SizedBox(
-      width: width ?? double.infinity,
-      height: height ?? 52,
-      child: ElevatedButton(
-        onPressed: isLoading ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: backgroundColor ?? AppColors.primaryRed,
-          foregroundColor: fg,
-          disabledBackgroundColor: (backgroundColor ?? AppColors.primaryRed)
-              .withValues(alpha: 0.6),
-          disabledForegroundColor: fg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(borderRadius),
+    // Minimum (not fixed) height so the label never clips at large text
+    // scales; the width stays as requested.
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: height ?? 52),
+      child: SizedBox(
+        width: width ?? double.infinity,
+        child: ElevatedButton(
+          onPressed: isLoading ? null : onPressed,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: backgroundColor ?? AppColors.primaryRed,
+            foregroundColor: fg,
+            disabledBackgroundColor: (backgroundColor ?? AppColors.primaryRed)
+                .withValues(alpha: 0.6),
+            disabledForegroundColor: fg,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(borderRadius),
+            ),
+            elevation: 0,
+            minimumSize: Size(0, height ?? 52),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           ),
-          elevation: 0,
-        ),
-        child: isLoading
-            ? SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  valueColor: AlwaysStoppedAnimation<Color>(loadingColor ?? fg),
+          child: isLoading
+              ? SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      loadingColor ?? fg,
+                    ),
+                  ),
+                )
+              : icon == null
+              ? label
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 20),
+                    const SizedBox(width: 8),
+                    Flexible(child: label),
+                  ],
                 ),
-              )
-            : icon == null
-            ? label
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 20),
-                  const SizedBox(width: 8),
-                  label,
-                ],
-              ),
+        ),
       ),
     );
   }

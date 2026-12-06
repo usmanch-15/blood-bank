@@ -228,7 +228,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                 child: _secondsLeft > 0
                     ? Text(
                         l.t('otp.resendIn', {'seconds': _secondsLeft}),
-                        style: const TextStyle(color: AppColors.textSecondary),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                       )
                     : TextButton(
                         onPressed: busy ? null : _sendCode,

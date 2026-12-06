@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../constants/app_colors.dart';
 import '../../l10n/app_localizations.dart';
+import '../../l10n/enum_labels.dart';
 import '../../models/commitment_model.dart';
 import '../../models/user_model.dart';
 import '../../services/app_mode_service.dart';
@@ -101,10 +102,10 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
       return Scaffold(
         body: EmptyState(
           icon: Icons.lock_outline,
-          title: 'You are signed out',
+          title: context.l10n.t('donor.signedOut'),
           action: ElevatedButton(
             onPressed: () => AppRoutes.restart(context),
-            child: const Text('Sign in'),
+            child: Text(context.l10n.t('auth.signIn')),
           ),
         ),
       );
@@ -122,7 +123,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
                 title: Text(context.l10n.t('app.name')),
                 automaticallyImplyLeading: false),
             body: ErrorState(
-              message: friendlyError(snap.error),
+              message: context.l10n.m(friendlyError(snap.error)),
               onRetry: () => setState(() => _userStream = _db.streamUser(uid)),
             ),
           );
@@ -134,14 +135,14 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
                 automaticallyImplyLeading: false),
             body: EmptyState(
               icon: Icons.person_off,
-              title: 'Profile not found',
-              message: 'Please sign out and sign in again.',
+              title: context.l10n.t('donor.profileNotFound'),
+              message: context.l10n.t('donor.profileNotFound.body'),
               action: ElevatedButton(
                 onPressed: () async {
                   await AuthService().signOut();
                   if (context.mounted) AppRoutes.restart(context);
                 },
-                child: const Text('Sign out'),
+                child: Text(context.l10n.t('signOut.action')),
               ),
             ),
           );
@@ -265,7 +266,8 @@ class _HomeTabState extends State<_HomeTab> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Could not update availability. ${friendlyError(e)}')));
+            content: Text(
+                '${context.l10n.t('donor.availabilityFailed')} ${context.l10n.m(friendlyError(e))}')));
       }
     } finally {
       if (mounted) setState(() => _savingAvailability = false);
@@ -288,6 +290,7 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _body(UserModel user) {
+    final l = context.l10n;
     _ensureNearby(user);
     final eligible = EligibilityChecker.isEligible(user.lastDonationDate);
     final daysLeft = EligibilityChecker.daysUntilEligible(user.lastDonationDate);
@@ -309,14 +312,20 @@ class _HomeTabState extends State<_HomeTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${greetingFor(DateTime.now())}, ${firstName(user.name)}',
+                    Text(
+                        user.name.trim().isEmpty
+                            ? l.m(greetingFor(DateTime.now()))
+                            : l.t('donor.greeting', {
+                                'greeting': l.m(greetingFor(DateTime.now())),
+                                'name': firstName(user.name),
+                              }),
                         style: const TextStyle(
                             fontSize: 20, fontWeight: FontWeight.bold)),
                     Text(
                       user.bloodGroup == null
-                          ? 'Set your blood group in Profile'
-                          : 'Blood group ${user.bloodGroup}',
-                      style: const TextStyle(color: AppColors.textSecondary),
+                          ? l.t('donor.setBloodGroup')
+                          : l.t('donor.bloodGroupIs', {'group': user.bloodGroup}),
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -335,10 +344,10 @@ class _HomeTabState extends State<_HomeTab> {
                 SwitchListTile(
                   value: user.isAvailable,
                   onChanged: _savingAvailability ? null : _setAvailable,
-                  title: const Text('Available to donate'),
+                  title: Text(l.t('settings.available')),
                   subtitle: Text(user.isAvailable
-                      ? 'You can receive requests and invitations.'
-                      : 'You won\'t be matched with new requests.'),
+                      ? l.t('settings.available.on')
+                      : l.t('settings.available.off')),
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -347,9 +356,9 @@ class _HomeTabState extends State<_HomeTab> {
                     color: eligible ? AppColors.success : AppColors.warning,
                   ),
                   title: Text(eligible
-                      ? 'Eligible to donate'
-                      : 'Next donation in $daysLeft day${daysLeft == 1 ? '' : 's'}'),
-                  subtitle: const Text('Based on the 90-day rule'),
+                      ? l.t('donor.eligible')
+                      : l.tp('donor.nextDonationIn', daysLeft)),
+                  subtitle: Text(l.t('donor.basedOnRule')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -365,13 +374,13 @@ class _HomeTabState extends State<_HomeTab> {
 
           // Nearby
           const SizedBox(height: 8),
-          _sectionHeader('Blood needed nearby',
+          _sectionHeader(l.t('donor.nearby'),
               onMore: () => widget.onOpenTab(1, hubTab: 0)),
           _nearbyPreview(user),
 
           // Stats
           const SizedBox(height: 16),
-          _sectionHeader('Your contribution'),
+          _sectionHeader(l.t('donor.contribution')),
           Card(
             child: InkWell(
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -383,26 +392,36 @@ class _HomeTabState extends State<_HomeTab> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _stat('${user.totalDonations}', 'Donations'),
-                        _stat('${user.rewardPoints}', 'Points'),
-                        _stat(tier.tier.label, 'Tier',
-                            color: tierColor(tier.tier)),
+                        Expanded(
+                            child: _stat('${user.totalDonations}',
+                                l.t('donor.stat.donations'))),
+                        Expanded(
+                            child: _stat('${user.rewardPoints}',
+                                l.t('donor.stat.points'))),
+                        Expanded(
+                            child: _stat(l.rewardTier(tier.tier),
+                                l.t('donor.stat.tier'),
+                            color: tierColor(tier.tier))),
                       ],
                     ),
                     const SizedBox(height: 12),
                     LinearProgressIndicator(
                       value: tier.fraction,
                       minHeight: 6,
+                      semanticsLabel: l.t('donor.tierProgress'),
                       borderRadius: BorderRadius.circular(6),
                       color: tierColor(tier.tier),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       tier.nextTier == null
-                          ? 'Top tier reached'
-                          : '${tier.pointsToNext} points to ${tier.nextTier!.label} · View rewards',
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary),
+                          ? l.t('donor.topTier')
+                          : l.t('donor.pointsToNext', {
+                              'points': tier.pointsToNext,
+                              'tier': l.rewardTier(tier.nextTier!),
+                            }),
+                      style: TextStyle(
+                          fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -424,7 +443,9 @@ class _HomeTabState extends State<_HomeTab> {
                       fontSize: 16, fontWeight: FontWeight.bold)),
             ),
             if (onMore != null)
-              TextButton(onPressed: onMore, child: const Text('See all')),
+              TextButton(
+                  onPressed: onMore,
+                  child: Text(context.l10n.t('common.viewAll'))),
           ],
         ),
       );
@@ -432,23 +453,26 @@ class _HomeTabState extends State<_HomeTab> {
   Widget _stat(String value, String label, {Color? color}) => Column(
         children: [
           Text(value,
+              textAlign: TextAlign.center,
               style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
                   color: color ?? AppColors.primaryRed)),
-          Text(label, style: const TextStyle(color: AppColors.textSecondary)),
+          Text(label,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ],
       );
 
   Widget _nearbyPreview(UserModel user) {
+    final l = context.l10n;
     final future = _nearby;
     if (future == null) {
       return Card(
         child: ListTile(
           leading: const Icon(Icons.location_off),
-          title: const Text('Share your approximate location'),
-          subtitle: const Text(
-              'See compatible requests near you and let requesters find you.'),
+          title: Text(l.t('settings.shareLocation')),
+          subtitle: Text(l.t('donor.shareLocation.subtitle')),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => widget.onOpenTab(3),
         ),
@@ -467,9 +491,10 @@ class _HomeTabState extends State<_HomeTab> {
           return Card(
             child: ListTile(
               leading: const Icon(Icons.cloud_off),
-              title: const Text('Could not load nearby requests'),
-              subtitle: Text(friendlyError(snap.error)),
+              title: Text(l.t('donor.nearbyFailed')),
+              subtitle: Text(l.m(friendlyError(snap.error))),
               trailing: IconButton(
+                tooltip: l.t('common.retry'),
                 icon: const Icon(Icons.refresh),
                 onPressed: () => setState(() => _nearbyKey = null),
               ),
@@ -478,12 +503,12 @@ class _HomeTabState extends State<_HomeTab> {
         }
         final items = snap.data!.items.map(DiscoveredRequest.fromMap).toList();
         if (items.isEmpty) {
-          return const Card(
+          return Card(
             child: ListTile(
-              leading: Icon(Icons.check_circle_outline,
+              leading: const Icon(Icons.check_circle_outline,
                   color: AppColors.success),
-              title: Text('No matching requests within 25 km right now'),
-              subtitle: Text('We will notify you when someone needs your help.'),
+              title: Text(l.t('donor.nearbyEmpty', {'km': 25})),
+              subtitle: Text(l.t('donor.nearbyEmpty.body')),
             ),
           );
         }
@@ -516,6 +541,7 @@ class _NextStepCard extends StatelessWidget {
         final active = activeCommitment(snap.data!);
         if (active == null) return const SizedBox.shrink();
         final s = active.commitmentStatus;
+        final l = context.l10n;
         return Card(
           color: AppColors.primaryRed.withValues(alpha: 0.06),
           shape: RoundedRectangleBorder(
@@ -527,17 +553,17 @@ class _NextStepCard extends StatelessWidget {
           child: ListTile(
             leading: const Icon(Icons.directions_run,
                 color: AppColors.primaryRed),
-            title: const Text('Your next step',
-                style: TextStyle(fontWeight: FontWeight.bold)),
+            title: Text(l.t('donor.nextStep'),
+                style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 4),
                 StatusChip(
-                    label: commitmentStatusLabel(s),
+                    label: l.commitmentStatus(s),
                     color: commitmentColor(s)),
                 const SizedBox(height: 4),
-                Text(commitmentNextStep(s)),
+                Text(l.m(commitmentNextStep(s))),
               ],
             ),
             trailing: const Icon(Icons.chevron_right),
@@ -562,6 +588,7 @@ class _InvitesPreview extends StatelessWidget {
         final invites = snap.data ?? const <InviteInfo>[];
         if (invites.isEmpty) return const SizedBox.shrink();
         final first = invites.first;
+        final l = context.l10n;
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
           child: ListTile(
@@ -569,12 +596,10 @@ class _InvitesPreview extends StatelessWidget {
               label: Text('${invites.length}'),
               child: const Icon(Icons.mail, color: AppColors.primaryRed),
             ),
-            title: Text(invites.length == 1
-                ? 'You have a direct invitation'
-                : 'You have ${invites.length} direct invitations'),
+            title: Text(l.tp('donor.invitations', invites.length)),
             subtitle: Text(first.requesterName.isEmpty
-                ? 'A requester asked you to donate.'
-                : '${first.requesterName} asked you to donate.'),
+                ? l.t('donor.invitedBySomeone')
+                : l.t('donor.invitedBy', {'name': first.requesterName})),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => onOpenTab(1, hubTab: 1),
           ),

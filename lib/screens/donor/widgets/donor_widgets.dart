@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../constants/app_colors.dart';
+import '../../../l10n/app_localizations.dart';
+import '../../../l10n/enum_labels.dart';
 import '../../../models/blood_request_model.dart';
 import '../../../models/enums.dart';
 import '../../../services/firestore_service.dart';
@@ -57,7 +59,9 @@ class StatusChip extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-            color: color, fontSize: 12, fontWeight: FontWeight.w600),
+            color: AppColors.readableOn(color, Theme.of(context).brightness),
+            fontSize: 12,
+            fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -80,6 +84,9 @@ class BloodGroupBadge extends StatelessWidget {
       ),
       child: Text(
         (group == null || group!.isEmpty) ? '?' : group!,
+        semanticsLabel: context.l10n.t('donor.bloodGroupBadge',
+            {'group': (group == null || group!.isEmpty) ? '?' : group!}),
+        textScaler: TextScaler.noScaling, // fixed-size circle
         style: TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.bold,
@@ -112,7 +119,8 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 56, color: AppColors.textLight),
+            ExcludeSemantics(
+                child: Icon(icon, size: 56, color: AppColors.textLight)),
             const SizedBox(height: 12),
             Text(title,
                 textAlign: TextAlign.center,
@@ -122,7 +130,7 @@ class EmptyState extends StatelessWidget {
               const SizedBox(height: 6),
               Text(message!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.textSecondary)),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ],
             if (action != null) ...[const SizedBox(height: 16), action!],
           ],
@@ -141,14 +149,14 @@ class ErrorState extends StatelessWidget {
   Widget build(BuildContext context) {
     return EmptyState(
       icon: Icons.cloud_off,
-      title: 'Something went wrong',
+      title: context.l10n.t('donor.errorTitle'),
       message: message,
       action: onRetry == null
           ? null
           : OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('Try again'),
+              label: Text(context.l10n.t('common.tryAgain')),
             ),
     );
   }
@@ -171,6 +179,15 @@ String friendlyError(Object? e) {
   return 'Please try again.';
 }
 
+/// Localised "3.4 km away" (same rounding as [formatDistance]); '' if unknown.
+String localizedDistance(BuildContext context, double? km) {
+  if (km == null) return '';
+  final l = context.l10n;
+  if (km < 1) return l.t('donor.distance.lessThan1');
+  final v = km < 10 ? km.toStringAsFixed(1) : '${km.round()}';
+  return l.t('donor.distance.away', {'km': v});
+}
+
 /// Notifications bell with unread badge → inbox.
 class NotificationBell extends StatelessWidget {
   const NotificationBell({super.key, required this.uid});
@@ -183,7 +200,9 @@ class NotificationBell extends StatelessWidget {
       builder: (context, snap) {
         final count = snap.hasData ? unreadCount(snap.data!) : 0;
         return IconButton(
-          tooltip: 'Notifications',
+          tooltip: count > 0
+              ? context.l10n.t('donor.notificationsUnread', {'count': count})
+              : context.l10n.t('donor.notifications'),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => const NotificationListScreen())),
           icon: Badge(
@@ -219,8 +238,10 @@ class RequestCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final u = request.urgencyLevel;
-    final dist = formatDistance(distanceKm);
-    final needBy = DateFormat('d MMM, h:mm a').format(request.requiredBy);
+    final dist = localizedDistance(context, distanceKm);
+    final l = context.l10n;
+    final needBy =
+        DateFormat('d MMM, h:mm a', l.localeName).format(request.requiredBy);
     final remaining = request.unitsRemaining;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -243,7 +264,7 @@ class RequestCard extends StatelessWidget {
                       children: [
                         Text(
                           request.hospitalName.isEmpty
-                              ? 'Hospital not specified'
+                              ? l.t('donor.hospitalNotSpecified')
                               : request.hospitalName,
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 15),
@@ -254,20 +275,21 @@ class RequestCard extends StatelessWidget {
                         Text(
                           [
                             if (dist.isNotEmpty) dist,
-                            '$remaining of ${request.unitsNeeded} unit${request.unitsNeeded == 1 ? '' : 's'} needed',
+                            l.tp('donor.unitsNeeded', request.unitsNeeded,
+                                {'remaining': remaining}),
                           ].join(' · '),
-                          style: const TextStyle(
-                              color: AppColors.textSecondary, fontSize: 13),
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
                         ),
-                        Text('Needed by $needBy',
-                            style: const TextStyle(
-                                color: AppColors.textSecondary, fontSize: 12)),
+                        Text(l.t('donor.neededBy', {'date': needBy}),
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
                       ],
                     ),
                   ),
                   trailing ??
                       StatusChip(
-                        label: request.isSos ? 'SOS' : u.label,
+                        label: request.isSos ? l.t('common.sos') : l.urgency(u),
                         color: urgencyColor(u),
                       ),
                 ],
@@ -278,14 +300,13 @@ class RequestCard extends StatelessWidget {
               ],
               if (actions != null && actions!.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    for (var i = 0; i < actions!.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      actions![i],
-                    ],
-                  ],
+                // Wraps instead of overflowing with long (Urdu) labels or
+                // large text scales.
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: actions!,
                 ),
               ],
             ],
@@ -303,27 +324,29 @@ Future<bool> acceptRequestFlow(
   BloodRequestModel? request,
   FunctionsService? functions,
 }) async {
-  final where = request == null || request.hospitalName.isEmpty
-      ? ''
-      : ' at ${request.hospitalName}';
+  final l = context.l10n;
+  final hospital = request?.hospitalName ?? '';
   final group = request?.bloodGroup ?? '';
+  final commit = group.isEmpty
+      ? (hospital.isEmpty
+          ? l.t('donor.accept.commit')
+          : l.t('donor.accept.commitAt', {'hospital': hospital}))
+      : (hospital.isEmpty
+          ? l.t('donor.accept.commitGroup', {'group': group})
+          : l.t('donor.accept.commitGroupAt',
+              {'group': group, 'hospital': hospital}));
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Accept this request?'),
-      content: Text(
-        'You are committing to donate ONE unit${group.isEmpty ? '' : ' of $group blood'}$where.\n\n'
-        '• You can hold only one active commitment at a time.\n'
-        '• The requester\'s contact number is shared with you after you accept.\n'
-        '• If your plans change, withdraw quickly so someone else can help.',
-      ),
+      title: Text(l.t('donor.accept.title')),
+      content: Text('$commit\n\n${l.t('donor.accept.rules')}'),
       actions: [
         TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Not now')),
+            child: Text(l.t('donor.accept.notNow'))),
         ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Accept and donate')),
+            child: Text(l.t('donor.accept.action'))),
       ],
     ),
   );
@@ -335,14 +358,14 @@ Future<bool> acceptRequestFlow(
   } catch (e) {
     messenger.showSnackBar(SnackBar(
       content: Text(e is ServerActionException
-          ? e.message
-          : 'Could not accept the request. ${friendlyError(e)}'),
+          ? l.m(e.message)
+          : '${l.t('donor.accept.failed')} ${l.m(friendlyError(e))}'),
       backgroundColor: AppColors.error,
     ));
     return false;
   }
-  messenger.showSnackBar(const SnackBar(
-    content: Text('Thank you! You have committed one unit.'),
+  messenger.showSnackBar(SnackBar(
+    content: Text(l.t('donor.accept.done')),
     backgroundColor: AppColors.success,
   ));
   if (context.mounted) await openRequestTracking(context, requestId);
@@ -355,19 +378,19 @@ Future<bool> declineRequestFlow(
   required String requestId,
   FunctionsService? functions,
 }) async {
+  final l = context.l10n;
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Decline this request?'),
-      content: const Text(
-          'It will be hidden from your list. The requester is not told who declined.'),
+      title: Text(l.t('donor.decline.title')),
+      content: Text(l.t('donor.decline.body')),
       actions: [
         TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep it')),
+            child: Text(l.t('donor.decline.keep'))),
         TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Decline')),
+            child: Text(l.t('donor.decline.action'))),
       ],
     ),
   );
@@ -375,11 +398,11 @@ Future<bool> declineRequestFlow(
   final messenger = ScaffoldMessenger.of(context);
   try {
     await (functions ?? FunctionsService()).declineRequest(requestId);
-    messenger.showSnackBar(const SnackBar(content: Text('Request declined.')));
+    messenger.showSnackBar(SnackBar(content: Text(l.t('donor.decline.done'))));
     return true;
   } catch (e) {
     messenger.showSnackBar(SnackBar(
-      content: Text(friendlyError(e)),
+      content: Text(l.m(friendlyError(e))),
       backgroundColor: AppColors.error,
     ));
     return false;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../constants/app_colors.dart';
 import '../../services/auth_service.dart';
 import 'admin_audit_log_screen.dart';
@@ -99,10 +100,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Sign out of the admin panel?'),
+        title: Text(c.l10n.t('admin.signOutTitle')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Stay signed in')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sign out')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.l10n.t('signOut.stay'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(c.l10n.t('signOut.action'))),
         ],
       ),
     );
@@ -115,15 +116,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
+    final l = context.l10n;
+    String label(AdminSection s) => l.t('admin.section.${s.name}');
     final body = KeyedSubtree(key: ValueKey(_section), child: _page(_section));
     final appBar = AppBar(
-      title: Text(wide ? 'Blood Connect Admin · ${_section.label}' : _section.label),
+      title: Text(wide ? l.t('admin.panelTitleWithSection', {'section': label(_section)}) : label(_section)),
       backgroundColor: AppColors.primaryDarkRed,
       foregroundColor: Colors.white,
       centerTitle: false,
       automaticallyImplyLeading: !wide,
       actions: [
-        IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: _signOut),
+        IconButton(tooltip: l.t('signOut.action'), icon: const Icon(Icons.logout), onPressed: _signOut),
       ],
     );
     if (wide) {
@@ -144,7 +147,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     onDestinationSelected: (i) => _go(AdminSection.values[i]),
                     destinations: [
                       for (final s in AdminSection.values)
-                        NavigationRailDestination(icon: Icon(_iconFor(s)), label: Text(s.label)),
+                        NavigationRailDestination(icon: Icon(_iconFor(s)), label: Text(label(s))),
                     ],
                   ),
                 ),
@@ -162,15 +165,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         child: SafeArea(
           child: ListView(
             children: [
-              const ListTile(
-                leading: Icon(Icons.admin_panel_settings, color: AppColors.primaryRed),
-                title: Text('Blood Connect Admin', style: TextStyle(fontWeight: FontWeight.bold)),
+              ListTile(
+                leading: const Icon(Icons.admin_panel_settings, color: AppColors.primaryRed),
+                title: Text(l.t('admin.panelTitle'), style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
               const Divider(),
               for (final s in AdminSection.values)
                 ListTile(
                   leading: Icon(_iconFor(s)),
-                  title: Text(s.label),
+                  title: Text(label(s)),
                   selected: s == _section,
                   onTap: () {
                     Navigator.pop(context);
@@ -178,7 +181,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   },
                 ),
               const Divider(),
-              ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: _signOut),
+              ListTile(leading: const Icon(Icons.logout), title: Text(l.t('signOut.action')), onTap: _signOut),
             ],
           ),
         ),

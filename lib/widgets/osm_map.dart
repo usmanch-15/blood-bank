@@ -26,13 +26,18 @@ class OsmMap {
 
   /// Required "© OpenStreetMap contributors" credit.
   static Widget attribution() => SimpleAttributionLayer(
-        builder: (context) => GestureDetector(
-          onTap: () => launchUrl(
-            Uri.parse('https://www.openstreetmap.org/copyright'),
-            mode: LaunchMode.externalApplication,
+        // Licence credit stays in English (OSM attribution requirement).
+        builder: (context) => Semantics(
+          link: true,
+          child: GestureDetector(
+            onTap: () => launchUrl(
+              Uri.parse('https://www.openstreetmap.org/copyright'),
+              mode: LaunchMode.externalApplication,
+            ),
+            child: const Text('© OpenStreetMap contributors',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(fontSize: 11)),
           ),
-          child: const Text('© OpenStreetMap contributors',
-              style: TextStyle(fontSize: 11)),
         ),
       );
 

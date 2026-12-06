@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../../constants/app_colors.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../models/blood_request_model.dart';
 import '../../../models/commitment_model.dart';
 import '../../../models/enums.dart';
@@ -64,7 +65,8 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
   void _onAutoStop() {
     final m = _svc.lastStopMessage.value;
     if (m == null || !mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m)));
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(context.l10n.m(m))));
   }
 
   void _snack(String text, {bool error = false}) {
@@ -74,46 +76,43 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
   }
 
   String _errorText(Object e) => e is ServerActionException
-      ? e.message
-      : 'Something went wrong. Please try again.';
+      ? context.l10n.m(e.message)
+      : context.l10n.t('common.error');
 
   /// Returns true = share, false = go without sharing, null = cancel.
   Future<bool?> _askConsent() {
-    final who = _r.requesterName.isEmpty ? 'the requester' : _r.requesterName;
+    final l = context.l10n;
+    final who = _r.requesterName.isEmpty
+        ? l.t('travel.theRequester')
+        : _r.requesterName;
+    final hospital = _r.hospitalName.isEmpty
+        ? l.t('travel.theHospital')
+        : _r.hospitalName;
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Share your live location?'),
+        title: Text(l.t('travel.consentTitle')),
         content: SingleChildScrollView(
           child: Text(
-            'While you travel to ${_r.hospitalName.isEmpty ? 'the hospital' : _r.hospitalName}, '
-            '$who can see your exact location on a map with a route and an '
-            'estimated arrival time.\n\n'
-            'Who sees it: only $who (the person who made this request). Blood '
-            'Connect admins can view it only when investigating a misuse report. '
-            'Other donors and users cannot.\n\n'
-            'When it stops: automatically when you tap "I\'ve arrived", withdraw, '
-            'are released, the donation is confirmed or the request closes — or '
-            'any time you tap "Stop sharing".\n\n'
-            'On Android a notification stays visible while sharing, so it keeps '
-            'working if you switch apps or lock the screen.',
-          ),
+              l.t('travel.consentBody', {'who': who, 'hospital': hospital})),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(l.t('common.cancel'))),
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Go without sharing')),
+              child: Text(l.t('travel.goWithoutSharing'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Share live location')),
+              child: Text(l.t('travel.shareLive'))),
         ],
       ),
     );
   }
 
   Future<void> _startSharing() async {
+    final l = context.l10n;
     final res = await _svc.startSharing(
       requestId: _r.id,
       donorId: _c.donorId,
@@ -121,28 +120,26 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
     );
     switch (res) {
       case ShareStartResult.started:
-        _snack('Sharing your live location with the requester.');
+        _snack(l.t('travel.sharingStarted'));
       case ShareStartResult.serviceDisabled:
-        _snack('Turn on location services to share your live location.',
-            error: true);
+        _snack(l.t('travel.serviceDisabled'), error: true);
         await Geolocator.openLocationSettings();
       case ShareStartResult.permissionDenied:
-        _snack('Location permission is needed to share your live location.',
-            error: true);
+        _snack(l.t('travel.permissionDenied'), error: true);
       case ShareStartResult.permissionDeniedForever:
-        _snack('Allow location for Blood Connect in app settings to share.',
-            error: true);
+        _snack(l.t('travel.permissionForever'), error: true);
         await Geolocator.openAppSettings();
     }
   }
 
   Future<void> _onTheWay() async {
+    final l = context.l10n;
     final share = await _askConsent();
     if (share == null || !mounted) return;
     setState(() => _busy = true);
     try {
       await _svc.updateTravelStatus(_r.id, 'on_the_way');
-      _snack('The requester knows you are on the way.');
+      _snack(l.t('travel.onTheWaySnack'));
       if (share) await _startSharing();
     } catch (e) {
       _snack(_errorText(e), error: true);
@@ -163,13 +160,14 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
   }
 
   Future<void> _arrived() async {
+    final l = context.l10n;
     setState(() => _busy = true);
     try {
       await _svc.updateTravelStatus(_r.id, 'arrived');
       if (_svc.isSharing(_r.id, _c.donorId)) {
         await _svc.stopSharing();
       }
-      _snack('The requester knows you have arrived.');
+      _snack(l.t('travel.arrivedSnack'));
     } catch (e) {
       _snack(_errorText(e), error: true);
     } finally {
@@ -178,8 +176,9 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
   }
 
   Future<void> _stop() async {
+    final l = context.l10n;
     await _svc.stopSharing();
-    _snack('Live location sharing stopped.');
+    _snack(l.t('travel.stoppedSnack'));
   }
 
   Future<void> _locateOnce() async {
@@ -190,12 +189,13 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
       _oneOff = p;
       _locating = false;
     });
-    if (p == null) _snack('Could not get your location.', error: true);
+    if (p == null) _snack(context.l10n.t('travel.noLocation'), error: true);
   }
 
   @override
   Widget build(BuildContext context) {
     if (!_visible) return const SizedBox.shrink();
+    final l = context.l10n;
     final title = Theme.of(context)
         .textTheme
         .titleSmall
@@ -210,8 +210,8 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
             Expanded(
               child: Text(
                 _c.commitmentStatus == CommitmentStatus.agreed
-                    ? 'You have arrived. Tap "I\'m ready" once you have donated.'
-                    : 'You have arrived. Waiting for the requester to confirm.',
+                    ? l.t('travel.arrivedAgreed')
+                    : l.t('travel.arrivedWaiting'),
               ),
             ),
           ]),
@@ -221,22 +221,20 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
 
     if (!_c.isOnTheWay) {
       return _box(children: [
-        Text('Trip to the hospital', style: title),
+        Text(l.t('travel.tripTitle'), style: title),
         const SizedBox(height: 4),
-        const Text(
-            'Let the requester know when you leave. You can share your live '
-            'location so they can see you on the map.'),
+        Text(l.t('travel.tripBody')),
         const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 8, children: [
           FilledButton.icon(
             onPressed: _busy ? null : _onTheWay,
             icon: _busy ? const _Spinner() : const Icon(Icons.directions_car),
-            label: const Text("I'm on my way"),
+            label: Text(l.t('travel.onMyWay')),
           ),
           OutlinedButton.icon(
             onPressed: _busy ? null : _arrived,
             icon: const Icon(Icons.where_to_vote_outlined),
-            label: const Text("I've arrived"),
+            label: Text(l.t('travel.iveArrived')),
           ),
         ]),
       ]);
@@ -251,7 +249,7 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
           Row(children: [
             const Icon(Icons.directions_car, color: AppColors.info),
             const SizedBox(width: 8),
-            Expanded(child: Text("You're on your way", style: title)),
+            Expanded(child: Text(l.t('travel.youreOnYourWay'), style: title)),
           ]),
           const SizedBox(height: 6),
           Row(children: [
@@ -261,8 +259,8 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(sharing
-                  ? 'Sharing live location with the requester'
-                  : 'Live location is not being shared'),
+                  ? l.t('travel.sharingWithRequester')
+                  : l.t('travel.notSharing')),
             ),
           ]),
           const SizedBox(height: 10),
@@ -281,7 +279,7 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
                           icon: _locating
                               ? const _Spinner()
                               : const Icon(Icons.route),
-                          label: const Text('Show my route to the hospital'),
+                          label: Text(l.t('travel.showRoute')),
                         ),
                       ),
           const SizedBox(height: 8),
@@ -289,19 +287,19 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
             FilledButton.icon(
               onPressed: _busy ? null : _arrived,
               icon: _busy ? const _Spinner() : const Icon(Icons.where_to_vote),
-              label: const Text("I've arrived"),
+              label: Text(l.t('travel.iveArrived')),
             ),
             if (sharing)
               OutlinedButton.icon(
                 onPressed: _busy ? null : _stop,
                 icon: const Icon(Icons.location_disabled),
-                label: const Text('Stop sharing'),
+                label: Text(l.t('travel.stopSharing')),
               )
             else
               OutlinedButton.icon(
                 onPressed: _busy ? null : _resumeSharing,
                 icon: const Icon(Icons.share_location),
-                label: const Text('Share live location'),
+                label: Text(l.t('travel.shareLive')),
               ),
           ]),
         ]);
@@ -313,13 +311,13 @@ class _DonorTravelPanelState extends State<DonorTravelPanel> {
         hospital: _hospital,
         donor: fix == null ? null : LatLng(fix.latitude, fix.longitude),
         updatedAt: fix?.timestamp,
-        donorLabel: 'You',
+        donorLabel: context.l10n.t('travel.you'),
         showFreshness: false,
         mapHeight: widget.compact ? 180 : 220,
       );
 
   Widget _box({required List<Widget> children}) => Container(
-        margin: const EdgeInsets.only(top: 12),
+        margin: const EdgeInsetsDirectional.only(top: 12),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),

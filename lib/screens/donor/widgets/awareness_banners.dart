@@ -66,7 +66,8 @@ class _AwarenessBannersState extends State<AwarenessBanners> {
           child: Column(
             children: [
               SizedBox(
-                height: 128,
+                // Grows with the text scale so title + body never clip.
+                height: MediaQuery.textScalerOf(context).scale(128).clamp(128.0, 260.0),
                 child: PageView.builder(
                   controller: _page,
                   itemCount: banners.length,
@@ -85,7 +86,7 @@ class _AwarenessBannersState extends State<AwarenessBanners> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       for (var d = 0; d < banners.length; d++)
-                        Container(
+                        ExcludeSemantics(child: Container(
                           width: 7,
                           height: 7,
                           margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -93,7 +94,7 @@ class _AwarenessBannersState extends State<AwarenessBanners> {
                             shape: BoxShape.circle,
                             color: d == i ? AppColors.primaryRed : Colors.grey.shade400,
                           ),
-                        ),
+                        )),
                     ],
                   ),
                 ),
@@ -117,6 +118,7 @@ class _AwarenessBannersState extends State<AwarenessBanners> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Image.network(img, height: 160, fit: BoxFit.cover,
+                    excludeFromSemantics: true,
                     errorBuilder: (_, _, _) => const SizedBox.shrink()),
               ),
             Text(localized(b, 'body', urdu: urdu)),
@@ -142,7 +144,8 @@ class _BannerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final img = (banner['imageUrl'] ?? '').toString();
-    return Card(
+    // Read as one button: title + body.
+    return MergeSemantics(child: Semantics(button: true, child: Card(
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.symmetric(horizontal: 2),
       color: AppColors.primaryRed.withValues(alpha: 0.08),
@@ -158,6 +161,7 @@ class _BannerCard extends StatelessWidget {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: Image.network(img, width: 88, height: 88, fit: BoxFit.cover,
+                        excludeFromSemantics: true,
                         errorBuilder: (_, _, _) => const Icon(Icons.campaign, size: 40, color: AppColors.primaryRed)),
                   ),
                 )
@@ -184,6 +188,6 @@ class _BannerCard extends StatelessWidget {
           ),
         ),
       ),
-    );
+    )));
   }
 }

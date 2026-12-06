@@ -9,6 +9,7 @@ import '../donor/widgets/donor_widgets.dart';
 import 'blood_drive_alerts_screen.dart';
 import 'notification_navigation.dart';
 import 'notification_routing.dart';
+import '../../l10n/app_localizations.dart';
 
 /// Inbox of `notifications` for the signed-in user (newest 50).
 class NotificationListScreen extends StatefulWidget {
@@ -21,8 +22,9 @@ class NotificationListScreen extends StatefulWidget {
 class _NotificationListScreenState extends State<NotificationListScreen> {
   final _db = FirestoreService();
   final String? _uid = FirebaseAuth.instance.currentUser?.uid;
-  late Stream<List<NotificationModel>>? _stream =
-      _uid == null ? null : _db.streamNotifications(_uid);
+  late Stream<List<NotificationModel>>? _stream = _uid == null
+      ? null
+      : _db.streamNotifications(_uid);
   List<NotificationModel> _latest = const [];
   bool _markingAll = false;
 
@@ -37,12 +39,15 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(n.title.isEmpty ? 'Notification' : n.title),
+          title: Text(
+            n.title.isEmpty ? context.l10n.t('notif.fallbackTitle') : n.title,
+          ),
           content: Text(n.body),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Close')),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(context.l10n.t('common.close')),
+            ),
           ],
         ),
       );
@@ -57,8 +62,9 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
       await Future.wait(unread.map((n) => _db.markNotificationRead(n.id)));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.m(friendlyError(e)))),
+        );
       }
     } finally {
       if (mounted) setState(() => _markingAll = false);
@@ -94,40 +100,50 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
   @override
   Widget build(BuildContext context) {
     final stream = _stream;
+    final l = context.l10n;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Notifications'),
+        title: Text(l.t('notif.title')),
         actions: [
           IconButton(
-            tooltip: 'Blood drives',
+            tooltip: l.t('drives.title'),
             icon: const Icon(Icons.event),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => const BloodDriveAlertsScreen())),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const BloodDriveAlertsScreen(),
+              ),
+            ),
           ),
           IconButton(
-            tooltip: 'Mark all as read',
+            tooltip: l.t('notif.markAllRead'),
             icon: _markingAll
                 ? const SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
                 : const Icon(Icons.done_all),
             onPressed: _markingAll ? null : _markAllRead,
           ),
         ],
       ),
       body: stream == null
-          ? const EmptyState(
-              icon: Icons.lock_outline, title: 'Please sign in again.')
+          ? EmptyState(
+              icon: Icons.lock_outline,
+              title: l.t('notif.signInAgain'),
+            )
           : StreamBuilder<List<NotificationModel>>(
               stream: stream,
               builder: (context, snap) {
                 if (snap.hasError) {
                   return ErrorState(
-                    message: friendlyError(snap.error),
+                    message: l.m(friendlyError(snap.error)),
                     onRetry: () => setState(
-                        () => _stream = _db.streamNotifications(_uid!)),
+                      () => _stream = _db.streamNotifications(_uid!),
+                    ),
                   );
                 }
                 if (!snap.hasData) {
@@ -136,11 +152,10 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
                 final items = snap.data!;
                 _latest = items;
                 if (items.isEmpty) {
-                  return const EmptyState(
+                  return EmptyState(
                     icon: Icons.notifications_none,
-                    title: 'No notifications yet',
-                    message:
-                        'Requests near you, invitations and donation updates will appear here.',
+                    title: l.t('notif.empty'),
+                    message: l.t('notif.emptyBody'),
                   );
                 }
                 return ListView.separated(
@@ -152,28 +167,39 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
                       tileColor: n.read
                           ? null
                           : AppColors.primaryRed.withValues(alpha: 0.05),
-                      leading: CircleAvatar(
-                        backgroundColor:
-                            AppColors.primaryRed.withValues(alpha: 0.12),
-                        child: Icon(_iconFor(n.type),
-                            color: AppColors.primaryRed),
+                      leading: ExcludeSemantics(
+                        child: CircleAvatar(
+                          backgroundColor: AppColors.primaryRed.withValues(
+                            alpha: 0.12,
+                          ),
+                          child: Icon(
+                            _iconFor(n.type),
+                            color: AppColors.primaryRed,
+                          ),
+                        ),
                       ),
                       title: Text(
-                        n.title.isEmpty ? 'Notification' : n.title,
+                        n.title.isEmpty ? l.t('notif.fallbackTitle') : n.title,
                         style: TextStyle(
-                            fontWeight:
-                                n.read ? FontWeight.normal : FontWeight.bold),
+                          fontWeight: n.read
+                              ? FontWeight.normal
+                              : FontWeight.bold,
+                        ),
                       ),
                       subtitle: Text(
-                        '${n.body}\n${DateFormat('d MMM, h:mm a').format(n.createdAt)}',
+                        '${n.body}\n${DateFormat('d MMM, h:mm a', l.localeName).format(n.createdAt)}',
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                       ),
                       isThreeLine: true,
                       trailing: n.read
                           ? null
-                          : const Icon(Icons.circle,
-                              size: 10, color: AppColors.primaryRed),
+                          : Icon(
+                              Icons.circle,
+                              size: 10,
+                              color: AppColors.primaryRed,
+                              semanticLabel: l.t('notif.unread'),
+                            ),
                       onTap: () => _open(n),
                     );
                   },

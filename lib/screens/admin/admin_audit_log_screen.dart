@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../services/admin_service.dart';
 import 'admin_logic.dart';
 import 'widgets/admin_widgets.dart';
@@ -27,15 +28,16 @@ class _AdminAuditLogPageState extends State<AdminAuditLogPage> {
   @override
   Widget build(BuildContext context) {
     final q = _filter.text.trim().toLowerCase();
+    final l = context.l10n;
     return Column(
       children: [
-        AdminPageHeader('Audit log', actions: [
+        AdminPageHeader(l.t('admin.section.audit'), actions: [
           SizedBox(
             width: 240,
             child: TextField(
               controller: _filter,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'Filter loaded entries', isDense: true, prefixIcon: Icon(Icons.filter_list)),
+              decoration: InputDecoration(labelText: l.t('admin.audit.filter'), isDense: true, prefixIcon: const Icon(Icons.filter_list)),
             ),
           ),
         ]),
@@ -44,17 +46,17 @@ class _AdminAuditLogPageState extends State<AdminAuditLogPage> {
             query: _svc.col('audit_logs').orderBy('createdAt', descending: true),
             pageSize: 50,
             filter: q.isEmpty ? null : (e) => e.values.any((v) => '$v'.toLowerCase().contains(q)),
-            emptyText: 'No audit entries',
+            emptyText: l.t('admin.audit.empty'),
             itemBuilder: (context, doc) {
               final e = doc.data() ?? const {};
               final extra = e.entries.where((x) => !_skip.contains(x.key) && x.value != null).toList();
               return Card(
                 child: ExpansionTile(
-                  leading: const Icon(Icons.history),
+                  leading: const ExcludeSemantics(child: Icon(Icons.history)),
                   title: Text(humanize(e['action'])),
-                  subtitle: Text('${fmtDateTime(e['createdAt'])} · by ${e['actorId'] ?? 'system'}'
-                      '${e['targetType'] != null ? ' · ${e['targetType']} ${e['targetId'] ?? ''}' : ''}'),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  subtitle: Text(l.t('admin.audit.subtitle', {'date': fmtDateTime(e['createdAt']), 'actor': e['actorId'] ?? l.t('admin.audit.system')}) +
+                      (e['targetType'] != null ? ' · ${e['targetType']} ${e['targetId'] ?? ''}' : '')),
+                  childrenPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 12),
                   children: [
                     for (final x in extra) KV(x.key, x.value is Map || x.value is List ? '${x.value}' : fmtValue(x.value)),
                   ],

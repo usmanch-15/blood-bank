@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../../constants/app_colors.dart';
 import '../../utils/location_helper.dart';
 import '../../widgets/osm_map.dart';
+import '../../l10n/app_localizations.dart';
 
 /// What [HospitalLocationPickerScreen] returns via `Navigator.pop`.
 class HospitalLocation {
@@ -30,13 +31,17 @@ class HospitalLocationPickerScreen extends StatefulWidget {
   const HospitalLocationPickerScreen({
     super.key,
     this.initial,
-    this.title = 'Choose hospital location',
-    this.nameLabel = 'Hospital name',
+    this.title,
+    this.nameLabel,
   });
 
   final HospitalLocation? initial;
-  final String title;
-  final String nameLabel;
+
+  /// Defaults to the localised "Choose hospital location".
+  final String? title;
+
+  /// Defaults to the localised "Hospital name".
+  final String? nameLabel;
 
   @override
   State<HospitalLocationPickerScreen> createState() =>
@@ -90,7 +95,7 @@ class _HospitalLocationPickerScreenState
       final results = await locationFromAddress(query);
       if (!mounted) return;
       if (results.isEmpty) {
-        setState(() => _error = 'No place found for "$q". Try another name or tap the map.');
+        setState(() => _error = context.l10n.t('maps.noPlace', {'query': q}));
         return;
       }
       final r = results.first;
@@ -98,8 +103,7 @@ class _HospitalLocationPickerScreenState
       _setPin(LatLng(r.latitude, r.longitude), move: true);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error =
-          'Search is unavailable right now. Tap the map to drop a pin instead.');
+      setState(() => _error = context.l10n.t('maps.searchUnavailable'));
     } finally {
       if (mounted) setState(() => _searching = false);
     }
@@ -114,13 +118,14 @@ class _HospitalLocationPickerScreenState
       final p = await LocationHelper.getCurrentLocation();
       if (!mounted) return;
       if (p == null) {
-        setState(() => _error = 'Could not get your location.');
+        setState(() => _error = context.l10n.t('maps.locationFailed'));
         return;
       }
       _setPin(LatLng(p.latitude, p.longitude), move: true);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error =
+          context.l10n.m(e.toString().replaceFirst('Exception: ', '')));
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -148,11 +153,13 @@ class _HospitalLocationPickerScreenState
     final pin = _pin;
     final name = _nameCtrl.text.trim();
     if (pin == null) {
-      setState(() => _error = 'Drop a pin on the map first.');
+      setState(() => _error = context.l10n.t('maps.dropPinFirst'));
       return;
     }
     if (name.isEmpty) {
-      setState(() => _error = 'Enter the ${widget.nameLabel.toLowerCase()}.');
+      setState(() => _error = widget.nameLabel == null
+          ? context.l10n.t('maps.enterHospitalName')
+          : context.l10n.t('maps.enterField', {'field': widget.nameLabel}));
       return;
     }
     Navigator.of(context).pop(HospitalLocation(
@@ -166,19 +173,20 @@ class _HospitalLocationPickerScreenState
   @override
   Widget build(BuildContext context) {
     final pin = _pin;
+    final l = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(title: Text(widget.title ?? l.t('maps.pickerTitle'))),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 4),
             child: TextField(
               controller: _searchCtrl,
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _search(),
               decoration: InputDecoration(
-                labelText: 'Search hospital or area',
-                hintText: 'e.g. Mayo Hospital Lahore',
+                labelText: l.t('maps.searchLabel'),
+                hintText: l.t('maps.searchHint'),
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searching
                     ? const Padding(
@@ -189,7 +197,7 @@ class _HospitalLocationPickerScreenState
                             child: CircularProgressIndicator(strokeWidth: 2)),
                       )
                     : IconButton(
-                        tooltip: 'Search',
+                        tooltip: l.t('common.search'),
                         icon: const Icon(Icons.arrow_forward),
                         onPressed: _search,
                       ),
@@ -221,12 +229,12 @@ class _HospitalLocationPickerScreenState
                     OsmMap.attribution(),
                   ],
                 ),
-                Positioned(
-                  right: 12,
+                PositionedDirectional(
+                  end: 12,
                   top: 12,
                   child: FloatingActionButton.small(
                     heroTag: 'picker-my-location',
-                    tooltip: 'Use my current location',
+                    tooltip: l.t('maps.useMyLocation'),
                     onPressed: _locating ? null : _useCurrentLocation,
                     child: _locating
                         ? const SizedBox(
@@ -237,14 +245,14 @@ class _HospitalLocationPickerScreenState
                   ),
                 ),
                 if (pin == null)
-                  Positioned(
-                    left: 12,
-                    right: 64,
+                  PositionedDirectional(
+                    start: 12,
+                    end: 64,
                     top: 12,
                     child: Card(
                       child: Padding(
                         padding: const EdgeInsets.all(10),
-                        child: Text('Tap the map to place the pin',
+                        child: Text(l.t('maps.tapToPin'),
                             style: Theme.of(context).textTheme.bodySmall),
                       ),
                     ),
@@ -262,7 +270,7 @@ class _HospitalLocationPickerScreenState
                 children: [
                   if (_error != null)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsetsDirectional.only(bottom: 8),
                       child: Text(_error!,
                           style: const TextStyle(color: AppColors.error)),
                     ),
@@ -270,7 +278,7 @@ class _HospitalLocationPickerScreenState
                     controller: _nameCtrl,
                     textCapitalization: TextCapitalization.words,
                     decoration: InputDecoration(
-                      labelText: widget.nameLabel,
+                      labelText: widget.nameLabel ?? l.t('maps.hospitalName'),
                       prefixIcon: const Icon(Icons.local_hospital_outlined),
                       isDense: true,
                     ),
@@ -279,7 +287,7 @@ class _HospitalLocationPickerScreenState
                   TextField(
                     controller: _addressCtrl,
                     decoration: InputDecoration(
-                      labelText: 'Address',
+                      labelText: l.t('maps.address'),
                       prefixIcon: const Icon(Icons.place_outlined),
                       isDense: true,
                       suffixIcon: _resolvingAddress
@@ -298,7 +306,7 @@ class _HospitalLocationPickerScreenState
                   FilledButton.icon(
                     onPressed: pin == null ? null : _confirm,
                     icon: const Icon(Icons.check),
-                    label: const Text('Use this location'),
+                    label: Text(l.t('maps.useThisLocation')),
                   ),
                 ],
               ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../models/model_utils.dart';
 import '../../services/admin_service.dart';
 import 'admin_logic.dart';
@@ -23,56 +24,67 @@ class _AdminBannersPageState extends State<AdminBannersPage> {
       builder: (_) => _BannerDialog(initial: b),
     );
     if (payload == null || !mounted) return;
+    final l = context.l10n;
     final ok = await runAdminAction(
       context,
       () => _svc.manageBanner(id == null ? 'create' : 'update', bannerId: id, banner: payload),
-      success: id == null ? 'Banner created' : 'Banner updated',
+      success: l.t(id == null ? 'admin.banners.created' : 'admin.banners.updated'),
     );
     if (ok && mounted) setState(() => _gen++);
   }
 
   Future<void> _delete(String id, String title) async {
+    final l = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('Delete banner "$title"?'),
-        content: const Text('Donors will stop seeing it immediately. View and click counts are lost.'),
+        title: Text(l.t('admin.banners.deleteTitle', {'title': title})),
+        content: Text(l.t('admin.banners.deleteBody')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep banner')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete banner')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(l.t('admin.banners.keep'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(l.t('admin.banners.delete'))),
         ],
       ),
     );
     if (ok != true || !mounted) return;
-    final done = await runAdminAction(context, () => _svc.manageBanner('delete', bannerId: id), success: 'Banner deleted');
+    final done = await runAdminAction(context, () => _svc.manageBanner('delete', bannerId: id),
+        success: l.t('admin.banners.deleted'));
     if (done && mounted) setState(() => _gen++);
   }
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Column(
       children: [
-        AdminPageHeader('Awareness banners', subtitle: 'Highest priority shows first', actions: [
-          FilledButton.icon(onPressed: () => _edit(), icon: const Icon(Icons.add), label: const Text('New banner')),
+        AdminPageHeader(l.t('admin.banners.title'), subtitle: l.t('admin.banners.subtitle'), actions: [
+          FilledButton.icon(onPressed: () => _edit(), icon: const Icon(Icons.add), label: Text(l.t('admin.banners.new'))),
         ]),
         Expanded(
           child: PagedQueryList(
             key: ValueKey('ban-$_gen'),
             query: _svc.col('awareness_banners').orderBy('priority', descending: true),
-            emptyText: 'No banners yet. Create one to show it on the donor home screen.',
+            emptyText: l.t('admin.banners.empty'),
             itemBuilder: (context, doc) {
               final b = doc.data() ?? const {};
               final live = isBannerLive(b, DateTime.now());
               return Card(
                 child: ListTile(
-                  leading: CircleAvatar(child: Text('${b['priority'] ?? 0}')),
+                  leading: Semantics(
+                    label: l.t('admin.banners.priority'),
+                    child: CircleAvatar(child: Text('${b['priority'] ?? 0}')),
+                  ),
                   title: Text('${b['titleEn'] ?? ''}${(b['titleUr'] ?? '').toString().isNotEmpty ? '  ·  ${b['titleUr']}' : ''}'),
-                  subtitle: Text('${fmtDate(b['startAt'])} → ${b['endAt'] == null ? 'no end' : fmtDate(b['endAt'])}'
-                      ' · ${b['viewCount'] ?? 0} views · ${b['clickCount'] ?? 0} clicks'),
+                  subtitle: Text(l.t('admin.banners.stats', {
+                    'start': fmtDate(b['startAt']),
+                    'end': b['endAt'] == null ? l.t('admin.banners.noEnd') : fmtDate(b['endAt']),
+                    'views': b['viewCount'] ?? 0,
+                    'clicks': b['clickCount'] ?? 0,
+                  })),
                   trailing: Wrap(spacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     StatusPill(live ? 'active' : (b['active'] == true ? 'scheduled' : 'inactive')),
-                    IconButton(tooltip: 'Edit banner', icon: const Icon(Icons.edit), onPressed: () => _edit(id: doc.id, b: b)),
-                    IconButton(tooltip: 'Delete banner', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(doc.id, '${b['titleEn']}')),
+                    IconButton(tooltip: l.t('admin.banners.edit'), icon: const Icon(Icons.edit), onPressed: () => _edit(id: doc.id, b: b)),
+                    IconButton(tooltip: l.t('admin.banners.delete'), icon: const Icon(Icons.delete_outline), onPressed: () => _delete(doc.id, '${b['titleEn']}')),
                   ]),
                 ),
               );
@@ -123,8 +135,10 @@ class _BannerDialogState extends State<_BannerDialog> {
   @override
   Widget build(BuildContext context) {
     const rtl = TextDirection.rtl;
+    const ltr = TextDirection.ltr;
+    final l = context.l10n;
     return AlertDialog(
-      title: Text(widget.initial == null ? 'New awareness banner' : 'Edit banner'),
+      title: Text(l.t(widget.initial == null ? 'admin.banners.newTitle' : 'admin.banners.edit')),
       content: SizedBox(
         width: 520,
         child: Form(
@@ -134,43 +148,48 @@ class _BannerDialogState extends State<_BannerDialog> {
               TextFormField(
                 controller: _titleEn,
                 maxLength: 120,
-                decoration: const InputDecoration(labelText: 'Title (English)'),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Enter an English title' : null,
+                textDirection: ltr,
+                decoration: InputDecoration(labelText: l.t('admin.rewards.titleEn')),
+                validator: (v) => (v ?? '').trim().isEmpty ? l.t('admin.banners.enterTitleEn') : null,
               ),
               TextFormField(
                 controller: _titleUr,
                 maxLength: 120,
                 textDirection: rtl,
-                decoration: const InputDecoration(labelText: 'Title (Urdu, optional)'),
+                decoration: InputDecoration(labelText: l.t('admin.rewards.titleUr')),
               ),
               TextFormField(
                 controller: _bodyEn,
                 maxLength: 500,
                 maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Text (English)'),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Enter the English text' : null,
+                textDirection: ltr,
+                decoration: InputDecoration(labelText: l.t('admin.banners.textEn')),
+                validator: (v) => (v ?? '').trim().isEmpty ? l.t('admin.banners.enterTextEn') : null,
               ),
               TextFormField(
                 controller: _bodyUr,
                 maxLength: 500,
                 maxLines: 3,
                 textDirection: rtl,
-                decoration: const InputDecoration(labelText: 'Text (Urdu, optional)'),
+                decoration: InputDecoration(labelText: l.t('admin.banners.textUr')),
               ),
               TextFormField(
                 controller: _image,
-                decoration: const InputDecoration(labelText: 'Image URL (optional)', hintText: 'https://…'),
+                textDirection: ltr,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(labelText: l.t('admin.banners.image'), hintText: 'https://…'),
                 validator: (v) {
                   final s = (v ?? '').trim();
                   if (s.isEmpty) return null;
-                  return RegExp(r'^https://\S+$').hasMatch(s) ? null : 'Use an https:// link';
+                  return RegExp(r'^https://\S+$').hasMatch(s) ? null : l.t('admin.banners.httpsOnly');
                 },
               ),
               const SizedBox(height: 12),
               Row(children: [
-                const SizedBox(width: 90, child: Text('Priority')),
+                SizedBox(width: 90, child: Text(l.t('admin.banners.priority'))),
                 Expanded(
                   child: Slider(
+                    semanticFormatterCallback: (v) => '${l.t('admin.banners.priority')} ${v.round()}',
                     value: _priority,
                     min: 0,
                     max: 100,
@@ -184,7 +203,7 @@ class _BannerDialogState extends State<_BannerDialog> {
               Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 OutlinedButton.icon(
                   icon: const Icon(Icons.event),
-                  label: Text('Starts ${fmtDate(_start)}'),
+                  label: Text(l.t('admin.banners.starts', {'date': fmtDate(_start)})),
                   onPressed: () async {
                     final d = await _pick(_start);
                     if (d != null) setState(() => _start = d);
@@ -192,18 +211,18 @@ class _BannerDialogState extends State<_BannerDialog> {
                 ),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.event_busy),
-                  label: Text(_end == null ? 'No end date' : 'Ends ${fmtDate(_end)}'),
+                  label: Text(_end == null ? l.t('admin.banners.noEndDate') : l.t('admin.banners.ends', {'date': fmtDate(_end)})),
                   onPressed: () async {
                     final d = await _pick(_end ?? _start.add(const Duration(days: 7)));
                     if (d != null) setState(() => _end = d);
                   },
                 ),
                 if (_end != null)
-                  TextButton(onPressed: () => setState(() => _end = null), child: const Text('Remove end date')),
+                  TextButton(onPressed: () => setState(() => _end = null), child: Text(l.t('admin.banners.removeEnd'))),
               ]),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Active'),
+                title: Text(l.t('admin.banners.active')),
                 value: _active,
                 onChanged: (v) => setState(() => _active = v),
               ),
@@ -212,12 +231,12 @@ class _BannerDialogState extends State<_BannerDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(l.t('common.cancel'))),
         FilledButton(
           onPressed: () {
             if (!_form.currentState!.validate()) return;
             if (_end != null && !_end!.isAfter(_start)) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('End date must be after the start date')));
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.t('admin.banners.endBeforeStart'))));
               return;
             }
             Navigator.pop(context, <String, dynamic>{
@@ -232,7 +251,7 @@ class _BannerDialogState extends State<_BannerDialog> {
               'active': _active,
             });
           },
-          child: Text(widget.initial == null ? 'Create banner' : 'Save banner'),
+          child: Text(l.t(widget.initial == null ? 'admin.banners.create' : 'admin.banners.save')),
         ),
       ],
     );

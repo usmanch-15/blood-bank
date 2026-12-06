@@ -28,17 +28,26 @@ void main() {
   });
 
   test('every literal key used in lib/ exists', () {
-    final keyPattern = RegExp(
-        r"""['"]((?:app|common|offline|language|auth|login|signup|otp|role|signOut|nav|receiver|mode|settings|help|reports|about|legal|account)\.[A-Za-z_.]+)['"]""");
+    // Any quoted 'prefix.rest' whose prefix is a known key namespace.
+    final prefixes = enStrings.keys.map((k) => k.split('.').first).toSet();
+    final keyPattern = RegExp(r"""['"]([a-z][A-Za-z]*\.[A-Za-z0-9_.]+)['"]""");
+    final pluralPattern = RegExp(r"""\btp\(\s*['"]([A-Za-z0-9_.]+)['"]""");
     final missing = <String>{};
     for (final f in Directory('lib').listSync(recursive: true)) {
       if (f is! File || !f.path.endsWith('.dart') || f.path.contains('/l10n/')) {
         continue;
       }
-      for (final m in keyPattern.allMatches(f.readAsStringSync())) {
+      final src = f.readAsStringSync();
+      final plurals = pluralPattern.allMatches(src).map((m) => m.group(1)!).toSet();
+      for (final m in keyPattern.allMatches(src)) {
         final key = m.group(1)!;
         if (key.endsWith('.')) continue; // prefix of a dynamic key
-        if (!enStrings.containsKey(key)) missing.add('$key (${f.path})');
+        if (!prefixes.contains(key.split('.').first)) continue;
+        final ok = enStrings.containsKey(key) ||
+            (plurals.contains(key) &&
+                enStrings.containsKey('$key.one') &&
+                enStrings.containsKey('$key.other'));
+        if (!ok) missing.add('$key (${f.path})');
       }
     }
     expect(missing, isEmpty);

@@ -91,3 +91,29 @@ Urdu for donor/receiver/request/SOS/map/chat/admin screens; donation certificate
 rewards redemption; live location / route + ETA; in-app voice calls (Agora account); SMS fallback (Twilio);
 App Check + Crashlytics; PDF evidence upload; response-time analytics; real-device test round;
 deployment (needs flutterfire configure, Blaze plan, release keystore, real applicationId, support email).
+
+### Wave 4 — Remaining spec features (done, verified 2026-12-06)
+Certificates (PDF + `BLOODBANK-CERT:` QR, verification), acknowledge/dispute donations (5/h), rewards
+redemption (lifetimePoints keeps tier); live location (on the way / arrived, consented sharing, Android
+foreground service, OSRM route + ETA); voice calls (Agora), full-screen incoming call, call history, call
+button in chat, chat before accept; server-side request creation (20/h), "not ready" (5 s cooldown),
+SMS fallback (Twilio, off by default), App Check + Crashlytics, response-rate/timing analytics.
+
+### Wave 5 — Urdu + accessibility (done, verified 2026-12-06)
+1,382 localisation keys (EN + UR) across all screens, RTL-safe layouts, tooltips/semantics on icon
+controls, 48 dp targets, WCAG AA contrast for chips/status colours, text scaling to 2.0×. Fake splash
+statistics removed; brand set to Blood Connect.
+Verification: flutter analyze 0 issues; flutter test 276/276.
+
+## Final status vs spec
+All features listed in the spec are implemented in code. Still outside code / needs the project owner:
+- `flutterfire configure` (real firebase_options.dart), Firebase Blaze plan, then
+  `firebase deploy --only functions,firestore:rules,firestore:indexes,storage`.
+- Secrets: AGORA_APP_ID / AGORA_APP_CERTIFICATE (voice calls); TWILIO_* + SMS_FALLBACK_ENABLED=true (SMS).
+- First admin: set `users/{uid}.role = 'admin'` in the console.
+- Release: real applicationId (still com.example.bloodbank), release keystore, support email in HelpScreen.
+- Real-device test round (push, OTP, calls, GPS/background location, microphone) — not possible in emulators.
+- Debug APK build: compiles through native stages; last attempts failed on network timeouts downloading
+  Gradle/Agora artifacts — rerun `flutter build apk --debug` on a stable connection.
+- Not built (spec marks optional/unsupported): Cloudflare Worker pilot (off by default), iOS project setup.
+- Server notification texts, certificate PDF and admin exports remain English by design.

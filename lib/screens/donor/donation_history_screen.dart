@@ -3,12 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../constants/app_colors.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/enum_labels.dart';
 import '../../models/donation_model.dart';
 import '../../models/enums.dart';
 import '../../services/firestore_service.dart';
 import '../../services/rewards_service.dart';
 import 'certificate_screen.dart';
-import 'donor_logic.dart';
 import 'donor_navigation.dart';
 import 'widgets/donor_widgets.dart';
 
@@ -48,21 +49,22 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Donation History'),
+        title: Text(l.t('history.title')),
         automaticallyImplyLeading: !widget.embedded,
         actions: widget.actions,
       ),
       body: _stream == null
-          ? const EmptyState(
-              icon: Icons.lock_outline, title: 'Please sign in again.')
+          ? EmptyState(
+              icon: Icons.lock_outline, title: l.t('history.signInAgain'))
           : StreamBuilder<List<DonationModel>>(
               stream: _stream,
               builder: (context, snap) {
                 if (snap.hasError) {
                   return ErrorState(
-                    message: friendlyError(snap.error),
+                    message: l.m(friendlyError(snap.error)),
                     onRetry: () => setState(
                         () => _stream = _db.streamDonationHistory(_uid!)),
                   );
@@ -72,11 +74,10 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
                 }
                 final items = snap.data!;
                 if (items.isEmpty) {
-                  return const EmptyState(
+                  return EmptyState(
                     icon: Icons.volunteer_activism,
-                    title: 'No donations yet',
-                    message:
-                        'When a requester confirms they received your blood, the donation appears here and you earn 50 points.',
+                    title: l.t('history.empty.title'),
+                    message: l.t('history.empty.body'),
                   );
                 }
                 final confirmed = items.where((d) => d.isCompleted).toList();
@@ -91,8 +92,8 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            _stat('${confirmed.length}', 'Confirmed'),
-                            _stat('$points', 'Points earned'),
+                            _stat('${confirmed.length}', l.t('history.stat.confirmed')),
+                            _stat('$points', l.t('history.stat.points')),
                           ],
                         ),
                       ),
@@ -113,11 +114,14 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
                   color: AppColors.primaryRed)),
-          Text(label, style: const TextStyle(color: AppColors.textSecondary)),
+          Text(label,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ],
       );
 
   Widget _tile(DonationModel d) {
+    final l = context.l10n;
     final s = d.donationStatus;
     final requestId = d.requestId;
     final uid = _uid!;
@@ -125,12 +129,14 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
     String? note;
     if (s == DonationStatus.disputed) {
       note = d.disputedBy == uid
-          ? 'You raised a dispute. An admin will review it.'
-          : 'The requester raised a dispute. An admin will review it.';
+          ? l.t('history.note.youDisputed')
+          : l.t('history.note.requesterDisputed');
     } else if (d.disputeResolvedAt != null) {
       note = s == DonationStatus.cancelled
-          ? 'Cancelled after admin review${d.pointsReversed ? ' — points were removed' : ''}.'
-          : 'Kept as confirmed after admin review.';
+          ? l.t(d.pointsReversed
+              ? 'history.note.cancelledPointsRemoved'
+              : 'history.note.cancelled')
+          : l.t('history.note.kept');
     }
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -139,27 +145,27 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
         children: [
           ListTile(
             leading: BloodGroupBadge(d.bloodGroup, size: 40),
-            title: Text(d.hospitalName.isEmpty ? 'Donation' : d.hospitalName),
+            title: Text(d.hospitalName.isEmpty ? l.t('history.donation') : d.hospitalName),
             subtitle: Text(
-              '${DateFormat('d MMM yyyy').format(d.donationDate.toLocal())}'
-              '${s == DonationStatus.completed ? ' · +${d.pointsEarned} points' : ''}'
-              '${d.isAcknowledged ? ' · Acknowledged' : ''}',
+              '${DateFormat('d MMM yyyy', l.localeName).format(d.donationDate.toLocal())}'
+              '${s == DonationStatus.completed ? ' · ${l.t('history.plusPoints', {'points': d.pointsEarned})}' : ''}'
+              '${d.isAcknowledged ? ' · ${l.t('history.acknowledged')}' : ''}',
             ),
             trailing: StatusChip(
-                label: donationStatusLabel(s), color: donationStatusColor(s)),
+                label: l.donationStatus(s), color: donationStatusColor(s)),
             onTap: requestId == null
                 ? null
                 : () => openRequestTracking(context, requestId),
           ),
           if (note != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 4),
               child: Text(note,
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
             ),
           if (d.hasCertificate || d.canDispute(uid))
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+              padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 4),
               child: Wrap(
                 spacing: 4,
                 children: [
@@ -167,20 +173,20 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
                     TextButton.icon(
                       onPressed: () => _certificate(d),
                       icon: const Icon(Icons.card_membership, size: 18),
-                      label: const Text('Certificate'),
+                      label: Text(l.t('history.certificate')),
                     ),
                   if (d.canAcknowledge(uid))
                     TextButton.icon(
                       onPressed: busy ? null : () => _acknowledge(d),
                       icon: const Icon(Icons.check_circle_outline, size: 18),
-                      label: const Text('Acknowledge'),
+                      label: Text(l.t('history.acknowledge')),
                     ),
                   if (d.canDispute(uid))
                     TextButton.icon(
                       onPressed: busy ? null : () => _dispute(d),
                       style: TextButton.styleFrom(foregroundColor: AppColors.warning),
                       icon: const Icon(Icons.report_gmailerrorred, size: 18),
-                      label: const Text('Dispute'),
+                      label: Text(l.t('history.dispute')),
                     ),
                 ],
               ),
@@ -201,13 +207,14 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
 
   Future<void> _guard(String id, Future<void> Function() action, String ok) async {
     final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
     setState(() => _busy.add(id));
     try {
       await action();
       messenger.showSnackBar(SnackBar(content: Text(ok)));
     } catch (e) {
       messenger.showSnackBar(SnackBar(
-          content: Text(friendlyError(e)), backgroundColor: AppColors.error));
+          content: Text(l.m(friendlyError(e))), backgroundColor: AppColors.error));
     } finally {
       if (mounted) setState(() => _busy.remove(id));
     }
@@ -216,7 +223,7 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
   Future<void> _acknowledge(DonationModel d) => _guard(
       d.id,
       () => _rewards.acknowledgeDonation(d.id),
-      'Thank you — donation acknowledged.');
+      context.l10n.t('history.acknowledgedSnack'));
 
   Future<void> _dispute(DonationModel d) async {
     final r = await showDisputeDialog(context);
@@ -224,7 +231,7 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
     await _guard(
         d.id,
         () => _rewards.disputeDonation(d.id, reason: r.reason, details: r.details),
-        'Dispute sent. An admin will review it.');
+        context.l10n.t('history.disputeSent'));
   }
 }
 
@@ -255,15 +262,15 @@ class _DisputeDialogState extends State<_DisputeDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return AlertDialog(
-      title: const Text('Dispute this donation'),
+      title: Text(l.t('history.dispute.title')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-                'An admin will review the record. Points stay as they are until a decision is made.'),
+            Text(l.t('history.dispute.body')),
             const SizedBox(height: 8),
             RadioGroup<String>(
               groupValue: _reason,
@@ -274,7 +281,7 @@ class _DisputeDialogState extends State<_DisputeDialog> {
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     value: e.key,
-                    title: Text(e.value),
+                    title: Text(l.t('history.dispute.reason.${e.key}')),
                   ),
               ]),
             ),
@@ -283,7 +290,9 @@ class _DisputeDialogState extends State<_DisputeDialog> {
               maxLines: 3,
               maxLength: 2000,
               decoration: InputDecoration(
-                labelText: _reason == 'other' ? 'Details (required)' : 'Details (optional)',
+                labelText: l.t(_reason == 'other'
+                    ? 'history.dispute.detailsRequired'
+                    : 'history.dispute.detailsOptional'),
                 errorText: _error,
               ),
             ),
@@ -291,17 +300,17 @@ class _DisputeDialogState extends State<_DisputeDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(l.t('common.cancel'))),
         FilledButton(
           onPressed: () {
             final details = _details.text.trim();
             if (_reason == 'other' && details.isEmpty) {
-              setState(() => _error = 'Please describe the problem');
+              setState(() => _error = l.t('history.dispute.describe'));
               return;
             }
             Navigator.pop(context, (reason: _reason, details: details));
           },
-          child: const Text('Send dispute'),
+          child: Text(l.t('history.dispute.send')),
         ),
       ],
     );

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../constants/app_colors.dart';
+import '../../l10n/app_localizations.dart';
 import '../../models/model_utils.dart';
 import '../../services/admin_service.dart';
 
@@ -73,49 +74,54 @@ class _VerificationUploadScreenState extends State<VerificationUploadScreen> {
       final bytes = await x.readAsBytes();
       final type = x.mimeType ?? evidenceContentType(x.name) ?? 'image/jpeg';
       if (!type.startsWith('image/')) {
-        _snack('Please choose a photo (JPG or PNG).');
+        _snack('verifyUpload.notPhoto');
         return;
       }
       if (bytes.length >= kMaxEvidenceBytes) {
-        _snack('That file is larger than 5 MB. Please choose a smaller photo.');
+        _snack('verifyUpload.tooLarge');
         return;
       }
       setState(() => _files.add(_Picked(x.name, bytes, type)));
     } catch (_) {
-      _snack('Could not open the photo. Check camera / photo permissions.');
+      _snack('verifyUpload.openFailed');
     }
   }
 
+  /// [m] is a `verifyUpload.*` key, or other text translated when known.
   void _snack(String m) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    final l = context.l10n;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(m.startsWith('verifyUpload.') ? l.t(m) : l.m(m))));
   }
 
   Future<void> _submit() async {
     final uid = _uid;
     if (uid == null || _files.isEmpty) return;
+    final l = context.l10n;
     setState(() => _busy = true);
     try {
       final paths = <String>[];
       final stamp = DateTime.now().millisecondsSinceEpoch;
       for (var i = 0; i < _files.length; i++) {
-        setState(() => _progress = 'Uploading ${i + 1} of ${_files.length}…');
+        setState(() => _progress =
+            l.t('verifyUpload.uploading', {'n': i + 1, 'total': _files.length}));
         final f = _files[i];
         final ext = f.contentType.split('/').last.replaceAll('jpeg', 'jpg');
         final path = 'verification/$uid/${stamp}_$i.$ext';
         await FirebaseStorage.instance.ref(path).putData(f.bytes, SettableMetadata(contentType: f.contentType));
         paths.add(path);
       }
-      setState(() => _progress = 'Submitting…');
+      setState(() => _progress = l.t('verifyUpload.submitting'));
       await AdminService().submitVerification(documentType: _type, filePaths: paths, note: _note.text);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Submitted. An admin will review your documents and notify you.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l.t('verifyUpload.submitted'))));
       Navigator.pop(context, true);
     } on FirebaseException {
-      _snack('Upload failed. Check your connection and try again.');
+      _snack('verifyUpload.uploadFailed');
     } catch (e) {
-      _snack(e.toString());
+      _snack(e is ServerActionException ? e.message : e.toString());
     } finally {
       if (mounted) {
         setState(() {
@@ -129,15 +135,13 @@ class _VerificationUploadScreenState extends State<VerificationUploadScreen> {
   @override
   Widget build(BuildContext context) {
     final uid = _uid;
+    final l = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text('Get verified')),
+      appBar: AppBar(title: Text(l.t('profile.getVerified'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'Verified donors get a badge that helps receivers trust them. Upload a clear photo of an '
-            'official document. Only Blood Connect admins can see these files.',
-          ),
+          Text(l.t('verifyUpload.intro')),
           const SizedBox(height: 12),
           if (uid != null) _LatestRequest(uid: uid),
           if (!_canSubmit)
@@ -145,18 +149,19 @@ class _VerificationUploadScreenState extends State<VerificationUploadScreen> {
               child: ListTile(
                 leading: Icon(widget.verificationStatus == 'verified' ? Icons.verified : Icons.hourglass_top,
                     color: widget.verificationStatus == 'verified' ? AppColors.success : AppColors.warning),
-                title: Text(widget.verificationStatus == 'verified'
-                    ? 'You are already verified'
-                    : 'Your documents are being reviewed'),
+                title: Text(l.t(widget.verificationStatus == 'verified'
+                    ? 'verifyUpload.alreadyVerified'
+                    : 'verifyUpload.underReview')),
               ),
             )
           else ...[
             DropdownButtonFormField<String>(
               initialValue: _type,
-              decoration: const InputDecoration(labelText: 'Document type'),
+              decoration: InputDecoration(labelText: l.t('verifyUpload.docType')),
               items: [
                 for (final e in kVerificationDocumentTypes.entries)
-                  DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  DropdownMenuItem(
+                      value: e.key, child: Text(l.t('verifyUpload.docType.${e.key}'))),
               ],
               onChanged: _busy ? null : (v) => setState(() => _type = v ?? 'cnic'),
             ),
@@ -166,13 +171,17 @@ class _VerificationUploadScreenState extends State<VerificationUploadScreen> {
                 Stack(children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.memory(_files[i].bytes, width: 100, height: 100, fit: BoxFit.cover),
+                    child: Image.memory(_files[i].bytes,
+                        width: 100,
+                        height: 100,
+                        fit: BoxFit.cover,
+                        semanticLabel: l.t('verifyUpload.photoN', {'n': i + 1})),
                   ),
-                  Positioned(
-                    right: 0,
+                  PositionedDirectional(
+                    end: 0,
                     top: 0,
                     child: IconButton.filledTonal(
-                      tooltip: 'Remove photo',
+                      tooltip: l.t('verifyUpload.removePhoto'),
                       iconSize: 16,
                       onPressed: _busy ? null : () => setState(() => _files.removeAt(i)),
                       icon: const Icon(Icons.close),
@@ -185,17 +194,18 @@ class _VerificationUploadScreenState extends State<VerificationUploadScreen> {
               OutlinedButton.icon(
                 onPressed: _busy || _files.length >= 3 ? null : () => _pick(ImageSource.camera),
                 icon: const Icon(Icons.photo_camera),
-                label: const Text('Take photo'),
+                label: Text(l.t('verifyUpload.takePhoto')),
               ),
               OutlinedButton.icon(
                 onPressed: _busy || _files.length >= 3 ? null : () => _pick(ImageSource.gallery),
                 icon: const Icon(Icons.photo_library),
-                label: const Text('Choose from gallery'),
+                label: Text(l.t('verifyUpload.gallery')),
               ),
             ]),
-            const Padding(
-              padding: EdgeInsets.only(top: 4),
-              child: Text('Up to 3 photos, each under 5 MB.', style: TextStyle(color: AppColors.textSecondary)),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(l.t('verifyUpload.limits'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -203,7 +213,7 @@ class _VerificationUploadScreenState extends State<VerificationUploadScreen> {
               maxLength: 500,
               maxLines: 2,
               enabled: !_busy,
-              decoration: const InputDecoration(labelText: 'Note for the admin (optional)'),
+              decoration: InputDecoration(labelText: l.t('verifyUpload.note')),
             ),
             const SizedBox(height: 12),
             FilledButton.icon(
@@ -211,7 +221,7 @@ class _VerificationUploadScreenState extends State<VerificationUploadScreen> {
               icon: _busy
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.upload),
-              label: Text(_progress ?? 'Submit for verification'),
+              label: Text(_progress ?? l.t('verifyUpload.submit')),
             ),
           ],
         ],
@@ -241,13 +251,19 @@ class _LatestRequest extends StatelessWidget {
         final status = (v['status'] ?? 'pending').toString();
         final note = (v['adminNote'] ?? v['revokeNote'] ?? '').toString();
         final d = parseDate(v['createdAt']);
+        final l = context.l10n;
+        const known = {'pending', 'approved', 'rejected', 'revoked'};
+        final statusText = known.contains(status)
+            ? l.t('verifyUpload.status.$status')
+            : status.replaceAll('_', ' ');
         return Card(
           child: ListTile(
             leading: const Icon(Icons.history),
-            title: Text('Last submission: ${status.replaceAll('_', ' ')}'),
+            title: Text(l.t('verifyUpload.lastSubmission', {'status': statusText})),
             subtitle: Text([
-              if (d != null) 'Sent ${d.toLocal().toString().substring(0, 16)}',
-              if (note.isNotEmpty) 'Admin note: $note',
+              if (d != null)
+                l.t('verifyUpload.sent', {'date': d.toLocal().toString().substring(0, 16)}),
+              if (note.isNotEmpty) '${l.t('reports.adminNote')}: $note',
             ].join('\n')),
           ),
         );

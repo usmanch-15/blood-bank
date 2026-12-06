@@ -5,6 +5,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/app_colors.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/enum_labels.dart';
 import '../../models/blood_request_model.dart';
 import '../../models/commitment_model.dart';
 import '../../models/enums.dart';
@@ -74,9 +76,10 @@ class BloodRequestsHubState extends State<BloodRequestsHub>
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Blood Requests'),
+        title: Text(l.t('hub.title')),
         automaticallyImplyLeading: !widget.embedded,
         actions: widget.actions,
         bottom: TabBar(
@@ -86,17 +89,17 @@ class BloodRequestsHubState extends State<BloodRequestsHub>
           unselectedLabelColor: Colors.white70,
           indicatorColor: Colors.white,
           tabAlignment: TabAlignment.start,
-          tabs: const [
-            Tab(text: 'For you'),
-            Tab(text: 'Invitations'),
-            Tab(text: 'My responses'),
-            Tab(text: 'Active donation'),
+          tabs: [
+            Tab(text: l.t('hub.tab.forYou')),
+            Tab(text: l.t('hub.tab.invitations')),
+            Tab(text: l.t('hub.tab.responses')),
+            Tab(text: l.t('hub.tab.active')),
           ],
         ),
       ),
       body: _uid == null
-          ? const EmptyState(
-              icon: Icons.lock_outline, title: 'Please sign in again.')
+          ? EmptyState(
+              icon: Icons.lock_outline, title: l.t('donor.signInAgain'))
           : TabBarView(
               controller: _tabs,
               children: [
@@ -176,8 +179,11 @@ class _ForYouTabState extends State<_ForYouTab>
       await _load(reset: true);
     } catch (e) {
       if (!mounted) return;
+      final raw = e.toString().replaceFirst('Exception: ', '');
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', ''))));
+          content: Text(raw == 'Location unavailable'
+              ? context.l10n.t('settings.locationUnavailable')
+              : context.l10n.m(raw))));
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -233,7 +239,7 @@ class _ForYouTabState extends State<_ForYouTab>
               _removeLocally(d.request.id);
             }
           },
-          child: const Text('Decline'),
+          child: Text(context.l10n.t('donor.decline.action')),
         ),
         ElevatedButton(
           onPressed: () async {
@@ -242,13 +248,14 @@ class _ForYouTabState extends State<_ForYouTab>
               _removeLocally(d.request.id);
             }
           },
-          child: const Text('Accept'),
+          child: Text(context.l10n.t('hub.accept')),
         ),
       ];
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final l = context.l10n;
     final user = widget.user;
     if (user == null) return const Center(child: CircularProgressIndicator());
 
@@ -260,14 +267,14 @@ class _ForYouTabState extends State<_ForYouTab>
       children: [
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 0),
           child: Row(
             children: [
               for (final r in discoveryRadiiKm)
                 Padding(
-                  padding: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsetsDirectional.only(end: 6),
                   child: ChoiceChip(
-                    label: Text('${r.round()} km'),
+                    label: Text(l.t('common.km', {'km': r.round()})),
                     selected: _radius == r,
                     onSelected: (_) {
                       setState(() => _radius = r);
@@ -285,9 +292,11 @@ class _ForYouTabState extends State<_ForYouTab>
             children: [
               for (final e in discoveryUrgencyFilters.entries)
                 Padding(
-                  padding: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsetsDirectional.only(end: 6),
                   child: FilterChip(
-                    label: Text(e.key),
+                    label: Text(e.value == null
+                        ? l.t('hub.filter.all')
+                        : l.urgency(Urgency.parse(e.value))),
                     selected: _urgency == e.value,
                     onSelected: (_) {
                       setState(() => _urgency = e.value);
@@ -298,9 +307,15 @@ class _ForYouTabState extends State<_ForYouTab>
               const SizedBox(width: 8),
               SegmentedButton<bool>(
                 showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: false, icon: Icon(Icons.list)),
-                  ButtonSegment(value: true, icon: Icon(Icons.map)),
+                segments: [
+                  ButtonSegment(
+                      value: false,
+                      icon: const Icon(Icons.list),
+                      tooltip: l.t('hub.view.list')),
+                  ButtonSegment(
+                      value: true,
+                      icon: const Icon(Icons.map),
+                      tooltip: l.t('hub.view.map')),
                 ],
                 selected: {_mapView},
                 onSelectionChanged: (s) => setState(() => _mapView = s.first),
@@ -314,10 +329,8 @@ class _ForYouTabState extends State<_ForYouTab>
     if (loc == null) {
       return EmptyState(
         icon: Icons.location_off,
-        title: 'Where are you?',
-        message:
-            'We need your approximate location to show compatible requests near you. '
-            'Share it in your profile, or use your current location just for this search.',
+        title: l.t('hub.noLocation.title'),
+        message: l.t('hub.noLocation.body'),
         action: Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -331,12 +344,12 @@ class _ForYouTabState extends State<_ForYouTab>
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.my_location),
-              label: const Text('Use current location'),
+              label: Text(l.t('hub.useCurrentLocation')),
             ),
             if (widget.onOpenProfile != null)
               OutlinedButton(
                 onPressed: widget.onOpenProfile,
-                child: const Text('Open profile'),
+                child: Text(l.t('hub.openProfile')),
               ),
           ],
         ),
@@ -348,12 +361,12 @@ class _ForYouTabState extends State<_ForYouTab>
       content = const Center(child: CircularProgressIndicator());
     } else if (_error != null && _items.isEmpty) {
       content = ErrorState(
-          message: _error!, onRetry: () => _load(reset: true));
+          message: l.m(_error!), onRetry: () => _load(reset: true));
     } else if (_items.isEmpty) {
       content = EmptyState(
         icon: Icons.search_off,
-        title: 'No matching requests within ${_radius.round()} km',
-        message: 'Try a wider radius. We only show requests your blood group can help.',
+        title: l.t('donor.nearbyEmptyRadius', {'km': _radius.round()}),
+        message: l.t('hub.empty.body'),
         action: _radius < discoveryRadiiKm.last
             ? OutlinedButton(
                 onPressed: () {
@@ -361,7 +374,7 @@ class _ForYouTabState extends State<_ForYouTab>
                   setState(() => _radius = next);
                   _load(reset: true);
                 },
-                child: const Text('Search wider'),
+                child: Text(l.t('hub.searchWider')),
               )
             : null,
       );
@@ -377,7 +390,7 @@ class _ForYouTabState extends State<_ForYouTab>
       content = RefreshIndicator(
         onRefresh: () => _load(reset: true),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 24),
           children: [
             for (final d in _items)
               RequestCard(
@@ -385,15 +398,17 @@ class _ForYouTabState extends State<_ForYouTab>
                 distanceKm: d.distanceKm,
                 subtitle: d.request.patientName.isEmpty
                     ? null
-                    : 'Patient: ${d.request.patientName}',
+                    : l.t('hub.patient', {'name': d.request.patientName}),
                 onTap: () => openRequestTracking(context, d.request.id),
                 actions: _actionsFor(d),
               ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.all(8),
-                child: Text(_error!,
-                    style: const TextStyle(color: AppColors.error)),
+                child: Text(l.m(_error!),
+                    style: TextStyle(
+                        color: AppColors.readableOn(
+                            AppColors.error, Theme.of(context).brightness))),
               ),
             if (_cursor != null)
               Center(
@@ -403,7 +418,7 @@ class _ForYouTabState extends State<_ForYouTab>
                         child: CircularProgressIndicator())
                     : OutlinedButton(
                         onPressed: () => _load(reset: false),
-                        child: const Text('Load more'),
+                        child: Text(l.t('hub.loadMore')),
                       ),
               ),
           ],
@@ -415,15 +430,14 @@ class _ForYouTabState extends State<_ForYouTab>
       children: [
         filters,
         if (notEligible)
-          const _Banner(
+          _Banner(
             icon: Icons.hourglass_top,
-            text:
-                'You are still in your 90-day rest period, so you cannot accept requests yet.',
+            text: l.t('hub.restPeriod'),
           ),
         if (!user.isAvailable)
-          const _Banner(
+          _Banner(
             icon: Icons.pause_circle_outline,
-            text: 'You are marked as unavailable. Turn availability on from Home to accept.',
+            text: l.t('hub.unavailable'),
           ),
         Expanded(child: content),
       ],
@@ -440,7 +454,7 @@ class _Banner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: AppColors.warning.withValues(alpha: 0.1),
@@ -448,7 +462,8 @@ class _Banner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, color: AppColors.warning, size: 20),
+          ExcludeSemantics(
+              child: Icon(icon, color: AppColors.warning, size: 20)),
           const SizedBox(width: 8),
           Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
         ],
@@ -498,7 +513,7 @@ class _RequestsMap extends StatelessWidget {
                   Navigator.pop(ctx);
                   openRequestTracking(context, d.request.id);
                 },
-                child: const Text('Details'),
+                child: Text(context.l10n.t('common.details')),
               ),
               ...actionsFor(d).map((w) => w),
             ],
@@ -551,12 +566,18 @@ class _RequestsMap extends StatelessWidget {
                   point: LatLng(d.request.hospitalLat!, d.request.hospitalLng!),
                   width: 44,
                   height: 44,
-                  child: GestureDetector(
+                  child: Semantics(
+                    button: true,
+                    label: context.l10n.t('hub.mapMarker', {
+                      'group': d.request.bloodGroup,
+                      'hospital': d.request.hospitalName,
+                    }),
+                    child: GestureDetector(
                     onTap: () => _showDetails(context, d),
                     child: Icon(Icons.location_on,
                         size: 44,
                         color: urgencyColor(d.request.urgencyLevel)),
-                  ),
+                  )),
                 ),
             ]),
             SimpleAttributionLayer.singleLink(
@@ -567,15 +588,15 @@ class _RequestsMap extends StatelessWidget {
           ],
         ),
         if (located.length < items.length)
-          Positioned(
-            left: 12,
-            right: 12,
+          PositionedDirectional(
+            start: 12,
+            end: 12,
             top: 8,
             child: Card(
               child: Padding(
                 padding: const EdgeInsets.all(8),
                 child: Text(
-                  '${items.length - located.length} request(s) have no map location. Switch to the list to see them.',
+                  context.l10n.tp('hub.noMapLocation', items.length - located.length),
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -609,10 +630,10 @@ class _RequestLoaderState extends State<_RequestLoader> {
       stream: _stream,
       builder: (context, snap) {
         if (snap.hasError) {
-          return const Card(
+          return Card(
             child: ListTile(
-              leading: Icon(Icons.error_outline),
-              title: Text('This request could not be loaded.'),
+              leading: const Icon(Icons.error_outline),
+              title: Text(context.l10n.t('hub.loadFailed')),
             ),
           );
         }
@@ -625,10 +646,10 @@ class _RequestLoaderState extends State<_RequestLoader> {
         }
         final r = snap.data;
         if (r == null) {
-          return const Card(
+          return Card(
             child: ListTile(
-              leading: Icon(Icons.delete_outline),
-              title: Text('This request is no longer available.'),
+              leading: const Icon(Icons.delete_outline),
+              title: Text(context.l10n.t('hub.gone')),
             ),
           );
         }
@@ -643,16 +664,17 @@ Future<void> _messageRequester(BuildContext context,
     {required String requestId, required String donorId}) async {
   final messenger = ScaffoldMessenger.of(context);
   final nav = Navigator.of(context);
+  final l = context.l10n;
   try {
     final cid = await ChatService()
         .startPreAcceptChat(requestId: requestId, donorId: donorId);
     await nav.push(MaterialPageRoute<void>(
         builder: (_) => ChatScreen(conversationId: cid)));
   } on ServerActionException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    messenger.showSnackBar(SnackBar(content: Text(l.m(e.message))));
   } catch (_) {
-    messenger.showSnackBar(const SnackBar(
-        content: Text('Could not open the chat. Please try again.')));
+    messenger.showSnackBar(
+        SnackBar(content: Text(l.t('hub.chatFailed'))));
   }
 }
 
@@ -667,18 +689,19 @@ class _InvitationsTab extends StatelessWidget {
       stream: stream,
       builder: (context, snap) {
         if (snap.hasError) {
-          return ErrorState(message: friendlyError(snap.error), onRetry: onRetry);
+          return ErrorState(
+              message: context.l10n.m(friendlyError(snap.error)),
+              onRetry: onRetry);
         }
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
         final invites = snap.data!;
         if (invites.isEmpty) {
-          return const EmptyState(
+          return EmptyState(
             icon: Icons.mail_outline,
-            title: 'No invitations',
-            message:
-                'Requesters can invite you directly when your blood group matches. Invitations appear here.',
+            title: context.l10n.t('hub.invites.empty'),
+            message: context.l10n.t('hub.invites.empty.body'),
           );
         }
         return ListView(
@@ -691,14 +714,15 @@ class _InvitationsTab extends StatelessWidget {
                 builder: (context, r) => RequestCard(
                   request: r,
                   subtitle: inv.requesterName.isEmpty
-                      ? 'You were invited to donate'
-                      : '${inv.requesterName} invited you to donate',
+                      ? context.l10n.t('hub.invitedYou')
+                      : context.l10n
+                          .t('hub.invitedYouBy', {'name': inv.requesterName}),
                   onTap: () => openRequestTracking(context, r.id),
                   actions: r.requestStatus.isOpen
                       ? [
                           // v4: ask the requester something before accepting.
                           IconButton(
-                            tooltip: 'Message',
+                            tooltip: context.l10n.t('hub.message'),
                             onPressed: () => _messageRequester(context,
                                 requestId: r.id, donorId: inv.donorId),
                             icon: const Icon(Icons.chat_bubble_outline),
@@ -706,18 +730,19 @@ class _InvitationsTab extends StatelessWidget {
                           TextButton(
                             onPressed: () => declineRequestFlow(context,
                                 requestId: r.id),
-                            child: const Text('Decline'),
+                            child:
+                                Text(context.l10n.t('donor.decline.action')),
                           ),
                           ElevatedButton(
                             onPressed: () => acceptRequestFlow(context,
                                 requestId: r.id, request: r),
-                            child: const Text('Accept'),
+                            child: Text(context.l10n.t('hub.accept')),
                           ),
                         ]
                       : [
-                          const Text('This request is closed.',
-                              style:
-                                  TextStyle(color: AppColors.textSecondary)),
+                          Text(context.l10n.t('hub.closed'),
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
                         ],
                 ),
               ),
@@ -741,17 +766,19 @@ class _ResponsesTab extends StatelessWidget {
       stream: stream,
       builder: (context, snap) {
         if (snap.hasError) {
-          return ErrorState(message: friendlyError(snap.error), onRetry: onRetry);
+          return ErrorState(
+              message: context.l10n.m(friendlyError(snap.error)),
+              onRetry: onRetry);
         }
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
         final items = snap.data!;
         if (items.isEmpty) {
-          return const EmptyState(
+          return EmptyState(
             icon: Icons.assignment_outlined,
-            title: 'No responses yet',
-            message: 'Requests you accept appear here with their status.',
+            title: context.l10n.t('hub.responses.empty'),
+            message: context.l10n.t('hub.responses.empty.body'),
           );
         }
         return ListView(
@@ -764,11 +791,11 @@ class _ResponsesTab extends StatelessWidget {
                 builder: (context, r) => RequestCard(
                   request: r,
                   trailing: StatusChip(
-                    label: commitmentStatusLabel(c.commitmentStatus),
+                    label: context.l10n.commitmentStatus(c.commitmentStatus),
                     color: commitmentColor(c.commitmentStatus),
                   ),
                   subtitle: c.isActive
-                      ? commitmentNextStep(c.commitmentStatus)
+                      ? context.l10n.m(commitmentNextStep(c.commitmentStatus))
                       : null,
                   onTap: () => openRequestTracking(context, c.requestId),
                 ),
@@ -793,18 +820,19 @@ class _ActiveTab extends StatelessWidget {
       stream: stream,
       builder: (context, snap) {
         if (snap.hasError) {
-          return ErrorState(message: friendlyError(snap.error), onRetry: onRetry);
+          return ErrorState(
+              message: context.l10n.m(friendlyError(snap.error)),
+              onRetry: onRetry);
         }
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
         final active = activeCommitment(snap.data!);
         if (active == null) {
-          return const EmptyState(
+          return EmptyState(
             icon: Icons.favorite_border,
-            title: 'No active donation',
-            message:
-                'When you accept a request, its steps and the requester\'s contact appear here.',
+            title: context.l10n.t('hub.active.empty'),
+            message: context.l10n.t('hub.active.empty.body'),
           );
         }
         return ListView(
@@ -844,10 +872,10 @@ class _ActiveDonationCardState extends State<ActiveDonationCard> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
+                child: Text(context.l10n.t('common.cancel'))),
             TextButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Yes')),
+                child: Text(context.l10n.t('common.yes'))),
           ],
         ),
       );
@@ -855,12 +883,14 @@ class _ActiveDonationCardState extends State<ActiveDonationCard> {
     }
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
     try {
       await action();
       messenger.showSnackBar(SnackBar(content: Text(done)));
     } catch (e) {
       messenger.showSnackBar(SnackBar(
-          content: Text(friendlyError(e)), backgroundColor: AppColors.error));
+          content: Text(l.m(friendlyError(e))),
+          backgroundColor: AppColors.error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -868,6 +898,7 @@ class _ActiveDonationCardState extends State<ActiveDonationCard> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     final c = widget.commitment;
     final s = c.commitmentStatus;
     final step = commitmentStep(s);
@@ -895,20 +926,19 @@ class _ActiveDonationCardState extends State<ActiveDonationCard> {
                                 fontWeight: FontWeight.bold, fontSize: 16)),
                         if (r.hospitalAddress.isNotEmpty)
                           Text(r.hospitalAddress,
-                              style: const TextStyle(
-                                  color: AppColors.textSecondary)),
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
                       ],
                     ),
                   ),
                   StatusChip(
-                      label: commitmentStatusLabel(s),
-                      color: commitmentColor(s)),
+                      label: l.commitmentStatus(s), color: commitmentColor(s)),
                 ],
               ),
               const SizedBox(height: 16),
               _Steps(step: step),
               const SizedBox(height: 12),
-              Text(commitmentNextStep(s),
+              Text(l.m(commitmentNextStep(s)),
                   style: const TextStyle(fontWeight: FontWeight.w500)),
               const SizedBox(height: 12),
               FutureBuilder<String?>(
@@ -919,13 +949,12 @@ class _ActiveDonationCardState extends State<ActiveDonationCard> {
                   }
                   final phone = snap.data;
                   if (phone == null || phone.isEmpty) {
-                    return const Text(
-                        'Contact number will appear here once shared.',
-                        style: TextStyle(color: AppColors.textSecondary));
+                    return Text(l.t('hub.contactPending'),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant));
                   }
                   return OutlinedButton.icon(
                     icon: const Icon(Icons.call),
-                    label: Text('Call requester ($phone)'),
+                    label: Text(l.t('hub.callRequester', {'phone': phone})),
                     onPressed: () =>
                         launchUrl(Uri(scheme: 'tel', path: phone)),
                   );
@@ -944,30 +973,28 @@ class _ActiveDonationCardState extends State<ActiveDonationCard> {
                   children: [
                     TextButton(
                       onPressed: () => openRequestTracking(context, id),
-                      child: const Text('Full details'),
+                      child: Text(l.t('hub.fullDetails')),
                     ),
                     TextButton(
                       style: TextButton.styleFrom(
                           foregroundColor: AppColors.error),
                       onPressed: () => _run(() => _fn.withdraw(id),
-                          'You have withdrawn. Thank you for letting them know.',
-                          confirm:
-                              'Withdraw from this donation? The unit will be offered to other donors.'),
-                      child: const Text('Withdraw'),
+                          l.t('hub.withdraw.done'),
+                          confirm: l.t('hub.withdraw.confirm')),
+                      child: Text(l.t('hub.withdraw')),
                     ),
                     if (s == CommitmentStatus.accepted)
                       ElevatedButton(
                         onPressed: () => _run(() => _fn.agreeToDonate(id),
-                            'Great — the requester has been told you are coming.'),
-                        child: const Text('I agree to donate'),
+                            l.t('hub.agree.done')),
+                        child: Text(l.t('hub.agree')),
                       ),
                     if (s == CommitmentStatus.agreed)
                       ElevatedButton(
                         onPressed: () => _run(() => _fn.markReady(id),
-                            'The requester has been asked to confirm.',
-                            confirm:
-                                'Mark yourself ready? Do this when you are at the hospital or have donated.'),
-                        child: const Text("I'm ready / donated"),
+                            l.t('hub.ready.done'),
+                            confirm: l.t('hub.ready.confirm')),
+                        child: Text(l.t('hub.ready')),
                       ),
                   ],
                 ),
@@ -983,25 +1010,40 @@ class _Steps extends StatelessWidget {
   const _Steps({required this.step});
   final int step;
 
-  static const _labels = ['Accepted', 'Agreed', 'Ready', 'Confirmed'];
+  static const _keys = [
+    'hub.step.accepted',
+    'hub.step.agreed',
+    'hub.step.ready',
+    'hub.step.confirmed',
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
+    final labels = [for (final k in _keys) l.t(k)];
     return Row(
       children: [
-        for (var i = 0; i < _labels.length; i++) ...[
+        for (var i = 0; i < labels.length; i++) ...[
           Expanded(
             child: Column(
               children: [
-                CircleAvatar(
+                ExcludeSemantics(child: CircleAvatar(
                   radius: 12,
                   backgroundColor:
                       i <= step ? AppColors.primaryRed : AppColors.textLight,
                   child: Icon(i < step ? Icons.check : Icons.circle,
                       size: 12, color: Colors.white),
-                ),
+                )),
                 const SizedBox(height: 4),
-                Text(_labels[i],
+                Text(labels[i],
+                    textAlign: TextAlign.center,
+                    semanticsLabel: l.t(
+                        i < step
+                            ? 'hub.step.done'
+                            : i == step
+                                ? 'hub.step.current'
+                                : 'hub.step.todo',
+                        {'step': labels[i]}),
                     style: TextStyle(
                         fontSize: 11,
                         color: i <= step

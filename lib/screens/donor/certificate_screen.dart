@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../models/donation_model.dart';
 import '../../services/certificate_service.dart';
 
@@ -13,8 +14,8 @@ class CertificateScreen extends StatelessWidget {
 
   static Future<void> open(BuildContext context, DonationModel d, {required String donorName}) {
     if (!CertificateContent.isEligible(d)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Certificates are available for completed donations only.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(context.l10n.t('cert.onlyCompleted'))));
       return Future.value();
     }
     return Navigator.of(context).push(MaterialPageRoute(
@@ -25,17 +26,18 @@ class CertificateScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final content = CertificateContent.fromDonation(donation, donorName: donorName);
     final svc = CertificateService();
+    final l = context.l10n;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Donation certificate'),
+        title: Text(l.t('cert.title')),
         actions: [
           IconButton(
-            tooltip: 'Share PDF',
+            tooltip: l.t('cert.share'),
             icon: const Icon(Icons.share),
             onPressed: () => _run(context, () => svc.share(content)),
           ),
           IconButton(
-            tooltip: 'Print or save as PDF',
+            tooltip: l.t('cert.print'),
             icon: const Icon(Icons.print),
             onPressed: () => _run(context, () => svc.printOrSave(content)),
           ),
@@ -55,11 +57,11 @@ class CertificateScreen extends StatelessWidget {
 
   Future<void> _run(BuildContext context, Future<void> Function() action) async {
     final messenger = ScaffoldMessenger.of(context);
+    final failed = context.l10n.t('cert.openFailed');
     try {
       await action();
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(
-          content: Text('Could not open the certificate. Please try again.')));
+      messenger.showSnackBar(SnackBar(content: Text(failed)));
     }
   }
 }

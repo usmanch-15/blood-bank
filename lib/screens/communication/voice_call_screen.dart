@@ -8,6 +8,7 @@ import '../../models/call_session_model.dart';
 import '../../services/call_service.dart';
 import '../../services/functions_service.dart';
 import 'incoming_call_handler.dart';
+import '../../l10n/app_localizations.dart';
 
 /// Starts an in-app voice call and opens the call screen. Shows a SnackBar
 /// with the server's reason when the call cannot be placed (not allowed,
@@ -21,29 +22,35 @@ Future<void> startVoiceCall(
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final nav = Navigator.of(context);
+  final l = context.l10n;
   if (!CallEngine.supported) {
-    messenger.showSnackBar(const SnackBar(
-        content: Text('Voice calls work in the Android and iOS app.')));
+    messenger.showSnackBar(SnackBar(content: Text(l.t('call.unsupported'))));
     return;
   }
   if (!await CallEngine.ensureMicPermission()) {
-    messenger.showSnackBar(const SnackBar(
-        content: Text('Allow microphone access to make calls.')));
+    messenger.showSnackBar(SnackBar(content: Text(l.t('call.micNeeded'))));
     return;
   }
   final svc = service ?? CallService();
   try {
-    final callId = await svc.startCall(requestId: requestId, calleeId: calleeId);
+    final callId = await svc.startCall(
+      requestId: requestId,
+      calleeId: calleeId,
+    );
     if (callId.isEmpty) return;
-    await nav.push(MaterialPageRoute<void>(
-      builder: (_) => VoiceCallScreen(
-          callId: callId, otherName: calleeName, service: svc),
-    ));
+    await nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => VoiceCallScreen(
+          callId: callId,
+          otherName: calleeName,
+          service: svc,
+        ),
+      ),
+    );
   } on ServerActionException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    messenger.showSnackBar(SnackBar(content: Text(l.m(e.message))));
   } catch (_) {
-    messenger.showSnackBar(const SnackBar(
-        content: Text('Could not start the call. Please try again.')));
+    messenger.showSnackBar(SnackBar(content: Text(l.t('call.startFailed'))));
   }
 }
 
@@ -74,7 +81,10 @@ class VoiceCallScreen extends StatefulWidget {
 
 class _VoiceCallScreenState extends State<VoiceCallScreen> {
   late final CallService _svc = widget.service ?? CallService();
-  late final CallEngine _engine = CallEngine(callId: widget.callId, service: _svc);
+  late final CallEngine _engine = CallEngine(
+    callId: widget.callId,
+    service: _svc,
+  );
   late final StreamSubscription<CallSessionModel?> _sub;
   final String _me = FirebaseAuth.instance.currentUser?.uid ?? '';
 
@@ -94,9 +104,15 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     super.initState();
     IncomingCallHandler.instance.activeCallId = widget.callId;
     _engine.addListener(_onEngine);
-    IncomingCallHandler.instance.acceptedFromSystem.addListener(_onSystemAccept);
-    _sub = _svc.streamSession(widget.callId).listen(_onSession,
-        onError: (Object _) => _finish('Call ended'));
+    IncomingCallHandler.instance.acceptedFromSystem.addListener(
+      _onSystemAccept,
+    );
+    _sub = _svc
+        .streamSession(widget.callId)
+        .listen(
+          _onSession,
+          onError: (Object _) => _finish((l) => l.t('call.ended')),
+        );
     if (widget.autoAccept) _accept(fromSystem: true);
   }
 
@@ -105,7 +121,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     if (IncomingCallHandler.instance.activeCallId == widget.callId) {
       IncomingCallHandler.instance.activeCallId = null;
     }
-    IncomingCallHandler.instance.acceptedFromSystem.removeListener(_onSystemAccept);
+    IncomingCallHandler.instance.acceptedFromSystem.removeListener(
+      _onSystemAccept,
+    );
     _ticker?.cancel();
     _ringTimeout?.cancel();
     _sub.cancel();
@@ -121,7 +139,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
   /// Accept tapped on the system call UI while this screen was open.
   void _onSystemAccept() {
-    if (IncomingCallHandler.instance.acceptedFromSystem.value != widget.callId) return;
+    if (IncomingCallHandler.instance.acceptedFromSystem.value !=
+        widget.callId) {
+      return;
+    }
     IncomingCallHandler.instance.acceptedFromSystem.value = null;
     _accept(fromSystem: true);
   }
@@ -129,7 +150,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   void _onEngine() {
     if (!mounted) return;
     if (_engine.error != null && !_localEnded) {
-      _snack(_engine.error!);
+      _snack(context.l10n.m(_engine.error!));
       _hangUp();
       return;
     }
@@ -140,7 +161,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   void _onSession(CallSessionModel? s) {
     if (!mounted) return;
     if (s == null) {
-      _finish('Call ended');
+      _finish((l) => l.t('call.ended'));
       return;
     }
     setState(() => _session = s);
@@ -162,7 +183,33 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         unawaited(IncomingCallHandler.instance.markConnected(widget.callId));
       }
     }
-    if (!s.status.isLive) _finish(callEndedText(s, _me));
+    if (!s.status.isLive) _finish((l) => _endedText(l, s));
+  }
+
+  /// Localised [callEndedText] (same cases, same meaning).
+  String _endedText(AppLocalizations l, CallSessionModel s) {
+    final out = s.isOutgoing(_me);
+    switch (s.status) {
+      case CallStatus.rejected:
+        return out
+            ? l.t('call.otherDeclined', {'name': l.m(s.otherName(_me))})
+            : l.t('call.declined');
+      case CallStatus.missed:
+        return out ? l.t('call.kind.noAnswer') : l.t('call.missed');
+      case CallStatus.cancelled:
+        return out ? l.t('call.cancelled') : l.t('call.missed');
+      case CallStatus.ended:
+        return s.durationSec > 0
+            ? l.t('call.endedWith', {
+                'duration': formatCallDuration(
+                  Duration(seconds: s.durationSec),
+                ),
+              })
+            : l.t('call.ended');
+      case CallStatus.ringing:
+      case CallStatus.accepted:
+        return l.t('call.ended');
+    }
   }
 
   void _join() {
@@ -182,8 +229,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
   void _snack(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _accept({bool fromSystem = false}) async {
@@ -191,9 +239,11 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     setState(() => _accepting = true);
     _systemCallActive = fromSystem;
     // Answered in the app: stop the system ringtone.
-    if (!fromSystem) unawaited(IncomingCallHandler.instance.endSystemCall(widget.callId));
+    if (!fromSystem) {
+      unawaited(IncomingCallHandler.instance.endSystemCall(widget.callId));
+    }
     if (!await CallEngine.ensureMicPermission()) {
-      _snack('Allow microphone access to answer calls.');
+      if (mounted) _snack(context.l10n.t('call.micNeededAnswer'));
       await _decline();
       return;
     }
@@ -201,9 +251,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       await _svc.accept(widget.callId);
       _join();
     } on ServerActionException catch (e) {
-      _finish(e.message);
+      _finish((l) => l.m(e.message));
     } catch (_) {
-      _finish('Could not answer the call.');
+      _finish((l) => l.t('call.answerFailed'));
     }
   }
 
@@ -213,7 +263,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     try {
       await _svc.reject(widget.callId);
     } catch (_) {}
-    _finish('Call declined');
+    _finish((l) => l.t('call.declined'));
   }
 
   Future<void> _hangUp() async {
@@ -222,13 +272,16 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     try {
       await _svc.end(widget.callId);
     } catch (_) {}
-    _finish(_session?.status == CallStatus.accepted
-        ? 'Call ended · ${formatCallDuration(_elapsed)}'
-        : 'Call ended');
+    final elapsed = formatCallDuration(_elapsed);
+    _finish(
+      _session?.status == CallStatus.accepted
+          ? (l) => l.t('call.endedWith', {'duration': elapsed})
+          : (l) => l.t('call.ended'),
+    );
   }
 
   /// Leaves audio, shows the end text briefly, closes the screen.
-  void _finish(String text) {
+  void _finish(String Function(AppLocalizations l) text) {
     if (_closing) return;
     _closing = true;
     _localEnded = true;
@@ -237,7 +290,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     unawaited(_engine.leave());
     unawaited(IncomingCallHandler.instance.endSystemCall(widget.callId));
     if (!mounted) return;
-    setState(() => _endText = text);
+    setState(() => _endText = text(context.l10n));
     Future<void>.delayed(const Duration(milliseconds: 1600), () {
       if (mounted) Navigator.of(context).maybePop();
     });
@@ -245,22 +298,29 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
   String get _name {
     final s = _session;
-    if (s != null) return s.otherName(_me);
-    return widget.otherName.isEmpty ? 'Blood Connect user' : widget.otherName;
+    final l = context.l10n;
+    if (s != null) return l.m(s.otherName(_me));
+    return widget.otherName.isEmpty
+        ? l.m('Blood Connect user')
+        : widget.otherName;
   }
 
   @override
   Widget build(BuildContext context) {
-    final phase = callPhase(_session, _me,
-        accepting: _accepting,
-        remoteJoined: _engine.remoteJoined,
-        localEnded: _closing);
+    final phase = callPhase(
+      _session,
+      _me,
+      accepting: _accepting,
+      remoteJoined: _engine.remoteJoined,
+      localEnded: _closing,
+    );
+    final l = context.l10n;
     final status = switch (phase) {
-      CallPhase.outgoingRinging => 'Ringing…',
-      CallPhase.incomingRinging => 'Incoming voice call',
-      CallPhase.connecting => 'Connecting…',
+      CallPhase.outgoingRinging => l.t('call.ringing'),
+      CallPhase.incomingRinging => l.t('call.incoming'),
+      CallPhase.connecting => l.t('call.connecting'),
       CallPhase.connected => formatCallDuration(_elapsed),
-      CallPhase.ended => _endText ?? 'Call ended',
+      CallPhase.ended => _endText ?? l.t('call.ended'),
     };
     return PopScope(
       canPop: phase == CallPhase.ended,
@@ -270,37 +330,54 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           child: Column(
             children: [
               const SizedBox(height: 56),
-              CircleAvatar(
-                radius: 52,
-                backgroundColor: AppColors.primaryRed.withValues(alpha: 0.2),
-                child: Text(
-                  _name.isEmpty ? '?' : _name.characters.first.toUpperCase(),
-                  style: const TextStyle(
+              ExcludeSemantics(
+                child: CircleAvatar(
+                  radius: 52,
+                  backgroundColor: AppColors.primaryRed.withValues(alpha: 0.2),
+                  child: Text(
+                    _name.isEmpty ? '?' : _name.characters.first.toUpperCase(),
+                    style: const TextStyle(
                       fontSize: 44,
                       color: Colors.white,
-                      fontWeight: FontWeight.bold),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 20),
-              Text(_name,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 26,
-                      fontWeight: FontWeight.w600)),
+              Text(
+                _name,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 8),
-              Text(status,
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  status,
                   key: const ValueKey('call-status'),
-                  style: const TextStyle(color: Colors.white70, fontSize: 16)),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+              ),
               if ((_session?.requestBloodGroup ?? '').isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text('${_session!.requestBloodGroup} blood request',
-                    style: const TextStyle(color: Colors.white54)),
+                Text(
+                  l.t('call.bloodRequest', {
+                    'group': _session!.requestBloodGroup,
+                  }),
+                  // white70: white54 is below 4.5:1 on this background.
+                  style: const TextStyle(color: Colors.white70),
+                ),
               ],
               const Spacer(),
               Padding(
-                padding: const EdgeInsets.only(bottom: 48),
-                child: _controls(phase),
+                padding: const EdgeInsetsDirectional.only(bottom: 48),
+                child: _controls(phase, l),
               ),
             ],
           ),
@@ -309,22 +386,24 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     );
   }
 
-  Widget _controls(CallPhase phase) {
+  Widget _controls(CallPhase phase, AppLocalizations l) {
     switch (phase) {
       case CallPhase.incomingRinging:
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             _RoundButton(
-                icon: Icons.call_end,
-                label: 'Decline',
-                color: AppColors.error,
-                onTap: _decline),
+              icon: Icons.call_end,
+              label: l.t('call.decline'),
+              color: AppColors.error,
+              onTap: _decline,
+            ),
             _RoundButton(
-                icon: Icons.call,
-                label: 'Accept',
-                color: AppColors.success,
-                onTap: _accept),
+              icon: Icons.call,
+              label: l.t('call.accept'),
+              color: AppColors.success,
+              onTap: _accept,
+            ),
           ],
         );
       case CallPhase.ended:
@@ -337,19 +416,20 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           children: [
             _RoundButton(
               icon: _engine.muted ? Icons.mic_off : Icons.mic,
-              label: _engine.muted ? 'Unmute' : 'Mute',
+              label: l.t(_engine.muted ? 'call.unmute' : 'call.mute'),
               color: _engine.muted ? Colors.white : Colors.white24,
               iconColor: _engine.muted ? Colors.black87 : Colors.white,
               onTap: _engine.toggleMute,
             ),
             _RoundButton(
-                icon: Icons.call_end,
-                label: 'End',
-                color: AppColors.error,
-                onTap: _hangUp),
+              icon: Icons.call_end,
+              label: l.t('call.end'),
+              color: AppColors.error,
+              onTap: _hangUp,
+            ),
             _RoundButton(
               icon: _engine.speaker ? Icons.volume_up : Icons.hearing,
-              label: _engine.speaker ? 'Speaker on' : 'Speaker',
+              label: l.t(_engine.speaker ? 'call.speakerOn' : 'call.speaker'),
               color: _engine.speaker ? Colors.white : Colors.white24,
               iconColor: _engine.speaker ? Colors.black87 : Colors.white,
               onTap: _engine.toggleSpeaker,
@@ -377,22 +457,33 @@ class _RoundButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          color: color,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onTap,
-            child: SizedBox(
-                width: 68, height: 68, child: Icon(icon, color: iconColor, size: 30)),
+    // One accessible button: label + tap action; the visual parts are
+    // excluded so screen readers don't announce them twice.
+    return Semantics(
+      button: true,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Material(
+            color: color,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox(
+                width: 68,
+                height: 68,
+                child: Icon(icon, color: iconColor, size: 30),
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Text(label, style: const TextStyle(color: Colors.white70)),
-      ],
+          const SizedBox(height: 8),
+          Text(label, style: const TextStyle(color: Colors.white70)),
+        ],
+      ),
     );
   }
 }
