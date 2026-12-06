@@ -98,9 +98,13 @@ export const acceptRequest = onCall(opts, async (req) => {
       const s = mySnap.get('status');
       if (isActiveCommitment(s)) throw new HttpsError('failed-precondition', 'You have already accepted this request.');
       if (s === 'completed') throw new HttpsError('failed-precondition', 'You already donated for this request.');
-      if (s === 'released' || notReadySnap.exists) {
+      if (s === 'released') {
         throw new HttpsError('failed-precondition', 'The requester has released you from this request.');
       }
+    }
+    // Marked "not ready" (markDonorNotReady) even without a prior commitment.
+    if (notReadySnap.exists) {
+      throw new HttpsError('failed-precondition', 'The requester has released you from this request.');
     }
     if (markerSnap?.exists && isActiveCommitment(markerSnap.get('status'))) {
       throw new HttpsError(

@@ -44,6 +44,13 @@ class UserModel {
   /// Phone read from legacy docs that stored it publicly. Never written back.
   final String? _legacyPhone;
 
+  /// v4 server-only field; null on docs created before v4.
+  final int? _lifetimePoints;
+
+  /// All points ever earned — decides the tier (redeeming never lowers it).
+  /// Pre-v4 docs: their rewardPoints were never spent, so they are lifetime.
+  int get lifetimePoints => _lifetimePoints ?? rewardPoints;
+
   const UserModel({
     required this.uid,
     required this.email,
@@ -67,7 +74,9 @@ class UserModel {
     this.createdAt,
     this.lastLoginAt,
     String? legacyPhone,
-  }) : _legacyPhone = legacyPhone;
+    int? lifetimePoints,
+  })  : _legacyPhone = legacyPhone,
+        _lifetimePoints = lifetimePoints;
 
   bool get isAdmin => role == roleAdmin;
   bool get isSuspended => accountStatus == statusSuspended;
@@ -153,6 +162,9 @@ class UserModel {
       createdAt: _toDate(map['createdAt']),
       lastLoginAt: _toDate(map['lastLoginAt']),
       legacyPhone: (map['phoneNumber'] ?? map['phone']) as String?,
+      lifetimePoints: map['lifetimePoints'] is num
+          ? (map['lifetimePoints'] as num).toInt()
+          : null,
     );
   }
 
@@ -284,6 +296,7 @@ class UserModel {
       createdAt: createdAt,
       lastLoginAt: lastLoginAt ?? this.lastLoginAt,
       legacyPhone: _legacyPhone,
+      lifetimePoints: _lifetimePoints,
     );
   }
 }

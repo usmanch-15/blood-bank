@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../constants/app_colors.dart';
 import '../../models/conversation_model.dart';
 import '../../services/chat_service.dart';
+import 'call_history_screen.dart';
 import 'chat_screen.dart';
 
 /// List of the user's per-request chats, newest activity first.
@@ -22,7 +23,17 @@ class _ChatInboxScreenState extends State<ChatInboxScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Chats')),
+      appBar: AppBar(
+        title: const Text('Chats'),
+        actions: [
+          IconButton(
+            tooltip: 'Calls',
+            icon: const Icon(Icons.call_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const CallHistoryScreen())),
+          ),
+        ],
+      ),
       body: StreamBuilder<List<ConversationModel>>(
         stream: _inbox,
         builder: (context, snap) {
@@ -88,7 +99,8 @@ class ConversationTile extends StatelessWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$role · ${c.requestBloodGroup} request${c.closed ? ' · closed' : ''}',
+          Text('$role · ${c.requestBloodGroup} request'
+              '${c.preAccept ? ' · not accepted yet' : ''}${c.closed ? ' · closed' : ''}',
               style: const TextStyle(fontSize: 12)),
           Text(preview,
               maxLines: 1,

@@ -20,6 +20,21 @@ class DonationModel {
   final String donorName;
   final String? certificateUrl;
 
+  /// v4: donor acknowledged the record (acknowledgeDonation).
+  final DateTime? acknowledgedAt;
+
+  /// v4 dispute fields (disputeDonation / adminResolveDispute).
+  final DateTime? disputedAt;
+  final String? disputedBy;
+  final String? disputedByRole;
+  final String? disputeReason;
+  final String? disputeDetails;
+  final String? disputeReportId;
+  final String? disputeOutcome;
+  final DateTime? disputeResolvedAt;
+  final String? disputeResolutionNote;
+  final bool pointsReversed;
+
   DonationModel({
     required this.id,
     required this.donorId,
@@ -32,6 +47,17 @@ class DonationModel {
     String status = 'completed',
     this.donorName = '',
     this.certificateUrl,
+    this.acknowledgedAt,
+    this.disputedAt,
+    this.disputedBy,
+    this.disputedByRole,
+    this.disputeReason,
+    this.disputeDetails,
+    this.disputeReportId,
+    this.disputeOutcome,
+    this.disputeResolvedAt,
+    this.disputeResolutionNote,
+    this.pointsReversed = false,
     @Deprecated('Use hospitalName') String? location,
   })  : hospitalName = hospitalName ?? location ?? '',
         status = DonationStatus.parse(status).value;
@@ -41,6 +67,22 @@ class DonationModel {
       '${requestId}_$donorId';
 
   DonationStatus get donationStatus => DonationStatus.parse(status);
+
+  bool get isCompleted => donationStatus == DonationStatus.completed;
+  bool get isAcknowledged => acknowledgedAt != null;
+
+  /// A certificate exists only for a completed (confirmed, undisputed) donation.
+  bool get hasCertificate => isCompleted;
+
+  /// Mirrors the server's disputeBlocker: completed, never admin-reviewed,
+  /// and [uid] is the donor or the requester.
+  bool canDispute(String uid) =>
+      isCompleted &&
+      disputeResolvedAt == null &&
+      (uid == donorId || uid == requesterId);
+
+  bool canAcknowledge(String uid) =>
+      isCompleted && !isAcknowledged && uid == donorId;
 
   @Deprecated('Use hospitalName')
   String get location => hospitalName;
@@ -60,6 +102,18 @@ class DonationModel {
       status: parseString(json['status'], 'completed'),
       donorName: parseString(json['donorName']),
       certificateUrl: parseNullableString(json['certificateUrl']),
+      acknowledgedAt: parseDate(json['acknowledgedAt']),
+      disputedAt: parseDate(json['disputedAt']),
+      disputedBy: parseNullableString(json['disputedBy']),
+      disputedByRole: parseNullableString(json['disputedByRole']),
+      disputeReason: parseNullableString(json['disputeReason']),
+      disputeDetails: parseNullableString(json['disputeDetails']),
+      disputeReportId: parseNullableString(json['disputeReportId']),
+      disputeOutcome: parseNullableString(json['disputeOutcome']),
+      disputeResolvedAt: parseDate(json['disputeResolvedAt']),
+      disputeResolutionNote:
+          parseNullableString(json['disputeResolutionNote']),
+      pointsReversed: json['pointsReversed'] == true,
     );
   }
 

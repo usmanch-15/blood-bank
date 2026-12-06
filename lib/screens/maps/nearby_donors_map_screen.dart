@@ -12,6 +12,9 @@ import '../../services/functions_service.dart';
 import '../../utils/geo_utils.dart';
 import '../../utils/location_helper.dart';
 import '../../widgets/osm_map.dart';
+import '../../services/chat_service.dart';
+import '../communication/chat_screen.dart';
+import '../communication/voice_call_screen.dart';
 import '../receiver/blood_request_form_screen.dart';
 import '../requests/request_tracking_logic.dart';
 import 'hospital_location_picker_screen.dart';
@@ -304,7 +307,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
   }
 
   /// Lets the receiver pick one of their open requests; null if cancelled.
-  Future<String?> _chooseMyRequest(NearbyDonor d) async {
+  Future<String?> _chooseMyRequest(NearbyDonor d, {String? title}) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return null;
     List<BloodRequestModel> open;
@@ -347,7 +350,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text('Send which request to ${d.name}?',
+              child: Text(title ?? 'Send which request to ${d.name}?',
                   style: Theme.of(ctx).textTheme.titleMedium),
             ),
             for (final r in open)
@@ -361,6 +364,72 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
         ),
       ),
     );
+  }
+
+  /// Spec 6.4: hide this donor from the search for [widget.requestId] and
+  /// release their commitment on it, if any. Server allows one mark per 5 s.
+  Future<void> _markNotReady(NearbyDonor d) async {
+    final requestId = widget.requestId;
+    if (requestId == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Mark ${d.name} as not ready?'),
+        content: Text('${d.name} will no longer appear in donor search for this '
+            'request, and any commitment they made to it is released.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Go back')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Mark not ready')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await _functions.markDonorNotReady(requestId: requestId, donorId: d.uid);
+      if (!mounted) return;
+      setState(() => _donors = _donors.where((x) => x.uid != d.uid).toList());
+      messenger.showSnackBar(SnackBar(content: Text('${d.name} marked as not ready.')));
+    } on ServerActionException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      messenger.showSnackBar(
+          const SnackBar(content: Text('Could not mark the donor. Please try again.')));
+    }
+  }
+
+  /// v4: opens (or reuses) a pre-accept chat with [d] for one of my open
+  /// requests. Returns (requestId, conversationId) or null.
+  Future<(String, String)?> _preAcceptChat(NearbyDonor d) async {
+    final requestId = widget.requestId ??
+        await _chooseMyRequest(d, title: 'Contact ${d.name} about which request?');
+    if (requestId == null || !mounted) return null;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final cid = await ChatService()
+          .startPreAcceptChat(requestId: requestId, donorId: d.uid);
+      return (requestId, cid);
+    } on ServerActionException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Could not open the chat. Please try again.')));
+    }
+    return null;
+  }
+
+  Future<void> _messageDonor(NearbyDonor d) async {
+    final chat = await _preAcceptChat(d);
+    if (chat == null || !mounted) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ChatScreen(conversationId: chat.$2)));
+  }
+
+  Future<void> _callDonor(NearbyDonor d) async {
+    final chat = await _preAcceptChat(d);
+    if (chat == null || !mounted) return;
+    await startVoiceCall(context,
+        requestId: chat.$1, calleeId: d.uid, calleeName: d.name);
   }
 
   Future<void> _report(NearbyDonor d) async {
@@ -408,6 +477,20 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
               Navigator.pop(ctx);
               _report(d);
             },
+            onMessage: () {
+              Navigator.pop(ctx);
+              _messageDonor(d);
+            },
+            onCall: () {
+              Navigator.pop(ctx);
+              _callDonor(d);
+            },
+            onNotReady: widget.requestId == null
+                ? null
+                : () {
+                    Navigator.pop(ctx);
+                    _markNotReady(d);
+                  },
           ),
         ),
       ),
@@ -675,6 +758,9 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
           invited: _invited.contains(d.uid),
           onSend: () => _sendRequest(d),
           onReport: () => _report(d),
+          onMessage: () => _messageDonor(d),
+          onCall: () => _callDonor(d),
+          onNotReady: widget.requestId == null ? null : () => _markNotReady(d),
           onTap: d.point == null
               ? null
               : () => _mapController.move(d.point!, 13),
@@ -705,6 +791,9 @@ class _DonorTile extends StatelessWidget {
     required this.onSend,
     required this.onReport,
     this.onTap,
+    this.onNotReady,
+    this.onMessage,
+    this.onCall,
   });
 
   final NearbyDonor donor;
@@ -712,6 +801,13 @@ class _DonorTile extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onReport;
   final VoidCallback? onTap;
+
+  /// Only when the screen was opened for a specific request (spec 6.4).
+  final VoidCallback? onNotReady;
+
+  /// v4: chat / in-app call before the donor accepts.
+  final VoidCallback? onMessage;
+  final VoidCallback? onCall;
 
   @override
   Widget build(BuildContext context) {
@@ -736,6 +832,12 @@ class _DonorTile extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (onMessage != null)
+              IconButton(
+                tooltip: 'Message',
+                onPressed: onMessage,
+                icon: const Icon(Icons.chat_bubble_outline),
+              ),
             invited
                 ? const Tooltip(
                     message: 'Request sent',
@@ -750,9 +852,18 @@ class _DonorTile extends StatelessWidget {
               tooltip: 'More',
               onSelected: (v) {
                 if (v == 'report') onReport();
+                if (v == 'not_ready') onNotReady?.call();
+                if (v == 'call') onCall?.call();
+                if (v == 'message') onMessage?.call();
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'report', child: Text('Report donor')),
+              itemBuilder: (_) => [
+                if (onCall != null)
+                  const PopupMenuItem(value: 'call', child: Text('Voice call')),
+                if (onMessage != null)
+                  const PopupMenuItem(value: 'message', child: Text('Message')),
+                if (onNotReady != null)
+                  const PopupMenuItem(value: 'not_ready', child: Text('Mark not ready')),
+                const PopupMenuItem(value: 'report', child: Text('Report donor')),
               ],
             ),
           ],

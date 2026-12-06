@@ -18,6 +18,12 @@ class CommitmentModel {
   final DateTime? completedAt;
   final DateTime? updatedAt;
 
+  /// v4 live location: `none` | `on_the_way` | `arrived` (missing = none).
+  /// Server-written by updateTravelStatus.
+  final String travelStatus;
+  final DateTime? onTheWayAt;
+  final DateTime? arrivedAt;
+
   CommitmentModel({
     required this.requestId,
     required this.donorId,
@@ -29,7 +35,16 @@ class CommitmentModel {
     this.readyAt,
     this.completedAt,
     this.updatedAt,
-  }) : status = CommitmentStatus.parse(status).value;
+    String travelStatus = 'none',
+    this.onTheWayAt,
+    this.arrivedAt,
+  })  : status = CommitmentStatus.parse(status).value,
+        travelStatus = (travelStatus == 'on_the_way' || travelStatus == 'arrived')
+            ? travelStatus
+            : 'none';
+
+  bool get isOnTheWay => travelStatus == 'on_the_way';
+  bool get hasArrived => travelStatus == 'arrived';
 
   CommitmentStatus get commitmentStatus => CommitmentStatus.parse(status);
   bool get isActive => commitmentStatus.isActive;
@@ -50,6 +65,9 @@ class CommitmentModel {
       readyAt: parseDate(json['readyAt']),
       completedAt: parseDate(json['completedAt']),
       updatedAt: parseDate(json['updatedAt']),
+      travelStatus: parseString(json['travelStatus'], 'none'),
+      onTheWayAt: parseDate(json['onTheWayAt']),
+      arrivedAt: parseDate(json['arrivedAt']),
     );
   }
 
@@ -64,5 +82,8 @@ class CommitmentModel {
         'readyAt': toTimestamp(readyAt),
         'completedAt': toTimestamp(completedAt),
         'updatedAt': toTimestamp(updatedAt),
+        'travelStatus': travelStatus,
+        'onTheWayAt': toTimestamp(onTheWayAt),
+        'arrivedAt': toTimestamp(arrivedAt),
       };
 }

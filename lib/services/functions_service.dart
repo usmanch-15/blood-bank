@@ -107,6 +107,23 @@ class FunctionsService {
   Future<void> releaseDonor({required String requestId, required String donorId}) =>
       _call('releaseDonor', {'requestId': requestId, 'donorId': donorId});
 
+  /// Receiver marks a donor "not ready" for a request (spec 6.4): the donor is
+  /// hidden from findDonors for this request and any active commitment is
+  /// released. One mark every 5 seconds. Returns true if a commitment was
+  /// released.
+  Future<bool> markDonorNotReady({
+    required String requestId,
+    required String donorId,
+    String? reason,
+  }) async {
+    final out = await _call('markDonorNotReady', {
+      'requestId': requestId,
+      'donorId': donorId,
+      if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+    });
+    return out['released'] == true;
+  }
+
   /// Receiver (or admin) confirms "Blood received". Only valid after the donor
   /// marked ready. Creates donations/{requestId}_{donorId}, +50 points, and
   /// starts the donor's 90-day interval. Returns the donation id.

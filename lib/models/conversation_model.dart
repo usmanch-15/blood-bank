@@ -24,6 +24,10 @@ class ConversationModel {
   final String? closedReason;
   final DateTime? createdAt;
 
+  /// v4: chat opened by the requester (or an invited donor) before the donor
+  /// accepted; becomes false when the donor accepts.
+  final bool preAccept;
+
   const ConversationModel({
     required this.id,
     this.requestId = '',
@@ -43,6 +47,7 @@ class ConversationModel {
     this.closed = false,
     this.closedReason,
     this.createdAt,
+    this.preAccept = false,
   });
 
   /// `{requestId}_{donorId}` — the id used by the request tracking screen.
@@ -82,6 +87,7 @@ class ConversationModel {
       closed: parseBool(json['closed']),
       closedReason: parseNullableString(json['closedReason']),
       createdAt: parseDate(json['createdAt']),
+      preAccept: parseBool(json['preAccept']),
     );
   }
 
@@ -150,6 +156,8 @@ String closedReasonText(String? reason) {
       return 'The donor was released. This chat is read-only.';
     case 'account_deleted':
       return 'The other person deleted their account. This chat is read-only.';
+    case 'donor_declined':
+      return 'The donor declined this request. This chat is read-only.';
     default:
       return 'This chat is closed.';
   }

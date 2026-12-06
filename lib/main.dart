@@ -13,6 +13,7 @@ import 'screens/donor/donor_dashboard_screen.dart';
 import 'screens/receiver/receiver_dashboard_screen.dart';
 import 'screens/role_selection_screen.dart';
 import 'services/locale_controller.dart';
+import 'services/platform_hardening.dart';
 import 'services/push_service.dart';
 import 'services/theme_controller.dart';
 import 'widgets/offline_banner.dart';
@@ -32,6 +33,8 @@ Future<void> main() async {
     debugPrint('Firebase initialization failed: $e');
   }
   if (initError == null) PushService.registerBackgroundHandler();
+  // App Check (not enforced server-side yet) + Crashlytics (off on web/debug).
+  if (initError == null) await PlatformHardening.init();
 
   // Saved theme + language, loaded before the first frame (no flash).
   final themeController = ThemeController();

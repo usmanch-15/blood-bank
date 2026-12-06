@@ -54,7 +54,8 @@ service cloud.firestore {
     // Public profile. Contains no phone/CNIC/exact location.
     // Server-only fields (never in userEditableFields, so clients can neither
     // add nor change them): lastDonationDate, totalDonations, rewardPoints,
-    // role, accountStatus, verificationStatus and activeCommitmentRequestId
+    // lifetimePoints (v4 tier basis), role, accountStatus, verificationStatus
+    // and activeCommitmentRequestId
     // (the one-active-commitment marker maintained by acceptRequest et al.).
     function userEditableFields() {
       return ['name', 'bloodGroup', 'isDonor', 'isReceiver', 'isAvailable',
@@ -132,52 +133,17 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------- blood_requests
-    function requestFields() {
-      return ['requesterId', 'requesterName', 'patientName', 'patientAge',
-              'patientGender', 'bloodGroup', 'urgency', 'unitsNeeded',
-              'unitsFulfilled', 'hospitalName', 'hospitalAddress',
-              'hospitalLat', 'hospitalLng', 'notes', 'requiredBy', 'status',
-              'reviewStatus', 'isSos', 'createdAt', 'updatedAt'];
-    }
-    function validNewRequest(d) {
-      return d.keys().hasOnly(requestFields())
-        && d.keys().hasAll(['requesterId', 'requesterName', 'patientName',
-             'bloodGroup', 'urgency', 'unitsNeeded', 'unitsFulfilled',
-             'hospitalName', 'requiredBy', 'status', 'reviewStatus', 'isSos',
-             'createdAt', 'updatedAt'])
-        && d.requesterId == request.auth.uid
-        && isStr(d.requesterName, 0, 100)
-        && isStr(d.patientName, 1, 100)
-        && (d.get('patientAge', 0) is int
-            && d.get('patientAge', 0) >= 0 && d.get('patientAge', 0) <= 130)
-        && isOptString(d.get('patientGender', null), 20)
-        && isBloodGroup(d.bloodGroup)
-        && d.urgency in ['critical', 'urgent', 'normal', 'low']
-        && d.unitsNeeded is int && d.unitsNeeded >= 1 && d.unitsNeeded <= 10
-        && d.unitsFulfilled == 0
-        && isStr(d.hospitalName, 1, 200)
-        && isOptString(d.get('hospitalAddress', null), 500)
-        && isOptLat(d.get('hospitalLat', null))
-        && isOptLng(d.get('hospitalLng', null))
-        && isOptString(d.get('notes', null), 1000)
-        && d.requiredBy is timestamp && d.requiredBy > request.time
-        && d.status == 'pending'
-        && d.reviewStatus == (d.urgency in ['critical', 'urgent']
-                                ? 'pending_review' : 'not_required')
-        // SOS requests are created by the createSosAlert function
-        // (rate-limited), never directly by the client.
-        && d.isSos == false
-        && d.createdAt == request.time
-        && d.updatedAt == request.time;
-    }
+    // Requests are created only by the createBloodRequest callable (same
+    // validation as the former create rule + 20/hour rate limit, idempotent
+    // on requestId) or createSosAlert. See docs/DATA_CONTRACT.md v4.
 
     match /blood_requests/{requestId} {
       // Any signed-in user may read (donor discovery). Contact phone is NOT
       // in this document.
       allow read: if signedIn();
 
-      // TODO(wave2-functions): rate limit (20/hour) enforced by a trigger.
-      allow create: if isActiveUser() && validNewRequest(request.resource.data);
+      // Server-only (createBloodRequest / createSosAlert callables).
+      allow create: if false;
 
       // Owner may only cancel an open request.
       allow update: if signedIn()
@@ -201,15 +167,8 @@ service cloud.firestore {
             && get(c).data.status in ['accepted', 'agreed', 'awaiting_confirmation', 'completed'];
         }
         allow read: if signedIn() && (isRequester() || isAdmin() || hasActiveCommitment());
-        // Written in the same batch as the parent request.
-        allow create: if signedIn()
-          && getAfter(/databases/$(database)/documents/blood_requests/$(requestId)).data.requesterId
-               == request.auth.uid
-          && request.resource.data.keys().hasOnly(['requesterId', 'contactPhone'])
-          && request.resource.data.requesterId == request.auth.uid
-          && request.resource.data.contactPhone is string
-          && request.resource.data.contactPhone.size() >= 7
-          && request.resource.data.contactPhone.size() <= 20;
+        // Written by createBloodRequest / createSosAlert only.
+        allow create: if false;
         allow update, delete: if false;
       }
 
@@ -333,6 +292,10 @@ service cloud.firestore {
     match /rate_limits/{id} {
       allow read, write: if false;
     }
+    // SMS fallback log (no phone numbers, only a hash). Server-only.
+    match /sms_log/{id} {
+      allow read, write: if false;
+    }
     match /audit_logs/{id} {
       allow read: if isAdmin();
       allow write: if false;
@@ -366,6 +329,81 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ------------------------------------------- rewards (DATA_CONTRACT v4)
+    // Catalog managed by manageRewardItem; redemptions by redeemReward /
+    // adminUpdateRedemption. No client writes.
+    match /reward_items/{itemId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /redemptions/{redemptionId} {
+      allow read: if signedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    // ----------------------------------------------------- live_locations
+    // Donor's live position while travelling to the hospital (DATA_CONTRACT
+    // v4). Doc id = {requestId}_{donorId}. Written by the DONOR client only
+    // while their commitment is agreed/awaiting_confirmation with
+    // travelStatus 'on_the_way' and the request is open. Exact coordinates
+    // are allowed here because the donor consented and only this requester
+    // (+ the donor and admins) can read them. The server (onCommitmentWritten
+    // Travel / onRequestClosedTravel) sets active=false when sharing must stop.
+    match /live_locations/{liveId} {
+      function liveFields() {
+        return ['requestId', 'donorId', 'requesterId', 'lat', 'lng', 'accuracy',
+                'heading', 'speed', 'updatedAt', 'active'];
+      }
+      function isOptNum(v) {
+        return v == null || v is number;
+      }
+      function validLivePosition(d) {
+        return d.keys().hasOnly(liveFields())
+          && d.keys().hasAll(['requestId', 'donorId', 'requesterId', 'lat', 'lng',
+               'updatedAt', 'active'])
+          && d.requestId is string
+          && liveId == d.requestId + '_' + request.auth.uid
+          && d.donorId == request.auth.uid
+          && d.requesterId is string
+          && d.lat is number && d.lat >= -90 && d.lat <= 90
+          && d.lng is number && d.lng >= -180 && d.lng <= 180
+          && isOptNum(d.get('accuracy', null))
+          && isOptNum(d.get('heading', null))
+          && isOptNum(d.get('speed', null))
+          && d.updatedAt == request.time
+          && d.active == true;
+      }
+      function maySharePosition(d) {
+        let r = get(/databases/$(database)/documents/blood_requests/$(d.requestId)).data;
+        let c = get(/databases/$(database)/documents/blood_requests/$(d.requestId)/commitments/$(request.auth.uid)).data;
+        return r.requesterId == d.requesterId
+          && r.status in ['pending', 'accepted', 'partially_fulfilled']
+          && c.status in ['agreed', 'awaiting_confirmation']
+          && c.get('travelStatus', 'none') == 'on_the_way';
+      }
+      // A missing doc may be "read" (listeners start before the first fix);
+      // it reveals nothing.
+      allow read: if signedIn()
+        && (resource == null
+            || resource.data.donorId == request.auth.uid
+            || resource.data.requesterId == request.auth.uid
+            || isAdmin());
+      allow create: if isActiveUser()
+        && validLivePosition(request.resource.data)
+        && maySharePosition(request.resource.data);
+      allow update: if isActiveUser()
+        && resource.data.donorId == request.auth.uid
+        && ((validLivePosition(request.resource.data)
+              && request.resource.data.requestId == resource.data.requestId
+              && maySharePosition(request.resource.data))
+            // "Stop sharing" — always allowed for the donor.
+            || (changed().affectedKeys().hasOnly(['active', 'updatedAt'])
+                && request.resource.data.active == false
+                && request.resource.data.updatedAt == request.time));
+      allow delete: if false;
+    }
+
     // ------------------------------------------------------ conversations
     // Per-request chat (DATA_CONTRACT v3). Conversation docs are server-written
     // (triggers + chat callables). Participants read; admins read for misuse
@@ -396,6 +434,17 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
+    }
+
+    // ------------------------------------------------------ callSessions
+    // Voice calls (DATA_CONTRACT v4). Server-written only (callables +
+    // timeout schedule); the caller and callee read their own sessions
+    // (call screen stream + call history: two queries, callerId / calleeId).
+    match /callSessions/{callId} {
+      allow read: if signedIn()
+        && (request.auth.uid == resource.data.callerId
+          || request.auth.uid == resource.data.calleeId);
+      allow write: if false;
     }
   }
 }

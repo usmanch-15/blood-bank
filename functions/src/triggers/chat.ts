@@ -70,6 +70,17 @@ export async function reconcileConversation(
     }
 
     const wasClosed = convSnap.get('closed') === true;
+    // v4 pre-accept chat: the donor accepted → it becomes a normal chat.
+    if (convSnap.get('preAccept') === true && cSnap.exists && state.open) {
+      tx.update(convRef, { preAccept: false, closed: false, closedReason: null });
+      tx.create(convRef.collection('messages').doc(), {
+        senderId: 'system',
+        type: 'system',
+        text: `${String(cSnap.get('donorName') ?? '') || 'The donor'} accepted the request.`,
+        createdAt: now,
+      });
+      return wasClosed ? 'reopened' : 'unchanged';
+    }
     if (state.open === !wasClosed) return 'unchanged';
     if (state.open) {
       tx.update(convRef, { closed: false, closedReason: null });

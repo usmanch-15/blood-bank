@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../communication/call_history_screen.dart';
 import '../communication/chat_screen.dart';
 import '../donor/donation_history_screen.dart';
 import '../donor/eligibility_status_screen.dart';
@@ -23,6 +24,8 @@ bool openNotificationTarget(NavigatorState navigator, NotificationTarget target)
       page = const DonationHistoryScreen();
     case NotificationDestination.chat:
       page = ChatScreen(conversationId: target.conversationId!);
+    case NotificationDestination.calls:
+      page = const CallHistoryScreen();
     case NotificationDestination.none:
       page = null;
   }

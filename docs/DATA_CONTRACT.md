@@ -143,7 +143,7 @@ New collections:
 
 ## v3 — Chat (spec 6.6)
 
-Private chat per (request, committed donor). Voice calls are out of scope (need Agora); "Call" opens the
+Private chat per (request, committed donor). Voice calls: see v4 (Agora); in v3 "Call" opens the
 dialer (`tel:`) with a number the other party chose to share.
 
 `conversations/{requestId}_{donorId}` — **server-written only**; readable by participants (+ admin, for
@@ -255,3 +255,200 @@ New collections (all server-written):
   (userId, createdAt desc); misuse_reports (status, createdAt desc).
 - Donor app: profile "Get verified" → `VerificationUploadScreen`; donor home shows `AwarenessBanners`
   (active == true query, start/end/priority filtered client-side, Urdu text when the app locale is `ur`).
+
+## v4 — Certificates, disputes, rewards (spec 6.2, 6.10, 7, 11 P3)
+
+Server: `functions/src/callables/donations.ts`, `functions/src/callables/rewards.ts`, pure logic
+`functions/src/domain/rewards.ts`. Dart: `lib/services/certificate_service.dart`, `lib/services/rewards_service.dart`.
+
+**Points.** `users.rewardPoints` = spendable balance. New server-only `users.lifetimePoints` = all points
+ever earned; **the tier is computed from lifetimePoints**, so redeeming never drops a tier. A missing
+`lifetimePoints` (users from before v4) means `lifetimePoints = rewardPoints`. `confirmDonation` now also
+sets `lifetimePoints = (lifetimePoints ?? rewardPoints) + 50`; `redeemReward` freezes it before spending.
+Clients can never write it (not in `userEditableFields`).
+
+**Certificates.** Generated on the device (PDF "Donation Acknowledgement") for each `completed` donation:
+app name, donor name, blood group, date, hospital, donation id, points, QR code with exactly
+`BLOODBANK-CERT:<donationId>`, disclaimer "not a medical record". Download / print / share via `printing`.
+
+| Callable | Payload | Returns | Rules |
+|---|---|---|---|
+| verifyCertificate | donationId (bare id or `BLOODBANK-CERT:<id>`) | valid → {valid:true, status, bloodGroup, donationDate (ISO), hospitalName, donorFirstName}; else {valid:false, reason not_found\|cancelled\|disputed\|invalid, status?} | **any signed-in user** (profile not required). Never returns uids, full name, request id or points. |
+| verifyCertificateHttp (HTTP GET `?id=`) | — | same JSON | public, CORS on |
+| acknowledgeDonation | donationId | {alreadyAcknowledged} | donor only; status completed; sets `acknowledgedAt` once |
+| disputeDonation | donationId, reason `did_not_happen`\|`wrong_details`\|`blood_not_received`\|`other`, details? (≤2000, required for other) | {reportId} | donor or requester; **rate limit 5/hour/user** (`rate_limits/{uid}_dispute`, every validated attempt counts); status must be completed and never admin-reviewed. Donation → `status 'disputed'`, statusBeforeDispute, disputedAt, disputedBy, disputedByRole donor\|requester, disputeReason, disputeDetails, disputeReportId. Creates `misuse_reports` {reporterId, reportedUserId = other party, requestId, donationId, reportType **`donation_dispute`**, title "Donation dispute", description, disputeReason, evidence `donations/{id}`, status pending, createdAt}. Notifies the other party and admins (`donation_dispute`). Points stay until an admin decides. |
+| adminResolveDispute | donationId, outcome `completed`\|`cancelled`, note | {status, pointsReversed} | admin; donation must be `disputed`. Sets status, disputeOutcome, disputeResolvedAt/By, disputeResolutionNote; linked report → resolved. `cancelled` reverses `pointsEarned` from rewardPoints and lifetimePoints and 1 from totalDonations (each floored at 0) **once** (`pointsReversed: true`). `lastDonationDate` is kept (donor safety). Audit `resolve_dispute`; notifies donor + requester. |
+| manageRewardItem | action create\|update\|delete, itemId?, item? {title 1–100, titleUr? ≤100, description? ≤500, costPoints int 1–100000, stock int ≥0 or null = unlimited, active (default true)} | {itemId} | admin; audit `<action>_reward_item` |
+| redeemReward | itemId | {redemptionId, rewardPoints} | active user; transaction: item exists + active, stock null or > 0, rewardPoints ≥ costPoints → rewardPoints −cost, lifetimePoints frozen, stock −1 (if limited), creates redemption. Errors `failed-precondition`. |
+| adminUpdateRedemption | redemptionId, status fulfilled\|cancelled, note? | {status, refunded} | admin; redemption must be pending; cancel refunds costPoints (+1 stock) once; audit `redemption_<status>`; notifies user (`redemption_update`) |
+
+Collections (server-written only):
+- `reward_items/{id}` {title, titleUr, description, costPoints, stock (null = unlimited), active, createdAt,
+  createdBy, updatedAt, updatedBy} — readable by signed-in users.
+- `redemptions/{id}` {userId, userName, itemId, title, costPoints, status `pending`\|`fulfilled`\|`cancelled`,
+  adminNote?, handledBy?, handledAt?, refunded?, createdAt, updatedAt} — owner + admin read.
+- `donations` extra fields: acknowledgedAt, the dispute fields above, pointsReversed, pointsReversedAt.
+- `misuse_reports.reportType` gains `donation_dispute` (server-created only; the client create rule is unchanged).
+- Notification types added: `donation_dispute` (data donationId, requestId, reportId?), `redemption_update` (data redemptionId).
+- Indexes: redemptions (userId, createdAt desc) and (status, createdAt desc); reward_items (active, costPoints asc).
+
+## v4 — Live location (spec 6.7, 11: "the receiver sees the donor on the way, with a route and an arrival time")
+
+Commitment fields (server-written by `updateTravelStatus`; missing = `none`):
+`travelStatus` `none` | `on_the_way` | `arrived`, `onTheWayAt`, `arrivedAt` (Timestamps). `acceptRequest`
+overwrites the commitment, so a re-accept starts again at `none`.
+
+| Callable | Payload | Returns | Rules |
+|---|---|---|---|
+| updateTravelStatus | requestId, status `on_the_way`\|`arrived` | {travelStatus, changed} | caller's commitment must be `agreed`/`awaiting_confirmation` (else `failed-precondition`; none → `permission-denied`), request open. none → on_the_way → arrived (none → arrived allowed). Same status again = no-op (`changed:false`, no notification); arrived → on_the_way refused. Writes `events` {type: status}. Notifies requester `donor_on_the_way` ("Donor is on the way") / `donor_arrived` ("Donor has arrived"), data {requestId, donorId}. |
+
+`live_locations/{requestId}_{donorId}` — **written by the donor client** (exact coordinates; the donor
+consented and only this requester sees them):
+
+| Field | Type |
+|---|---|
+| requestId, donorId (= auth uid), requesterId (= request.requesterId) | string |
+| lat, lng | number (valid ranges) |
+| accuracy, heading, speed | number? (metres, degrees, m/s) |
+| updatedAt | `request.time` (serverTimestamp) |
+| active | bool — client writes `true` with a position, or `{active:false, updatedAt}` to stop |
+| stoppedReason, stoppedAt | server only: `arrived` `commitment_withdrawn` `commitment_released` `commitment_completed` `commitment_inactive` `request_closed` |
+
+Rules: create/update with a position only when the request is open, the caller's commitment is
+`agreed`/`awaiting_confirmation` with `travelStatus == 'on_the_way'`, `requesterId` matches the request, keys
+limited to the table above, full `set` (no merge). The donor may always set `active:false`. Read: that donor,
+that requester, admins (a missing doc reads as empty). No delete.
+
+Client (`lib/services/live_location_service.dart`): consent dialog first (who sees it, when it stops);
+writes at most every 10 s and only after moving ≥ 25 m, plus a 30 s heartbeat while stationary; Android uses
+geolocator's location foreground service (ongoing notification, `FOREGROUND_SERVICE` +
+`FOREGROUND_SERVICE_LOCATION`; no `ACCESS_BACKGROUND_LOCATION`). iOS shares only while the app is open.
+Stops locally on "I've arrived", "Stop sharing", commitment/travel change, server deactivation, or a rules denial.
+
+Triggers: `onCommitmentWrittenTravel` (commitment status / travelStatus change) and `onRequestClosedTravel`
+(request leaves pending/accepted/partially_fulfilled) re-read the live commitment + request and set
+`active:false` + `stoppedReason` when sharing is no longer allowed.
+
+Route / ETA (`lib/services/route_service.dart`): public OSRM demo server
+`/route/v1/driving/{lng},{lat};{lng},{lat}?overview=full&geometries=geojson`, 8 s timeout, re-route at most
+when moved > 150 m (≥ 5 s apart) or every 30 s if moved ≥ 25 m / last attempt failed; failure → straight-line
+distance + "ETA unavailable". No uptime guarantee (shown as a disclaimer). Requester UI: hospital + animated
+donor marker + polyline, "Arrives in ~X min · Y km", "Updated … ago", stale warning after 2 min. Donor UI:
+same route from their own position.
+
+Notification types added: `donor_on_the_way`, `donor_arrived` (tap → request tracking).
+
+## v4 — Voice calls & pre-accept chat (spec 6.6, 7)
+
+In-app audio calls over **Agora RTC** (supersedes the v3 note "voice calls are out of scope"; the `tel:`
+option stays in the chat menu when the other party shared a number). Server: `functions/src/callables/calls.ts`,
+`triggers/calls.ts`, pure rules `domain/calls.ts`. App: `lib/services/call_service.dart`,
+`lib/screens/communication/{voice_call_screen,call_history_screen,incoming_call_handler}.dart`.
+
+`callSessions/{callId}` (callId = UUID, also the CallKit id) — **server-written only**; readable by
+`callerId` / `calleeId` only.
+
+| Field | Type |
+|---|---|
+| requestId, callerId, calleeId, donorId | string (one party is the request's requester, `donorId` the other) |
+| participants | [callerId, calleeId] |
+| callerName, calleeName, requestBloodGroup | string (display) |
+| channel | `bc_{callId without dashes}` (Agora channel) |
+| status | `ringing` `accepted` `rejected` `missed` `cancelled` `ended` |
+| createdAt, expiresAt (= createdAt + 45 s), acceptedAt?, endedAt? | Timestamp |
+| endedBy | uid? (null for timeouts) |
+| durationSec | int (accept → end) |
+
+Who may call: requester ↔ donor of an **open** request where the donor has an active commitment
+(accepted/agreed/awaiting_confirmation) **or** an open pre-accept chat exists; never when the conversation's
+`blockedBy` is non-empty. **Busy**: neither party may be in a ringing (not expired) or accepted (< 2 h) call.
+
+| Callable | Payload | Returns | Rules |
+|---|---|---|---|
+| createVoiceCallSession | requestId, calleeId | {callId, channel, status:'ringing', expiresAt} | rules above; callee active; `failed-precondition` "Voice calling is not configured yet" when the Agora secrets are missing/empty (checked first, nobody rings). Sends the callee a **data-only, high-priority** FCM `{type:'incoming_call', callId, callerId, callerName, requestId, requestBloodGroup, expiresAt(ms)}` directly (no `notifications` doc). |
+| getVoiceCallToken | callId | {appId, token, channel, uid, expiresAt} | participants only (`permission-denied`); call ringing (not expired) or accepted; RTC publisher token (agora-token `RtcTokenBuilder.buildTokenWithUid`), 1 h; `uid` = first 32 bits of SHA-256(firebase uid), never 0 (deterministic). The app renews on `onTokenPrivilegeWillExpire`. |
+| updateVoiceCallSession | callId, action accept\|reject\|end | {status} | accept/reject: callee only, while ringing. end: either; ringing + caller → `cancelled` (callee gets `missed_call`), ringing + callee → `rejected`, accepted → `ended` (+durationSec). Terminal sessions: end/reject are no-ops. Accept after 45 s → status `missed` + `failed-precondition`. |
+
+Timeouts: `expireVoiceCalls` (every minute) — ringing past `expiresAt` → `missed`, `missed_call` to both
+(callee "You missed a call from X", caller "X did not answer"); accepted calls older than 2 h → `ended`. The
+caller's app also hangs up at 45 s (→ missed immediately).
+
+Notification type added: `missed_call` (data {callId, requestId}; tap → Call history). Indexes: callSessions
+(callerId, createdAt desc), (calleeId, createdAt desc), (status, expiresAt), (status, acceptedAt).
+Call history = the two queries merged client-side (inbox AppBar → "Calls").
+
+Incoming calls (app): FCM background handler and foreground `onMessage` show the flutter_callkit_incoming
+full-screen UI with ringtone; in the foreground the in-app incoming screen opens too. Accept →
+`VoiceCallScreen` (accept + token + join); Decline → `reject`. When the app was killed, Accept relaunches it and
+`activeCalls()` opens the call; a Decline while killed is not delivered, so the call times out as missed. iOS
+background ringing needs PushKit/VoIP (not set up). Android manifest: RECORD_AUDIO, MODIFY_AUDIO_SETTINGS,
+BLUETOOTH_CONNECT, USE_FULL_SCREEN_INTENT, FOREGROUND_SERVICE_PHONE_CALL/MICROPHONE (CAMERA from the plugin is
+stripped).
+
+### Pre-accept chat
+
+`startPreAcceptChat({requestId, donorId})` → {conversationId, created}. Caller = the requester (request open,
+not expired, reviewStatus not_required/approved; donor active, has not declined, and is invited **or**
+compatible) **or** the invited donor themselves. Creates `conversations/{requestId}_{donorId}` with the v3 shape
+plus `preAccept: true`, `startedBy`, and a system message; if it exists, returns it (participants only).
+Max 20 pre-accept chats per request (`resource-exhausted`). Messaging rules are unchanged (participants, open,
+unblocked). When the donor accepts, `reconcileConversation` sets `preAccept:false` (reopens if closed) and posts
+"X accepted the request."; `onDeclineClosePreAcceptChat` (declines/{uid} create) closes a pre-accept chat without
+a commitment with `closedReason: 'donor_declined'`. Either side can block (v3 `blockUser`). UI: "Message" on
+nearby-donor map tiles and donor invitation cards; Call + Chat on map tiles, request-tracking commitments,
+chat AppBar and call history.
+
+### Setup (Agora)
+
+1. Create an Agora project (Console → Project Management) with **App Certificate** enabled ("Secured mode").
+2. `firebase functions:secrets:set AGORA_APP_ID` and `firebase functions:secrets:set AGORA_APP_CERTIFICATE`.
+3. Deploy functions + `firestore.rules` + `firestore.indexes.json`.
+4. Emulator: `functions/.secret.local` (gitignored by `*.local`) holds fake values for tests.
+Real calls can only be verified with an Agora account and two physical phones.
+
+## v4 — Platform hardening (spec 6.4, 6.8, 6.10, 7)
+
+**Blood requests are created server-side only.** `firestore.rules` now deny client `create` on
+`blood_requests/{id}` and `blood_requests/{id}/private/details` (SOS already used `createSosAlert`).
+`FirestoreService.createBloodRequest` (same Dart signature) calls the callable; refusals surface as
+`FirestoreServiceException` (code = callable error code).
+
+| Callable | Payload | Returns | Notes |
+|---|---|---|---|
+| createBloodRequest | requestId (client-generated, reused on retry), requesterName?, patientName (1–100), patientAge? (int 0–130), patientGender? (≤20), bloodGroup, urgency critical\|urgent\|normal\|low, unitsNeeded (int 1–10), hospitalName (1–200), hospitalAddress? (≤500), hospitalLat+hospitalLng? (both or neither), notes? (≤1000), requiredBy (epoch ms or ISO, future), contactPhone? (03XXXXXXXXX / +923XXXXXXXXX → stored normalised) | {requestId, created} | Same validation as the former create rule. Server sets status `pending`, unitsFulfilled 0, reviewStatus `pending_review` for critical/urgent else `not_required`, isSos false, timestamps. **20 per hour per user** (`rate_limits/{uid}_blood_request`). Idempotent: an existing request owned by the caller → `{created:false}`, not counted; someone else's id → `already-exists`. `onRequestCreated` unchanged |
+| markDonorNotReady | requestId, donorId, reason? (≤200) | {released} | **requester only**, open requests, not self. Writes `notReadyDonors/{donorId}` {donorId, reason (default `not_ready`), markedBy, createdAt}; if the donor has an active commitment it becomes `released` (`releaseReason: 'not_ready'`), the donor's `activeCommitmentRequestId` is cleared, request status recomputed, donor notified (`donor_released`); event `not_ready`. **One mark per 5 s per requester** (`rate_limits/{uid}_not_ready`) → `resource-exhausted`. `findDonors` excludes not-ready donors and `acceptRequest` refuses them (also when they never committed) |
+
+UI: request tracking → commitment overflow "Mark not ready" (confirm); nearby donors map opened with a
+`requestId` → donor overflow "Mark not ready" (confirm; donor removed from the list).
+
+**SMS fallback (Twilio, `functions/src/lib/sms.ts`) — disabled by default.**
+- Enabled only when `SMS_FALLBACK_ENABLED=true` (param, `functions/.env`) **and** secrets
+  `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` are set
+  (`firebase functions:secrets:set …`). Secrets are bound to `onNotificationCreated` only when the flag is
+  `true` at deploy time, so a default deploy needs no Twilio secrets.
+- In `onNotificationCreated`: for `sos_alert`, and `new_request` whose request urgency is `critical`, when
+  the user has no FCM tokens or every token failed → SMS to `users/{uid}/private/contact.phone` only if
+  `phoneVerified == true` and the phone is `+923XXXXXXXXX`. Max **5 SMS/hour/user**
+  (`rate_limits/{uid}_sms`). Body: `Blood Connect: <title>. Open the app to respond.` (≤160 chars, no names/address).
+- `sms_log/{notificationId}` (server-only, rules deny all; doc id makes it idempotent):
+  {userId, notificationId, type, phoneHash (sha256 prefix), phoneLast2, status sending\|sent\|failed,
+  providerId?, error? (code only), createdAt, sentAt?/failedAt?}. Phone numbers are never logged in plain text.
+- Real delivery is untested (needs a Twilio account).
+
+**App Check + Crashlytics.**
+- Client (`lib/services/platform_hardening.dart`, called from `main()`): App Check `AndroidProvider.debug`
+  in debug, `playIntegrity` in release; web only with `--dart-define=RECAPTCHA_SITE_KEY=…`
+  (ReCaptchaV3Provider), otherwise skipped. Crashlytics: `FlutterError.onError` +
+  `PlatformDispatcher.onError` → recordError; off on web, off in debug unless `--dart-define=CRASHLYTICS_IN_DEBUG=true`.
+- Android: `com.google.firebase.crashlytics` Gradle plugin (settings + app).
+- Functions: `setGlobalOptions({ enforceAppCheck })` from param `ENFORCE_APP_CHECK` (default **false**,
+  `functions/src/lib/appCheck.ts`). Review App Check metrics in the console before setting it to `true`
+  (debug builds must register their debug token in the console first).
+
+**Analytics (6.10).** `adminAnalytics` adds `response: {overall, byUrgency: {critical, urgent, normal, low}}`,
+each {requests, withAcceptance, responseRate (0–1), avg/medianMinutesToFirstAcceptance, fulfilled,
+fulfilmentRate (0–1), avg/medianMinutesToFulfilment}, for requests created in the range (blood-group filter
+applies). First acceptance = earliest commitment `acceptedAt` (collection-group query on
+`commitments.acceptedAt >= from`, field override in `firestore.indexes.json`). `confirmDonation` now writes
+`blood_requests.fulfilledAt` when a request first becomes `fulfilled` (older requests have none → excluded
+from fulfilment timing). Shown on the admin Analytics page (`ResponseAnalyticsCard`).

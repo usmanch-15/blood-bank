@@ -19,6 +19,9 @@ enum NotificationDestination {
   /// ChatScreen(conversationId)
   chat,
 
+  /// CallHistoryScreen (missed calls, v4).
+  calls,
+
   /// Nothing to open (e.g. admin broadcast) — just mark read.
   none,
 }
@@ -65,6 +68,10 @@ NotificationTarget notificationTargetFor(
       return NotificationTarget(NotificationDestination.chat,
           conversationId: conversationId, requestId: requestId);
     }
+  }
+  if (t == 'missed_call') {
+    return NotificationTarget(NotificationDestination.calls,
+        requestId: requestId);
   }
   if (t == 'sos_alert' || t == 'sos') {
     if (sosId != null) {

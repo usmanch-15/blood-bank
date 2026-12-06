@@ -5,8 +5,10 @@
  */
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { REGION } from './lib/admin';
+import { enforceAppCheck } from './lib/appCheck';
 
-setGlobalOptions({ region: REGION, maxInstances: 10 });
+// enforceAppCheck applies to every callable; false unless ENFORCE_APP_CHECK=true.
+setGlobalOptions({ region: REGION, maxInstances: 10, enforceAppCheck: enforceAppCheck() });
 
 export { acceptRequest, declineRequest, updateCommitment, discoverRequests } from './callables/donor';
 export { findDonors, inviteDonor, releaseDonor, confirmDonation } from './callables/receiver';
@@ -28,6 +30,16 @@ export {
   exportPage,
 } from './callables/adminPanel';
 export { deleteAccount, exportMyData } from './callables/account';
+export { createBloodRequest } from './callables/requests';
+export { markDonorNotReady } from './callables/notReady';
+export {
+  verifyCertificate,
+  verifyCertificateHttp,
+  acknowledgeDonation,
+  disputeDonation,
+  adminResolveDispute,
+} from './callables/donations';
+export { manageRewardItem, redeemReward, adminUpdateRedemption } from './callables/rewards';
 export { onRequestCreated, onRequestReviewed, onRequestCancelled } from './triggers/requests';
 export { onNotificationCreated } from './triggers/notifications';
 export {
@@ -38,6 +50,11 @@ export {
   sharePhoneNumber,
 } from './callables/chat';
 export { onCommitmentWrittenChat, onRequestClosedChat, onChatMessageCreated } from './triggers/chat';
+export { createVoiceCallSession, getVoiceCallToken, updateVoiceCallSession } from './callables/calls';
+export { expireVoiceCalls } from './triggers/calls';
+export { startPreAcceptChat, onDeclineClosePreAcceptChat } from './callables/preAcceptChat';
+export { updateTravelStatus } from './callables/travel';
+export { onCommitmentWrittenTravel, onRequestClosedTravel } from './triggers/travel';
 export {
   expireRequests,
   escalateEmergencyReviews,

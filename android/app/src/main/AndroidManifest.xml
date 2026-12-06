@@ -1,15 +1,40 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Network (Firebase, map tiles). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Foreground location only: nearby requests/donors, hospital picker.
          Background location is intentionally NOT requested. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Live location while a donor travels to the hospital (v4): geolocator's
+         location foreground service (with a visible notification) keeps GPS
+         running when the app is backgrounded. It is started from the
+         foreground after consent, so ACCESS_BACKGROUND_LOCATION is NOT needed. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Push notifications on Android 13+ (firebase_messaging). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- No CAMERA permission: image_picker uses the system camera/gallery
          intents. Declaring CAMERA without requesting it would make the
          camera intent fail with a SecurityException. -->
+    <!-- In-app voice calls (v4): Agora RTC audio + flutter_callkit_incoming
+         full-screen incoming-call UI. RECORD_AUDIO is requested at runtime
+         (permission_handler) before a call is placed or answered. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- flutter_callkit_incoming's library manifest declares CAMERA (video
+         calls only; its service adds the camera type only when granted).
+         Stripped so the image_picker camera intent keeps working (see above). -->
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" tools:node="remove" />
 
     <application
         android:label="bloodbank"

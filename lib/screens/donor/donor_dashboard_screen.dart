@@ -291,7 +291,7 @@ class _HomeTabState extends State<_HomeTab> {
     _ensureNearby(user);
     final eligible = EligibilityChecker.isEligible(user.lastDonationDate);
     final daysLeft = EligibilityChecker.daysUntilEligible(user.lastDonationDate);
-    final tier = TierProgress.forPoints(user.rewardPoints);
+    final tier = TierProgress.forPoints(user.lifetimePoints);
 
     return RefreshIndicator(
       onRefresh: () async {

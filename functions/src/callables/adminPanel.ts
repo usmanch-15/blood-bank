@@ -14,6 +14,7 @@ import { toPlain } from '../lib/serialize';
 import { releaseActiveCommitments } from '../services/commitments';
 import { ACTIVE_COMMITMENT_STATUSES, isActiveCommitment, isOpenStatus, statusAfterRelease } from '../domain/workflow';
 import { closeSos } from './sos';
+import { firstAcceptances, summarizeResponse } from '../domain/responseStats';
 import {
   ADMIN_REQUEST_ACTIONS,
   AUDIENCES,
@@ -95,11 +96,11 @@ export const adminAnalytics = onCall(opts, async (req) => {
   const from = Timestamp.fromDate(range.from);
   const to = Timestamp.fromDate(range.to);
   const since30 = Timestamp.fromMillis(nowMs - 30 * DAY_MS);
-  const [users, activeUsers, reqSnap, donSnap, donors, pendingReviews, pendingVerifications, openReports] = await Promise.all([
+  const [users, activeUsers, reqSnap, donSnap, donors, pendingReviews, pendingVerifications, openReports, acceptSnap] = await Promise.all([
     count(col.users()),
     count(col.users().where('lastLoginAt', '>=', since30)),
     col.requests().where('createdAt', '>=', from).where('createdAt', '<=', to)
-      .select('status', 'bloodGroup', 'urgency', 'reviewStatus').limit(5000).get(),
+      .select('status', 'bloodGroup', 'urgency', 'reviewStatus', 'createdAt', 'fulfilledAt').limit(5000).get(),
     db.collection('donations').where('donationDate', '>=', from).where('donationDate', '<=', to)
       .select('bloodGroup', 'status').limit(5000).get(),
     col.users().where('isDonor', '==', true)
@@ -107,7 +108,22 @@ export const adminAnalytics = onCall(opts, async (req) => {
     count(col.requests().where('reviewStatus', '==', 'pending_review')),
     count(adminCol.verifications().where('status', '==', 'pending')),
     count(adminCol.reports().where('status', 'in', ['pending', 'investigating'])),
+    // Response timing: acceptances since the range start (collection-group index on acceptedAt).
+    db.collectionGroup('commitments').where('acceptedAt', '>=', from)
+      .select('requestId', 'acceptedAt').limit(20000).get(),
   ]);
+  const response = summarizeResponse(
+    reqSnap.docs.map((d) => ({
+      id: d.id,
+      urgency: d.get('urgency'),
+      bloodGroup: d.get('bloodGroup'),
+      status: d.get('status'),
+      createdAtMs: ms(d.get('createdAt')),
+      fulfilledAtMs: ms(d.get('fulfilledAt')),
+    })),
+    firstAcceptances(acceptSnap.docs.map((c) => ({ requestId: c.get('requestId') ?? c.ref.parent.parent?.id, acceptedAtMs: ms(c.get('acceptedAt')) }))),
+    bloodGroup,
+  );
   const requests = summarizeRequests(reqSnap.docs.map((d) => d.data()), bloodGroup);
   const donations = donSnap.docs.filter((d) => !bloodGroup || d.get('bloodGroup') === bloodGroup);
   const donorSummary = summarizeDonors(
@@ -122,11 +138,12 @@ export const adminAnalytics = onCall(opts, async (req) => {
     requestsByUrgency: requests.byUrgency,
     donationsDisputed: donations.filter((d) => d.get('status') === 'disputed').length,
     donors: donorSummary,
+    response,
     queues: { pendingReviews, pendingVerifications, openReports },
     range: { from: range.from.toISOString(), to: range.to.toISOString() },
     bloodGroup,
     computedAt: new Date(nowMs).toISOString(),
-    truncated: reqSnap.size >= 5000 || donSnap.size >= 5000,
+    truncated: reqSnap.size >= 5000 || donSnap.size >= 5000 || acceptSnap.size >= 20000,
   };
   const batch = db.batch();
   batch.set(cacheRef, { data, computedAtMs: nowMs, computedAt: FieldValue.serverTimestamp() });

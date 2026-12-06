@@ -4,6 +4,7 @@ import '../../constants/app_colors.dart';
 import '../../services/admin_service.dart';
 import 'admin_logic.dart';
 import 'widgets/admin_widgets.dart';
+import 'widgets/response_analytics_card.dart';
 
 /// Dashboard (detailed == false) and Analytics (detailed == true) pages.
 /// Data comes from the `adminAnalytics` callable (cached 5 minutes server-side).
@@ -167,6 +168,7 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
             )),
             if (widget.detailed) ...[
               box(AdminBarChart(title: 'Requests by urgency', data: _m(d['requestsByUrgency']), order: kUrgencies, color: AppColors.warning)),
+              SizedBox(width: c.maxWidth, child: ResponseAnalyticsCard(response: _m(d['response']))),
               box(AdminBarChart(title: 'Donors by blood group', data: _m(donors['byBloodGroup']), order: kBloodGroups, humanizeLabels: false, color: AppColors.success)),
               box(Card(
                 child: Padding(
@@ -176,7 +178,6 @@ class _AdminAnalyticsPageState extends State<AdminAnalyticsPage> {
                     const SizedBox(height: 8),
                     KV('Disputed donations', d['donationsDisputed']),
                     const KV('Cache', 'Results are cached for 5 minutes; use refresh to recompute.'),
-                    const KV('Not yet measured', 'Response rate and time-to-fulfil (spec 6.10, PARTIAL).'),
                   ]),
                 ),
               )),

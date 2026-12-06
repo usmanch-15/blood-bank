@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/admin_service.dart';
+import 'admin_donations_screen.dart' show resolveDonationDispute;
 import 'admin_logic.dart';
 import 'widgets/admin_widgets.dart';
 
@@ -55,13 +56,26 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
                     KV('Evidence', r['evidence']),
                     KV('Admin notes', r['adminNotes']),
                     KV('Reviewed', fmtDateTime(r['reviewedAt'])),
+                    if (r['donationId'] != null) KV('Donation', r['donationId']),
                     Align(
                       alignment: Alignment.centerRight,
-                      child: FilledButton.icon(
-                        onPressed: () => _update(doc.id, (r['status'] ?? 'pending').toString()),
-                        icon: const Icon(Icons.edit_note),
-                        label: const Text('Update status'),
-                      ),
+                      child: Wrap(spacing: 8, children: [
+                        if (r['reportType'] == 'donation_dispute' && r['donationId'] is String
+                            && !['resolved', 'dismissed'].contains(r['status']))
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final ok = await resolveDonationDispute(context, r['donationId'] as String);
+                              if (ok && mounted) setState(() => _gen++);
+                            },
+                            icon: const Icon(Icons.gavel),
+                            label: const Text('Resolve dispute'),
+                          ),
+                        FilledButton.icon(
+                          onPressed: () => _update(doc.id, (r['status'] ?? 'pending').toString()),
+                          icon: const Icon(Icons.edit_note),
+                          label: const Text('Update status'),
+                        ),
+                      ]),
                     ),
                   ],
                 ),

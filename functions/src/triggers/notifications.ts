@@ -2,6 +2,7 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { FieldValue } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import { col, messaging, REGION } from '../lib/admin';
+import { maybeSendSmsFallback, smsSecrets } from '../lib/sms';
 
 const INVALID_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
@@ -11,13 +12,17 @@ const INVALID_TOKEN_CODES = new Set([
 
 /** notifications/{id} create → FCM push to devices/{uid}.tokens; prune bad tokens. */
 export const onNotificationCreated = onDocumentCreated(
-  { region: REGION, document: 'notifications/{notificationId}' },
+  { region: REGION, document: 'notifications/{notificationId}', secrets: smsSecrets() },
   async (event) => {
     const n = event.data?.data();
     if (!n || typeof n.userId !== 'string') return;
     const device = await col.device(n.userId).get();
     const tokens: string[] = (device.get('tokens') ?? []).filter((t: unknown) => typeof t === 'string' && t);
-    if (tokens.length === 0) return;
+    if (tokens.length === 0) {
+      // No device: SMS fallback (SOS / critical only; off by default).
+      await maybeSendSmsFallback(event.params.notificationId, n, false);
+      return;
+    }
 
     // Tap routing / mark-read keys are always present (empty string if absent).
     const data: Record<string, string> = {};
@@ -36,6 +41,7 @@ export const onNotificationCreated = onDocumentCreated(
         notification: { channelId: n.type === 'sos_alert' ? 'sos' : 'default' },
       },
     });
+    if (res.successCount === 0) await maybeSendSmsFallback(event.params.notificationId, n, false);
     const invalid = res.responses
       .map((r, i) => (!r.success && r.error && INVALID_TOKEN_CODES.has(r.error.code) ? tokens[i] : null))
       .filter((t): t is string => t !== null);

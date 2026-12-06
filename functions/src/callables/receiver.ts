@@ -28,6 +28,7 @@ import {
   statusAfterRelease,
 } from '../domain/workflow';
 import { searchDonors } from '../services/donorSearch';
+import { lifetimeOf } from '../domain/rewards';
 
 const opts = { region: REGION };
 
@@ -230,12 +231,20 @@ export const confirmDonation = onCall(opts, async (req) => {
     });
     const donorUpdate: Record<string, unknown> = {
       rewardPoints: FieldValue.increment(POINTS_PER_DONATION),
+      // v4: tier basis; pre-v4 docs start from rewardPoints (lifetimeOf).
+      lifetimePoints: lifetimeOf(donor) + POINTS_PER_DONATION,
       totalDonations: FieldValue.increment(1),
       lastDonationDate: now,
     };
     if (donor.activeCommitmentRequestId === requestId) donorUpdate.activeCommitmentRequestId = null;
     tx.update(donorRef, donorUpdate);
-    tx.update(reqRef, { unitsFulfilled, status, updatedAt: now });
+    tx.update(reqRef, {
+      unitsFulfilled,
+      status,
+      updatedAt: now,
+      // Response-time analytics (adminAnalytics): first time fully fulfilled.
+      ...(status === 'fulfilled' && r.fulfilledAt == null ? { fulfilledAt: now } : {}),
+    });
     tx.update(cRef, { status: 'completed', completedAt: now, updatedAt: now });
     if (status === 'fulfilled' && sosSnap?.exists && sosSnap.get('status') === 'active') {
       tx.update(sosSnap.ref, { status: 'resolved', resolvedAt: now, updatedAt: now });

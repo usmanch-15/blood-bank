@@ -10,9 +10,12 @@ import '../../models/commitment_model.dart';
 import '../../models/enums.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
+import '../../services/chat_service.dart';
 import '../../services/functions_service.dart';
 import '../../utils/eligibility_checker.dart';
 import '../../utils/location_helper.dart';
+import '../requests/widgets/donor_travel_panel.dart';
+import '../communication/chat_screen.dart';
 import 'donor_logic.dart';
 import 'donor_navigation.dart';
 import 'widgets/donor_widgets.dart';
@@ -635,6 +638,24 @@ class _RequestLoaderState extends State<_RequestLoader> {
   }
 }
 
+/// Opens (or creates) the pre-accept chat for an invitation (DATA_CONTRACT v4).
+Future<void> _messageRequester(BuildContext context,
+    {required String requestId, required String donorId}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final nav = Navigator.of(context);
+  try {
+    final cid = await ChatService()
+        .startPreAcceptChat(requestId: requestId, donorId: donorId);
+    await nav.push(MaterialPageRoute<void>(
+        builder: (_) => ChatScreen(conversationId: cid)));
+  } on ServerActionException catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+  } catch (_) {
+    messenger.showSnackBar(const SnackBar(
+        content: Text('Could not open the chat. Please try again.')));
+  }
+}
+
 class _InvitationsTab extends StatelessWidget {
   const _InvitationsTab({required this.stream, required this.onRetry});
   final Stream<List<InviteInfo>> stream;
@@ -675,6 +696,13 @@ class _InvitationsTab extends StatelessWidget {
                   onTap: () => openRequestTracking(context, r.id),
                   actions: r.requestStatus.isOpen
                       ? [
+                          // v4: ask the requester something before accepting.
+                          IconButton(
+                            tooltip: 'Message',
+                            onPressed: () => _messageRequester(context,
+                                requestId: r.id, donorId: inv.donorId),
+                            icon: const Icon(Icons.chat_bubble_outline),
+                          ),
                           TextButton(
                             onPressed: () => declineRequestFlow(context,
                                 requestId: r.id),
@@ -903,6 +931,8 @@ class _ActiveDonationCardState extends State<ActiveDonationCard> {
                   );
                 },
               ),
+              // v4: "I'm on my way" / live location / "I've arrived".
+              DonorTravelPanel(request: r, commitment: c, compact: true),
               const Divider(height: 24),
               if (_busy)
                 const Center(child: CircularProgressIndicator())

@@ -52,20 +52,29 @@ const future = Timestamp.fromMillis(Date.now() + 86400000);
 const req = (extra = {}) => ({ requesterId: 'alice', requesterName: 'A', patientName: 'P', patientAge: 30, patientGender: 'Male', bloodGroup: 'A+',
   urgency: 'normal', unitsNeeded: 2, unitsFulfilled: 0, hospitalName: 'H', hospitalAddress: 'addr', hospitalLat: 31.5, hospitalLng: 74.3,
   requiredBy: future, status: 'pending', reviewStatus: 'not_required', isSos: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra });
+// v4: requests are created only by the createBloodRequest callable (rate
+// limited 20/hour; validation tested in functions integration tests).
 {
   const b = writeBatch(alice); b.set(doc(alice, 'blood_requests/r1'), req()); b.set(doc(alice, 'blood_requests/r1/private/details'), { requesterId: 'alice', contactPhone: '+923001234567' });
-  await t('request + details batch ok', assertSucceeds(b.commit()));
+  await t('client request + details batch denied (server-only create)', assertFails(b.commit()));
 }
-await t('retry set same id denied (handled client side)', assertFails(setDoc(doc(alice, 'blood_requests/r1'), req())));
+await t('client valid request create denied', assertFails(setDoc(doc(alice, 'blood_requests/r1'), req())));
+await t('client details create denied', assertFails(setDoc(doc(alice, 'blood_requests/r9/private/details'), { requesterId: 'alice', contactPhone: '+923001234567' })));
+// Seed what the callable would have written.
+await env.withSecurityRulesDisabled(async (c) => { const f = c.firestore(); const ts = Timestamp.now();
+  await setDoc(doc(f, 'blood_requests/r1'), req({ createdAt: ts, updatedAt: ts }));
+  await setDoc(doc(f, 'blood_requests/r1/private/details'), { requesterId: 'alice', contactPhone: '+923001234567' });
+  await setDoc(doc(f, 'blood_requests/r2'), req({ urgency: 'critical', reviewStatus: 'pending_review', createdAt: ts, updatedAt: ts })); });
+await t('retry set same id denied (handled by callable)', assertFails(setDoc(doc(alice, 'blood_requests/r1'), req())));
 await t('critical w/o review denied', assertFails(setDoc(doc(alice, 'blood_requests/r2'), req({ urgency: 'critical' }))));
-await t('critical with pending_review ok', assertSucceeds(setDoc(doc(alice, 'blood_requests/r2'), req({ urgency: 'critical', reviewStatus: 'pending_review' }))));
+await t('critical with pending_review client create denied', assertFails(setDoc(doc(alice, 'blood_requests/r5'), req({ urgency: 'critical', reviewStatus: 'pending_review' }))));
 await t('status accepted at create denied', assertFails(setDoc(doc(alice, 'blood_requests/r3'), req({ status: 'accepted' }))));
 await t('units 11 denied', assertFails(setDoc(doc(alice, 'blood_requests/r3'), req({ unitsNeeded: 11 }))));
 await t('unitsFulfilled 1 denied', assertFails(setDoc(doc(alice, 'blood_requests/r3'), req({ unitsFulfilled: 1 }))));
 await t('isSos true denied', assertFails(setDoc(doc(alice, 'blood_requests/r3'), req({ isSos: true }))));
 await t('extra field denied', assertFails(setDoc(doc(alice, 'blood_requests/r3'), req({ contactPhone: 'x' }))));
 await t('other requesterId denied', assertFails(setDoc(doc(bob, 'blood_requests/r3'), req())));
-await t('no lat/lng ok', assertSucceeds(setDoc(doc(alice, 'blood_requests/r4'), (() => { const r = req(); delete r.hospitalLat; delete r.hospitalLng; return r; })())));
+await t('no lat/lng client create denied', assertFails(setDoc(doc(alice, 'blood_requests/r4'), (() => { const r = req(); delete r.hospitalLat; delete r.hospitalLng; return r; })())));
 await t('details read by bob denied', assertFails(getDoc(doc(bob, 'blood_requests/r1/private/details'))));
 await t('details read by owner ok', assertSucceeds(getDoc(doc(alice, 'blood_requests/r1/private/details'))));
 await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'blood_requests/r1/commitments/bob'), { status: 'accepted' }); });

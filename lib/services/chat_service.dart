@@ -85,6 +85,16 @@ class ChatService {
     }
   }
 
+  /// v4: opens (or reuses) the chat with a donor before they accept.
+  /// Returns the conversation id (`{requestId}_{donorId}`).
+  Future<String> startPreAcceptChat(
+      {required String requestId, required String donorId}) async {
+    final out = await _call(
+        'startPreAcceptChat', {'requestId': requestId, 'donorId': donorId});
+    return out['conversationId']?.toString() ??
+        ConversationModel.idFor(requestId, donorId);
+  }
+
   Future<void> markRead(String conversationId) =>
       _call('markConversationRead', {'conversationId': conversationId});
 

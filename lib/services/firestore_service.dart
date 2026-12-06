@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 import '../constants/app_constants.dart';
 import '../models/blood_request_model.dart';
@@ -27,11 +28,15 @@ class FirestoreServiceException implements Exception {
 /// commitment beyond "owner cancels" is server-only and marked
 /// `TODO(wave2-functions)`.
 class FirestoreService {
-  FirestoreService({FirebaseFirestore? firestore})
-      : _injected = firestore;
+  FirestoreService({FirebaseFirestore? firestore, FirebaseFunctions? functions})
+      : _injected = firestore,
+        _injectedFunctions = functions;
 
   final FirebaseFirestore? _injected;
   FirebaseFirestore get _db => _injected ?? FirebaseFirestore.instance;
+  final FirebaseFunctions? _injectedFunctions;
+  FirebaseFunctions get _fn =>
+      _injectedFunctions ?? FirebaseFunctions.instanceFor(region: 'asia-south1');
 
   /// Fields on `users/{uid}` that only the server may change.
   static const Set<String> protectedUserFields = {
@@ -41,6 +46,7 @@ class FirestoreService {
     'lastDonationDate',
     'totalDonations',
     'rewardPoints',
+    'lifetimePoints',
     'accountStatus',
     'verificationStatus',
     'createdAt',
@@ -98,16 +104,18 @@ class FirestoreService {
   /// for retries so submission is idempotent.
   String newRequestId() => _requests.doc().id;
 
-  /// Creates `blood_requests/{id}` and `blood_requests/{id}/private/details`
-  /// in one batch, using `set()` with a caller-supplied id.
+  /// Creates the request through the `createBloodRequest` callable (v4): the
+  /// server validates it, applies the 20-per-hour limit and writes
+  /// `blood_requests/{id}` + `private/details` (clients can no longer write
+  /// requests directly).
   ///
   /// Uses [request.id] (or [requestId]) as the document id; generates one if
-  /// both are empty. Server-controlled fields are forced to their create
-  /// values: status `pending`, unitsFulfilled 0, reviewStatus derived from
-  /// urgency, isSos false, server timestamps.
+  /// both are empty. Status, unitsFulfilled, reviewStatus, isSos and
+  /// timestamps are set by the server.
   ///
-  /// If the document already exists and belongs to the caller (a retry after a
-  /// lost response), returns its id without writing again.
+  /// Idempotent: retrying with the same id after a lost response returns the
+  /// id without creating a duplicate or counting against the limit again.
+  /// Refusals (validation, rate limit) throw [FirestoreServiceException].
   Future<String> createBloodRequest(BloodRequestModel request,
       {String? requestId}) async {
     final id = (requestId?.isNotEmpty ?? false)
@@ -116,40 +124,45 @@ class FirestoreService {
 
     validateNewRequest(request);
 
-    final data = request.toMap()
-      ..['status'] = RequestStatus.pending.value
-      ..['unitsFulfilled'] = 0
-      ..['reviewStatus'] = ReviewStatus.initialFor(request.urgencyLevel).value
-      ..['isSos'] = false
-      ..['createdAt'] = FieldValue.serverTimestamp()
-      ..['updatedAt'] = FieldValue.serverTimestamp();
-
-    final batch = _db.batch();
-    batch.set(_requests.doc(id), data);
     final phone = request.contactPhone;
-    if (phone != null && phone.isNotEmpty) {
-      batch.set(_requestDetails(id), {
-        'requesterId': request.requesterId,
-        'contactPhone': phone,
-      });
-    }
-
+    final notes = request.notes;
     try {
-      await batch.commit();
-    } on FirebaseException catch (e) {
-      if (e.code == 'permission-denied') {
-        // Possibly a retry: the doc exists and set() counted as an update.
-        final existing = await _requests.doc(id).get();
-        if (existing.exists &&
-            existing.data()?['requesterId'] == request.requesterId) {
-          return id;
-        }
+      await _fn.httpsCallable('createBloodRequest').call<Object?>({
+        'requestId': id,
+        'requesterName': request.requesterName,
+        'patientName': request.patientName,
+        'patientAge': request.patientAge,
+        if (request.patientGender.isNotEmpty) 'patientGender': request.patientGender,
+        'bloodGroup': request.bloodGroup,
+        'urgency': request.urgency,
+        'unitsNeeded': request.unitsNeeded,
+        'hospitalName': request.hospitalName,
+        'hospitalAddress': request.hospitalAddress,
+        if (request.hospitalLat != null && request.hospitalLng != null) ...{
+          'hospitalLat': request.hospitalLat,
+          'hospitalLng': request.hospitalLng,
+        },
+        if (notes != null && notes.isNotEmpty) 'notes': notes,
+        'requiredBy': request.requiredBy.millisecondsSinceEpoch,
+        if (phone != null && phone.isNotEmpty) 'contactPhone': phone,
+      });
+    } on FirebaseFunctionsException catch (e) {
+      const refusals = {
+        'invalid-argument',
+        'resource-exhausted',
+        'already-exists',
+        'failed-precondition',
+        'permission-denied',
+        'unauthenticated',
+      };
+      if (refusals.contains(e.code)) {
+        throw FirestoreServiceException(
+            e.message ?? 'The request was refused.',
+            code: e.code);
       }
-      rethrow;
+      rethrow; // network etc.: the form offers a safe retry
     }
-
-    // TODO(wave2-functions): onBloodRequestCreated trigger notifies compatible
-    // donors (or queues admin review for critical/urgent). Nothing to call here.
+    // onRequestCreated notifies compatible donors (or queues admin review).
     return id;
   }
 

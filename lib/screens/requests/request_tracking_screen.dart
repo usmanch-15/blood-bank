@@ -14,8 +14,11 @@ import '../../services/functions_service.dart';
 import '../../services/admin_service.dart';
 import '../../widgets/osm_map.dart';
 import '../communication/chat_screen.dart';
+import '../communication/voice_call_screen.dart';
 import '../maps/nearby_donors_map_screen.dart';
 import 'request_tracking_logic.dart';
+import 'widgets/donor_travel_panel.dart';
+import 'widgets/live_donor_tracker.dart';
 
 /// Live view of one blood request, shared by the requester and donors.
 ///
@@ -333,6 +336,24 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
     }
   }
 
+  /// Spec 6.4: requester marks a committed donor "not ready". Releases the
+  /// commitment and hides the donor from donor search for this request.
+  Future<void> _markNotReady(String requestId, String donorId, String name) async {
+    final ok = await _confirm(
+      'Mark $name as not ready?',
+      'Their commitment is released, the unit opens for other donors, and '
+          '$name will not appear in donor search for this request again.',
+      'Mark not ready',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await _run(
+      'not-ready-$donorId',
+      () => _functions.markDonorNotReady(requestId: requestId, donorId: donorId),
+      success: '$name marked as not ready.',
+    );
+  }
+
   Widget _commitmentTile(BloodRequestModel r, CommitmentModel c) {
     final s = c.commitmentStatus;
     final busy = _busy != null;
@@ -361,11 +382,36 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                     ],
                   ),
                 ),
+                if (s.isActive && r.requestStatus.isOpen)
+                  IconButton(
+                    tooltip: 'Call $name',
+                    onPressed: () => startVoiceCall(context,
+                        requestId: r.id, calleeId: c.donorId, calleeName: name),
+                    icon: const Icon(Icons.call, color: AppColors.success),
+                  ),
                 if (s != CommitmentStatus.declined)
                   IconButton(
                     tooltip: 'Chat with $name',
                     onPressed: () => _openChat(r.id, c.donorId),
                     icon: const Icon(Icons.chat_bubble_outline),
+                  ),
+                if (s.isActive && r.requestStatus.isOpen)
+                  PopupMenuButton<String>(
+                    tooltip: 'More actions',
+                    enabled: !busy,
+                    onSelected: (v) {
+                      if (v == 'not_ready') _markNotReady(r.id, c.donorId, name);
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'not_ready',
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.person_off_outlined),
+                          title: Text('Mark not ready'),
+                        ),
+                      ),
+                    ],
                   ),
               ],
             ),
@@ -429,6 +475,9 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                     style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
                 ),
+              // v4: donor on the way / arrived, live map + ETA.
+              LiveDonorTracker(
+                  key: ValueKey('live-${c.donorId}'), request: r, commitment: c),
             ],
           ],
         ),
@@ -478,12 +527,36 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                 ],
                 if (status != null && status != CommitmentStatus.declined) ...[
                   const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () => _openChat(r.id, uid),
-                    icon: const Icon(Icons.chat_bubble_outline),
-                    label: const Text('Chat with requester'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _openChat(r.id, uid),
+                          icon: const Icon(Icons.chat_bubble_outline),
+                          label: const Text('Chat'),
+                        ),
+                      ),
+                      if (status.isActive && r.requestStatus.isOpen) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => startVoiceCall(context,
+                                requestId: r.id,
+                                calleeId: r.requesterId,
+                                calleeName: r.requesterName.isEmpty
+                                    ? 'Requester'
+                                    : r.requesterName),
+                            icon: const Icon(Icons.call),
+                            label: const Text('Call'),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
+                // v4: "I'm on my way" / live location / "I've arrived".
+                if (snap.data != null)
+                  DonorTravelPanel(request: r, commitment: snap.data!),
                 for (final a in actions) ...[
                   const SizedBox(height: 10),
                   _donorButton(r, a),

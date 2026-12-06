@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../firebase_options.dart';
+import '../screens/communication/incoming_call_handler.dart';
 import '../screens/notification/notification_navigation.dart';
 import '../screens/notification/notification_routing.dart';
 
@@ -19,6 +20,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+  }
+  // v4 voice calls: data-only push → full-screen incoming-call UI + ringtone.
+  if (message.data['type'] == 'incoming_call') {
+    await showIncomingCallKit(Map<String, dynamic>.from(message.data));
   }
 }
 
@@ -124,6 +129,7 @@ class PushService {
     _listening = true;
     FirebaseMessaging.onMessage.listen(_showForeground);
     FirebaseMessaging.onMessageOpenedApp.listen(_openMessage);
+    IncomingCallHandler.instance.attach(navigatorKey);
   }
 
   Future<void> _handleInitialMessage() async {
@@ -162,6 +168,12 @@ class PushService {
   }
 
   void _showForeground(RemoteMessage message) {
+    if (message.data['type'] == 'incoming_call') {
+      // Ringtone + system UI, and the in-app incoming call screen.
+      unawaited(IncomingCallHandler.instance
+          .onForegroundPush(Map<String, dynamic>.from(message.data)));
+      return;
+    }
     final messenger = messengerKey.currentState;
     if (messenger == null) return;
     final title = message.notification?.title ??

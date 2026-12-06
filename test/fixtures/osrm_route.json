@@ -1,0 +1,25 @@
+{
+  "code": "Ok",
+  "routes": [
+    {
+      "geometry": {
+        "coordinates": [
+          [74.3587, 31.5204],
+          [74.3601, 31.5221],
+          [74.3655, 31.5262],
+          [74.3712, 31.5309]
+        ],
+        "type": "LineString"
+      },
+      "legs": [{ "steps": [], "summary": "", "weight": 512.3, "duration": 498.6, "distance": 2875.4 }],
+      "weight_name": "routability",
+      "weight": 512.3,
+      "duration": 498.6,
+      "distance": 2875.4
+    }
+  ],
+  "waypoints": [
+    { "hint": "x", "distance": 4.2, "name": "Mall Road", "location": [74.3587, 31.5204] },
+    { "hint": "y", "distance": 2.1, "name": "Jail Road", "location": [74.3712, 31.5309] }
+  ]
+}

@@ -11,6 +11,7 @@ import 'admin_export_screen.dart';
 import 'admin_login_screen.dart';
 import 'admin_logic.dart';
 import 'admin_requests_screen.dart';
+import 'admin_rewards_screen.dart';
 import 'admin_users_screen.dart';
 import 'analytics_dashboard_screen.dart';
 import 'donor_verification_screen.dart';
@@ -43,6 +44,8 @@ IconData _iconFor(AdminSection s) {
       return Icons.verified_user_outlined;
     case AdminSection.reports:
       return Icons.report_outlined;
+    case AdminSection.rewards:
+      return Icons.redeem_outlined;
     case AdminSection.broadcasts:
       return Icons.campaign_outlined;
     case AdminSection.banners:
@@ -75,6 +78,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminVerificationPage();
       case AdminSection.reports:
         return const AdminReportsPage();
+      case AdminSection.rewards:
+        return const AdminRewardsPage();
       case AdminSection.broadcasts:
         return const AdminBroadcastsPage();
       case AdminSection.banners:

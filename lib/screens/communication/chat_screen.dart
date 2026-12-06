@@ -8,6 +8,7 @@ import '../../models/conversation_model.dart';
 import '../../services/chat_service.dart';
 import '../../services/functions_service.dart';
 import '../requests/request_tracking_screen.dart';
+import 'voice_call_screen.dart';
 
 /// Private chat between a requester and one committed donor (spec 6.6).
 /// Read-only once closed or blocked; phone sharing, call, block and report
@@ -24,7 +25,7 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-enum _MenuAction { call, sharePhone, block, unblock, report, viewRequest }
+enum _MenuAction { voiceCall, call, sharePhone, block, unblock, report, viewRequest }
 
 class _ChatScreenState extends State<ChatScreen> {
   late final ChatService _chat = widget.chat ?? ChatService();
@@ -131,6 +132,9 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _onMenu(_MenuAction a, ConversationModel c) async {
     final name = c.otherName(_me);
     switch (a) {
+      case _MenuAction.voiceCall:
+        await startVoiceCall(context,
+            requestId: c.requestId, calleeId: c.otherUid(_me), calleeName: name);
       case _MenuAction.call:
         final phone = c.otherSharedPhone(_me);
         if (phone == null) return;
@@ -202,6 +206,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 Text(c.otherName(_me), overflow: TextOverflow.ellipsis),
                 Text(
                   [
+                    if (c.preAccept) 'Not accepted yet',
                     if (c.requestBloodGroup.isNotEmpty) '${c.requestBloodGroup} request',
                     if (c.hospitalName.isNotEmpty) c.hospitalName,
                   ].join(' · '),
@@ -211,18 +216,21 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
             ),
             actions: [
-              if (c.otherSharedPhone(_me) != null)
+              // In-app voice call (Agora); the phone dialer stays in the menu.
+              if (c.sendBlockedReason(_me) == null)
                 IconButton(
-                  tooltip: 'Call',
+                  tooltip: 'Voice call',
                   icon: const Icon(Icons.call),
-                  onPressed: () => _onMenu(_MenuAction.call, c),
+                  onPressed: () => _onMenu(_MenuAction.voiceCall, c),
                 ),
               PopupMenuButton<_MenuAction>(
                 enabled: !_busy,
                 onSelected: (a) => _onMenu(a, c),
                 itemBuilder: (_) => [
                   if (c.otherSharedPhone(_me) != null)
-                    const PopupMenuItem(value: _MenuAction.call, child: Text('Call')),
+                    PopupMenuItem(
+                        value: _MenuAction.call,
+                        child: Text('Call ${c.otherSharedPhone(_me)} (phone)')),
                   if (!c.iSharedPhone(_me) && c.sendBlockedReason(_me) == null)
                     const PopupMenuItem(
                         value: _MenuAction.sharePhone, child: Text('Share my phone number')),
@@ -264,7 +272,7 @@ class _ChatScreenState extends State<ChatScreen> {
           return _Centered(
             icon: Icons.forum_outlined,
             text: 'Say hello to ${c.otherName(_me)}. Coordinate the donation here; '
-                'share your phone number from the menu if you want a call.',
+                'tap the phone icon for an in-app voice call (your number stays private).',
           );
         }
         return ListView.builder(

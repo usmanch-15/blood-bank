@@ -16,6 +16,7 @@ enum AdminSection {
   donations('Donations'),
   verification('Verification'),
   reports('Reports'),
+  rewards('Rewards catalog'),
   broadcasts('Broadcasts'),
   banners('Banners'),
   analytics('Analytics'),
