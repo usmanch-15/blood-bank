@@ -2,7 +2,7 @@ import { DocumentData } from 'firebase-admin/firestore';
 import { col } from '../lib/admin';
 import { compatibleDonorGroups } from '../domain/compatibility';
 import { isEligible, toDate } from '../domain/eligibility';
-import { distanceOrNull } from '../domain/geo';
+import { distanceOrNull, isInPakistan } from '../domain/geo';
 
 export interface DonorCandidate {
   uid: string;
@@ -41,6 +41,8 @@ export async function searchDonors(opts: {
     if ((u.accountStatus ?? 'active') !== 'active') continue;
     if (u.isDonor === false) continue;
     if (!isEligible(toDate(u.lastDonationDate), now)) continue;
+    // Spec 6.4: only donors inside Pakistan are matched.
+    if (!isInPakistan(u.approxLat, u.approxLng)) continue;
     const km = distanceOrNull(opts.lat, opts.lng, u.approxLat, u.approxLng);
     if (km === null || km > opts.radiusKm) continue;
     out.push({ uid: d.id, data: u, distanceKm: km });

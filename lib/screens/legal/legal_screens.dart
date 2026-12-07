@@ -44,7 +44,7 @@ class _LegalDocument extends StatelessWidget {
 /// Terms of use.
 class TermsScreen extends StatelessWidget {
   const TermsScreen({super.key});
-  static const int sectionCount = 6;
+  static const int sectionCount = 7;
 
   @override
   Widget build(BuildContext context) => const _LegalDocument(
@@ -54,7 +54,7 @@ class TermsScreen extends StatelessWidget {
 /// Privacy policy.
 class PrivacyPolicyScreen extends StatelessWidget {
   const PrivacyPolicyScreen({super.key});
-  static const int sectionCount = 6;
+  static const int sectionCount = 9;
 
   @override
   Widget build(BuildContext context) => const _LegalDocument(

@@ -14,6 +14,8 @@ import { toPlain } from '../lib/serialize';
 import { releaseActiveCommitments } from '../services/commitments';
 import { ACTIVE_COMMITMENT_STATUSES, isActiveCommitment, isOpenStatus, statusAfterRelease } from '../domain/workflow';
 import { closeSos } from './sos';
+import { publicProfileOf } from '../triggers/publicProfile';
+import { DELETED_USER_NAME, purgeUserData } from '../services/accountCleanup';
 import { firstAcceptances, summarizeResponse } from '../domain/responseStats';
 import {
   ADMIN_REQUEST_ACTIONS,
@@ -74,6 +76,41 @@ const count = async (q: FirebaseFirestore.Query) => (await q.count().get()).data
 const ms = (v: unknown): number | null => (v instanceof Timestamp ? v.toMillis() : null);
 
 // ---------------------------------------------------------------- analytics
+/** Max Auth users scanned for activity (pages of 1000). */
+const AUTH_SCAN_PAGES = 50;
+
+/**
+ * uid → last activity (ms) from Firebase Auth metadata: the later of the last
+ * sign-in and the last ID-token refresh. Both are written by Firebase Auth,
+ * so a modified client cannot fake them (unlike users.lastLoginAt).
+ */
+async function authLastActive(): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  let token: string | undefined;
+  for (let i = 0; i < AUTH_SCAN_PAGES; i++) {
+    const page = await getAuth().listUsers(1000, token);
+    for (const u of page.users) {
+      const t = lastActiveMs(u.metadata.lastSignInTime, u.metadata.lastRefreshTime);
+      if (t !== null) out.set(u.uid, t);
+    }
+    token = page.pageToken;
+    if (!token) break;
+  }
+  return out;
+}
+
+/** Later of two Auth metadata date strings, in ms; null if neither parses. */
+export function lastActiveMs(signIn?: string | null, refresh?: string | null): number | null {
+  const ts = [signIn, refresh].map((v) => (v ? Date.parse(v) : NaN)).filter((n) => Number.isFinite(n));
+  return ts.length ? Math.max(...ts) : null;
+}
+
+export function countActiveSince(activity: Map<string, number>, sinceMs: number): number {
+  let n = 0;
+  for (const t of activity.values()) if (t >= sinceMs) n++;
+  return n;
+}
+
 export const adminAnalytics = onCall(opts, async (req) => {
   const caller = await requireAdmin(req);
   const p = payload(req.data ?? {}, ['from', 'to', 'bloodGroup', 'refresh']);
@@ -96,15 +133,17 @@ export const adminAnalytics = onCall(opts, async (req) => {
   const from = Timestamp.fromDate(range.from);
   const to = Timestamp.fromDate(range.to);
   const since30 = Timestamp.fromMillis(nowMs - 30 * DAY_MS);
-  const [users, activeUsers, reqSnap, donSnap, donors, pendingReviews, pendingVerifications, openReports, acceptSnap] = await Promise.all([
+  const [users, activity, reqSnap, donSnap, donors, pendingReviews, pendingVerifications, openReports, acceptSnap] = await Promise.all([
     count(col.users()),
-    count(col.users().where('lastLoginAt', '>=', since30)),
+    // v5: activity comes from Firebase Auth metadata (server-maintained), not
+    // the client-written users.lastLoginAt.
+    authLastActive(),
     col.requests().where('createdAt', '>=', from).where('createdAt', '<=', to)
       .select('status', 'bloodGroup', 'urgency', 'reviewStatus', 'createdAt', 'fulfilledAt').limit(5000).get(),
     db.collection('donations').where('donationDate', '>=', from).where('donationDate', '<=', to)
       .select('bloodGroup', 'status').limit(5000).get(),
     col.users().where('isDonor', '==', true)
-      .select('bloodGroup', 'isAvailable', 'verificationStatus', 'accountStatus', 'lastLoginAt').limit(10000).get(),
+      .select('bloodGroup', 'isAvailable', 'verificationStatus', 'accountStatus').limit(10000).get(),
     count(col.requests().where('reviewStatus', '==', 'pending_review')),
     count(adminCol.verifications().where('status', '==', 'pending')),
     count(adminCol.reports().where('status', 'in', ['pending', 'investigating'])),
@@ -112,6 +151,7 @@ export const adminAnalytics = onCall(opts, async (req) => {
     db.collectionGroup('commitments').where('acceptedAt', '>=', from)
       .select('requestId', 'acceptedAt').limit(20000).get(),
   ]);
+  const activeUsers = countActiveSince(activity, since30.toMillis());
   const response = summarizeResponse(
     reqSnap.docs.map((d) => ({
       id: d.id,
@@ -127,7 +167,7 @@ export const adminAnalytics = onCall(opts, async (req) => {
   const requests = summarizeRequests(reqSnap.docs.map((d) => d.data()), bloodGroup);
   const donations = donSnap.docs.filter((d) => !bloodGroup || d.get('bloodGroup') === bloodGroup);
   const donorSummary = summarizeDonors(
-    donors.docs.map((d) => ({ ...d.data(), lastLoginAtMs: ms(d.get('lastLoginAt')) })),
+    donors.docs.map((d) => ({ ...d.data(), lastLoginAtMs: activity.get(d.id) ?? null })),
     bloodGroup,
     nowMs,
   );
@@ -181,8 +221,11 @@ export const adminSetUserStatus = onCall(opts, async (req) => {
 
 /**
  * Deletes another user's account: withdraws their active commitments, cancels
- * their open requests (donors released), deletes users/{uid} (+private),
- * devices and notifications, then the Auth user. Donations/reports are kept.
+ * their open requests (donors released) and anonymises all of them, then
+ * purgeUserData (same as deleteAccount: chats closed + anonymised,
+ * verification evidence, public profile, live locations, devices,
+ * notifications, contact, profile, Storage), then the Auth user.
+ * Donations/reports are kept.
  */
 export const adminDeleteUser = onCall(opts, async (req) => {
   const caller = await requireAdmin(req);
@@ -230,8 +273,18 @@ export const adminDeleteUser = onCall(opts, async (req) => {
   let cancelled = 0;
   const requests = await col.requests().where('requesterId', '==', uid).get();
   for (const r of requests.docs) {
-    if (!isOpenStatus(r.get('status'))) continue;
-    await r.ref.update({ status: 'cancelled', cancelledBy: caller.uid, updatedAt: FieldValue.serverTimestamp() });
+    const open = isOpenStatus(r.get('status'));
+    const now = FieldValue.serverTimestamp();
+    // Anonymise every request (as deleteAccount does) and drop contact details.
+    const batch = db.batch();
+    batch.update(r.ref, {
+      requesterName: DELETED_USER_NAME,
+      updatedAt: now,
+      ...(open ? { status: 'cancelled', cancelledBy: caller.uid } : {}),
+    });
+    batch.delete(col.details(r.id));
+    await batch.commit();
+    if (!open) continue;
     await releaseActiveCommitments(r.id, () => ({
       title: 'Request cancelled',
       body: 'A request you committed to was closed by an admin. Thank you for offering to help!',
@@ -242,26 +295,19 @@ export const adminDeleteUser = onCall(opts, async (req) => {
     cancelled++;
   }
 
-  const notifications = await col.notifications().where('userId', '==', uid).get();
-  for (let i = 0; i < notifications.docs.length; i += 400) {
-    const b = db.batch();
-    for (const d of notifications.docs.slice(i, i + 400)) b.delete(d.ref);
-    await b.commit();
-  }
-  const batch = db.batch();
-  batch.delete(userRef.collection('private').doc('contact'));
-  batch.delete(userRef);
-  batch.delete(col.device(uid));
-  auditIn(batch, caller.uid, {
+  // Shared with deleteAccount: chats, verification evidence (docs + Storage),
+  // public profile, live locations, devices, notifications, contact, profile.
+  const purged = await purgeUserData(uid);
+  await audit(caller.uid, {
     action: 'admin_delete_user',
     targetType: 'user',
     targetId: uid,
     email: user.get('email') ?? null,
     requestsCancelled: cancelled,
     commitmentsWithdrawn: withdrawn,
+    ...purged,
     note,
   });
-  await batch.commit();
   try {
     await getAuth().deleteUser(uid);
   } catch (e) {
@@ -269,6 +315,119 @@ export const adminDeleteUser = onCall(opts, async (req) => {
   }
   logger.info('admin deleted user', { uid, by: caller.uid });
   return { requestsCancelled: cancelled, commitmentsWithdrawn: withdrawn };
+});
+
+/**
+ * v5: an admin reads a user's private contact (phone, CNIC) only through this
+ * callable, which writes an audit_logs entry first. Rules deny admins a direct
+ * read of users/{uid}/private/contact.
+ */
+export const adminGetUserContact = onCall(opts, async (req) => {
+  const caller = await requireAdmin(req);
+  const p = payload(req.data, ['uid', 'reason']);
+  const uid = reqId(p, 'uid');
+  const reason = optString(p, 'reason', 500);
+  await audit(caller.uid, { action: 'view_user_contact', targetType: 'user', targetId: uid, reason: reason || null });
+  const snap = await col.users().doc(uid).collection('private').doc('contact').get();
+  if (!snap.exists) return { contact: null };
+  const d = snap.data()!;
+  return {
+    contact: {
+      phone: typeof d.phone === 'string' ? d.phone : null,
+      cnic: typeof d.cnic === 'string' ? d.cnic : null,
+      phoneVerified: d.phoneVerified === true,
+    },
+  };
+});
+
+/** Profile fields an admin may correct with adminUpdateUser. */
+export const ADMIN_EDITABLE_USER_FIELDS = ['name', 'bloodGroup', 'city', 'isDonor', 'isReceiver', 'isAvailable'] as const;
+
+/**
+ * Validates an adminUpdateUser `changes` object. Returns the cleaned update
+ * or an error message. Unknown keys are rejected; at least one field.
+ */
+export function validateAdminUserChanges(raw: unknown): Record<string, unknown> | string {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return 'changes must be an object.';
+  const o = raw as Record<string, unknown>;
+  const keys = Object.keys(o);
+  if (keys.length === 0) return 'Nothing to change.';
+  const out: Record<string, unknown> = {};
+  for (const k of keys) {
+    const v = o[k];
+    switch (k) {
+      case 'name': {
+        if (typeof v !== 'string' || v.trim().length < 1 || v.trim().length > 100) return 'name must be 1–100 characters.';
+        out.name = v.trim();
+        break;
+      }
+      case 'bloodGroup':
+        if (v !== null && !(BLOOD_GROUPS as readonly unknown[]).includes(v)) return 'bloodGroup must be a valid blood group.';
+        out.bloodGroup = v;
+        break;
+      case 'city': {
+        if (v !== null && (typeof v !== 'string' || v.trim().length > 100)) return 'city is too long (max 100).';
+        out.city = v === null || (v as string).trim() === '' ? null : (v as string).trim();
+        break;
+      }
+      case 'isDonor':
+      case 'isReceiver':
+      case 'isAvailable':
+        if (typeof v !== 'boolean') return `${k} must be true or false.`;
+        out[k] = v;
+        break;
+      default:
+        return `Unexpected field: ${k}.`;
+    }
+  }
+  return out;
+}
+
+/** v5: admin corrects a user's profile details (audit-logged with before/after). */
+export const adminUpdateUser = onCall(opts, async (req) => {
+  const caller = await requireAdmin(req);
+  const p = payload(req.data, ['uid', 'changes', 'note']);
+  const uid = reqId(p, 'uid');
+  const note = optString(p, 'note', 1000);
+  const changes = validateAdminUserChanges(p.changes);
+  if (typeof changes === 'string') throw bad(changes);
+  const ref = col.users().doc(uid);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'User not found.');
+    const before: Record<string, unknown> = {};
+    for (const k of Object.keys(changes)) before[k] = snap.get(k) ?? null;
+    tx.update(ref, { ...changes, updatedByAdmin: caller.uid, updatedByAdminAt: FieldValue.serverTimestamp() });
+    auditIn(tx, caller.uid, { action: 'admin_update_user', targetType: 'user', targetId: uid, before, after: changes, note: note || null });
+  });
+  return { updated: Object.keys(changes) };
+});
+
+/**
+ * v5 one-off: (re)writes public_profiles/{uid} for every user (the
+ * onUserWrittenPublicProfile trigger keeps them in sync afterwards).
+ */
+export const adminBackfillPublicProfiles = onCall({ ...opts, timeoutSeconds: 540 }, async (req) => {
+  const caller = await requireAdmin(req);
+  payload(req.data ?? {}, []);
+  let written = 0;
+  let last: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+  for (;;) {
+    let q = col.users().orderBy(FieldPath.documentId()).limit(400);
+    if (last) q = q.startAfter(last);
+    const page = await q.get();
+    if (page.empty) break;
+    last = page.docs[page.docs.length - 1];
+    const batch = db.batch();
+    for (const d of page.docs) {
+      batch.set(db.collection('public_profiles').doc(d.id), { ...publicProfileOf(d.data()), updatedAt: FieldValue.serverTimestamp() });
+      written++;
+    }
+    await batch.commit();
+    if (page.size < 400) break;
+  }
+  await audit(caller.uid, { action: 'backfill_public_profiles', targetType: 'collection', targetId: 'public_profiles', count: written });
+  return { written };
 });
 
 // -------------------------------------------------- emergency clarification

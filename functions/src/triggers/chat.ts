@@ -9,7 +9,15 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import { col, db, REGION } from '../lib/admin';
 import { notify } from '../lib/notify';
-import { chatState, closedNotice, conversationIdFor, messagePreview, otherParticipant } from '../domain/chat';
+import {
+  chatState,
+  closedSystemMessage,
+  conversationIdFor,
+  messagePreview,
+  otherParticipant,
+  systemMessage,
+  USER_MESSAGE_TYPES,
+} from '../domain/chat';
 import { isOpenStatus } from '../domain/workflow';
 
 export const chatCol = {
@@ -73,10 +81,9 @@ export async function reconcileConversation(
     // v4 pre-accept chat: the donor accepted → it becomes a normal chat.
     if (convSnap.get('preAccept') === true && cSnap.exists && state.open) {
       tx.update(convRef, { preAccept: false, closed: false, closedReason: null });
+      const donorName = String(cSnap.get('donorName') ?? '') || 'The donor';
       tx.create(convRef.collection('messages').doc(), {
-        senderId: 'system',
-        type: 'system',
-        text: `${String(cSnap.get('donorName') ?? '') || 'The donor'} accepted the request.`,
+        ...systemMessage('donor_accepted', `${donorName} accepted the request.`, { name: donorName }),
         createdAt: now,
       });
       return wasClosed ? 'reopened' : 'unchanged';
@@ -85,18 +92,14 @@ export async function reconcileConversation(
     if (state.open) {
       tx.update(convRef, { closed: false, closedReason: null });
       tx.create(convRef.collection('messages').doc(), {
-        senderId: 'system',
-        type: 'system',
-        text: 'The chat is open again.',
+        ...systemMessage('reopened', 'The chat is open again.'),
         createdAt: now,
       });
       return 'reopened';
     }
     tx.update(convRef, { closed: true, closedReason: state.reason });
     tx.create(convRef.collection('messages').doc(), {
-      senderId: 'system',
-      type: 'system',
-      text: closedNotice(state.reason),
+      ...closedSystemMessage(state.reason),
       createdAt: now,
     });
     return 'closed';
@@ -140,7 +143,7 @@ export const onChatMessageCreated = onDocumentCreated(
     if (!m) return;
     const conversationId = event.params.conversationId;
     const convRef = chatCol.conversation(conversationId);
-    const isUserMessage = m.type === 'text' || m.type === 'phone_share';
+    const isUserMessage = (USER_MESSAGE_TYPES as readonly unknown[]).includes(m.type);
     const at = m.createdAt instanceof Timestamp ? m.createdAt : Timestamp.now();
 
     const recipient = await db.runTransaction(async (tx) => {
@@ -151,11 +154,19 @@ export const onChatMessageCreated = onDocumentCreated(
       // Never move the preview backwards (triggers may arrive out of order).
       if (!(prevAt instanceof Timestamp) || prevAt.toMillis() <= at.toMillis()) {
         update.lastMessage = messagePreview(m.type, m.text);
+        // Lets the inbox show the preview in the reader's language.
+        update.lastMessageType = typeof m.type === 'string' ? m.type : 'text';
+        update.lastMessageCode = m.type === 'system' && typeof m.code === 'string' ? m.code : null;
+        update.lastMessageParams = m.type === 'system' && m.params && typeof m.params === 'object' ? m.params : {};
         update.lastMessageAt = at;
         update.lastSenderId = isUserMessage ? m.senderId : null;
       }
       const other = isUserMessage ? otherParticipant(conv.get('participants'), m.senderId) : null;
       if (other) update[`unread.${other}`] = FieldValue.increment(1);
+      // A sent message ends the sender's "typing…" indicator.
+      if (isUserMessage && typeof m.senderId === 'string' && conv.get(`typing.${m.senderId}`) != null) {
+        update[`typing.${m.senderId}`] = FieldValue.delete();
+      }
       if (Object.keys(update).length) tx.update(convRef, update);
       return other ? { uid: other, conv: conv.data()! } : null;
     });

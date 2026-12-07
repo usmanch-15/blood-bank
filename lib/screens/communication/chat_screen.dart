@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -8,12 +11,14 @@ import '../../models/conversation_model.dart';
 import '../../services/chat_service.dart';
 import '../../services/functions_service.dart';
 import '../requests/request_tracking_screen.dart';
+import 'chat_text.dart';
 import 'voice_call_screen.dart';
 import '../../l10n/app_localizations.dart';
 
 /// Private chat between a requester and one committed donor (spec 6.6).
 /// Read-only once closed or blocked; phone sharing, call, block and report
-/// live in the overflow menu.
+/// live in the overflow menu. Text and photo messages, seen ticks and a
+/// "typing…" indicator (typing pings at most every 3 s, shown for 6 s).
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.conversationId, this.chat});
 
@@ -48,15 +53,86 @@ class _ChatScreenState extends State<ChatScreen> {
   final String _me = FirebaseAuth.instance.currentUser?.uid ?? '';
 
   bool _sending = false;
+  bool _sendingPhoto = false;
   bool _marking = false;
   bool _busy = false;
   int _lastCount = 0;
+  final TypingThrottle _typingThrottle = TypingThrottle();
+  Timer? _typingRefresh;
+
+  @override
+  void initState() {
+    super.initState();
+    // Re-evaluates the 6 s "typing…" window without new snapshots.
+    _typingRefresh = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void dispose() {
+    _typingRefresh?.cancel();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _onTyping(String text) {
+    if (text.trim().isEmpty || _me.isEmpty) return;
+    if (_typingThrottle.shouldPing(DateTime.now())) {
+      unawaited(_chat.setTyping(widget.conversationId, _me));
+    }
+  }
+
+  Future<void> _sendPhoto(ImageSource source) async {
+    if (_sendingPhoto) return;
+    final l = context.l10n;
+    XFile? file;
+    try {
+      file = await ImagePicker()
+          .pickImage(source: source, maxWidth: 1600, imageQuality: 75);
+    } catch (_) {
+      _snack(l.t('common.error'));
+      return;
+    }
+    if (file == null || !mounted) return;
+    setState(() => _sendingPhoto = true);
+    try {
+      final bytes = await file.readAsBytes();
+      await _chat.sendImage(widget.conversationId, _me, bytes);
+      _typingThrottle.reset();
+    } on ServerActionException catch (e) {
+      if (mounted) _snack(context.l10n.m(e.message));
+    } catch (_) {
+      if (mounted) _snack(context.l10n.t('common.error'));
+    } finally {
+      if (mounted) setState(() => _sendingPhoto = false);
+    }
+  }
+
+  Future<void> _pickPhotoSource() async {
+    final l = context.l10n;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: Text(l.t('chat.photoGallery')),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: Text(l.t('chat.photoCamera')),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source != null) await _sendPhoto(source);
   }
 
   void _snack(String text) {
@@ -99,6 +175,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       await _chat.sendText(widget.conversationId, _me, text);
       _input.clear();
+      _typingThrottle.reset();
     } on ServerActionException catch (e) {
       if (mounted) _snack(context.l10n.m(e.message));
     } finally {
@@ -251,6 +328,16 @@ class _ChatScreenState extends State<ChatScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(l.m(c.otherName(_me)), overflow: TextOverflow.ellipsis),
+                if (c.isOtherTyping(_me, DateTime.now()))
+                  Text(
+                    l.t('chat.typing'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.normal,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  )
+                else
                 Text(
                   [
                     if (c.preAccept) l.t('chat.notAcceptedYetTitle'),
@@ -363,6 +450,7 @@ class _ChatScreenState extends State<ChatScreen> {
             final m = msgs[msgs.length - 1 - i];
             return _MessageBubble(
               message: m,
+              imageUrl: _chat.imageUrl,
               mine: m.senderId == _me,
               tick: m.senderId == _me ? tickFor(m, c, _me) : null,
               onCall: m.type == ChatMessageType.phoneShare && m.senderId != _me
@@ -412,9 +500,24 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            IconButton(
+              tooltip: context.l10n.t('chat.attachPhoto'),
+              onPressed: _sendingPhoto || _sending ? null : _pickPhotoSource,
+              icon: _sendingPhoto
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        semanticsLabel: context.l10n.t('chat.photoSending'),
+                      ),
+                    )
+                  : const Icon(Icons.photo_camera_outlined),
+            ),
             Expanded(
               child: TextField(
                 controller: _input,
+                onChanged: _onTyping,
                 minLines: 1,
                 maxLines: 5,
                 maxLength: maxChatMessageLength,
@@ -451,11 +554,13 @@ class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     required this.message,
     required this.mine,
+    required this.imageUrl,
     this.tick,
     this.onCall,
   });
 
   final ChatMessage message;
+  final Future<String> Function(String path) imageUrl;
   final bool mine;
   final MessageTick? tick;
   final VoidCallback? onCall;
@@ -468,7 +573,7 @@ class _MessageBubble extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Center(
           child: Text(
-            m.text,
+            chatMessageText(context.l10n, m),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12,
@@ -511,6 +616,8 @@ class _MessageBubble extends StatelessWidget {
             ),
         ],
       );
+    } else if (m.type == ChatMessageType.image) {
+      content = _ChatImage(path: m.imagePath, imageUrl: imageUrl);
     } else {
       content = Text(m.text, style: TextStyle(color: fg, fontSize: 15));
     }
@@ -563,6 +670,83 @@ class _MessageBubble extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A chat photo: resolves the Storage download URL (participants only), shows
+/// a thumbnail and opens a zoomable full-screen view on tap.
+class _ChatImage extends StatefulWidget {
+  const _ChatImage({required this.path, required this.imageUrl});
+  final String path;
+  final Future<String> Function(String path) imageUrl;
+
+  @override
+  State<_ChatImage> createState() => _ChatImageState();
+}
+
+class _ChatImageState extends State<_ChatImage> {
+  late final Future<String> _url = widget.imageUrl(widget.path);
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    Widget failed() => SizedBox(
+          width: 200,
+          height: 120,
+          child: Center(
+            child: Text(l.t('chat.photoFailed'), textAlign: TextAlign.center),
+          ),
+        );
+    return FutureBuilder<String>(
+      future: _url,
+      builder: (context, snap) {
+        if (snap.hasError) return failed();
+        if (!snap.hasData) {
+          return const SizedBox(
+            width: 200,
+            height: 150,
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final url = snap.data!;
+        return Semantics(
+          button: true,
+          label: l.t('chat.photoOpen'),
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                backgroundColor: Colors.black,
+                appBar: AppBar(
+                  backgroundColor: Colors.black,
+                  foregroundColor: Colors.white,
+                  title: Text(l.t('chat.photoLabel')),
+                ),
+                body: Center(
+                  child: InteractiveViewer(child: Image.network(url)),
+                ),
+              ),
+            )),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.network(
+                url,
+                width: 220,
+                fit: BoxFit.cover,
+                semanticLabel: l.t('chat.photoLabel'),
+                errorBuilder: (_, _, _) => failed(),
+                loadingBuilder: (_, child, progress) => progress == null
+                    ? child
+                    : const SizedBox(
+                        width: 220,
+                        height: 150,
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

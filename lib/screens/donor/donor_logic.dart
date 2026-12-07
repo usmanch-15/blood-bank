@@ -9,8 +9,9 @@ import '../../models/commitment_model.dart';
 import '../../models/enums.dart';
 import '../../models/notification_model.dart';
 
-/// Radius choices offered in "For you" (km). The server accepts 5–1000.
-const List<double> discoveryRadiiKm = [5, 10, 25, 50, 100];
+/// Radius choices offered in "For you" (km). Spec: starts at 5 km and can be
+/// widened up to 1,000 km (inside Pakistan). The server accepts 5–1000.
+const List<double> discoveryRadiiKm = [5, 10, 25, 50, 100, 250, 500, 1000];
 
 /// Urgency filter chips: label → contract value (null = all).
 const Map<String, String?> discoveryUrgencyFilters = {
@@ -37,26 +38,51 @@ Object? normalizeServerDate(Object? v) {
 }
 
 /// One row returned by the `discoverRequests` callable.
+///
+/// Discovery is a redacted preview (spec 5.1 step 5): only blood group,
+/// urgency, units, hospital name/city, rounded coordinates, approximate
+/// distance and dates. Patient and requester details are only available
+/// after accepting, so any such keys are dropped here even if present.
 class DiscoveredRequest {
-  DiscoveredRequest(this.request, this.distanceKm);
+  DiscoveredRequest(this.request, this.distanceKm, {this.hospitalCity});
 
   final BloodRequestModel request;
 
   /// Approximate distance from the donor (server-computed), if known.
   final double? distanceKm;
 
+  /// City / area of the hospital, when the server knows it.
+  final String? hospitalCity;
+
   static const _dateKeys = ['createdAt', 'updatedAt', 'requiredBy'];
+
+  /// Keys that must never come from discovery (privacy before acceptance).
+  static const privateKeys = [
+    'patientName',
+    'patientAge',
+    'patientGender',
+    'notes',
+    'hospitalAddress',
+    'requesterName',
+    'requesterId',
+    'contactPhone',
+  ];
 
   factory DiscoveredRequest.fromMap(Map<String, dynamic> raw) {
     final m = Map<String, dynamic>.from(raw);
+    for (final k in privateKeys) {
+      m.remove(k);
+    }
     for (final k in _dateKeys) {
       if (m.containsKey(k)) m[k] = normalizeServerDate(m[k]);
     }
     final id = (m['id'] ?? m['requestId'] ?? '').toString();
     final d = m['distanceKm'];
+    final city = m['hospitalCity'];
     return DiscoveredRequest(
       BloodRequestModel.fromMap(m, id),
       d is num ? d.toDouble() : null,
+      hospitalCity: city is String && city.trim().isNotEmpty ? city.trim() : null,
     );
   }
 }

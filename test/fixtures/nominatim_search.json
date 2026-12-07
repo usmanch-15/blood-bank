@@ -1,0 +1,42 @@
+[
+  {
+    "place_id": 123456,
+    "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+    "osm_type": "way",
+    "osm_id": 98765,
+    "lat": "31.5681",
+    "lon": "74.3134",
+    "category": "amenity",
+    "type": "hospital",
+    "place_rank": 30,
+    "importance": 0.41,
+    "addresstype": "amenity",
+    "name": "Mayo Hospital",
+    "display_name": "Mayo Hospital, Hospital Road, Anarkali, Lahore, Punjab, 54000, Pakistan",
+    "boundingbox": ["31.5670", "31.5692", "74.3120", "74.3150"]
+  },
+  {
+    "place_id": 223456,
+    "osm_type": "node",
+    "lat": "31.4900",
+    "lon": "74.3000",
+    "category": "amenity",
+    "type": "clinic",
+    "name": "",
+    "display_name": "Model Town Clinic, Model Town, Lahore, Pakistan"
+  },
+  {
+    "place_id": 323456,
+    "lat": "not-a-number",
+    "lon": "74.3",
+    "name": "Broken",
+    "display_name": "Broken"
+  },
+  {
+    "place_id": 423456,
+    "lat": "95.0",
+    "lon": "74.3",
+    "name": "Out of range",
+    "display_name": "Out of range"
+  }
+]

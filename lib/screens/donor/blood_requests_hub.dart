@@ -129,7 +129,7 @@ class _ForYouTabState extends State<_ForYouTab>
     with AutomaticKeepAliveClientMixin {
   final _fn = FunctionsService();
 
-  double _radius = 10;
+  double _radius = discoveryRadiiKm.first;
   String? _urgency;
   bool _mapView = false;
 
@@ -396,9 +396,8 @@ class _ForYouTabState extends State<_ForYouTab>
               RequestCard(
                 request: d.request,
                 distanceKm: d.distanceKm,
-                subtitle: d.request.patientName.isEmpty
-                    ? null
-                    : l.t('hub.patient', {'name': d.request.patientName}),
+                // Redacted preview: no patient details before accepting.
+                subtitle: d.hospitalCity,
                 onTap: () => openRequestTracking(context, d.request.id),
                 actions: _actionsFor(d),
               ),

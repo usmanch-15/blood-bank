@@ -12,6 +12,12 @@ class ConversationModel {
   final String requestBloodGroup;
   final String hospitalName;
   final String lastMessage;
+
+  /// Type / system code / params of the last message, so the inbox can show
+  /// the preview in the reader's language (server: onChatMessageCreated).
+  final String lastMessageType;
+  final String? lastMessageCode;
+  final Map<String, String> lastMessageParams;
   final DateTime? lastMessageAt;
   final String? lastSenderId;
   final Map<String, int> unread;
@@ -28,6 +34,9 @@ class ConversationModel {
   /// accepted; becomes false when the donor accepts.
   final bool preAccept;
 
+  /// uid → when that participant last typed (typing indicator).
+  final Map<String, DateTime> typing;
+
   const ConversationModel({
     required this.id,
     this.requestId = '',
@@ -38,6 +47,9 @@ class ConversationModel {
     this.requestBloodGroup = '',
     this.hospitalName = '',
     this.lastMessage = '',
+    this.lastMessageType = 'text',
+    this.lastMessageCode,
+    this.lastMessageParams = const {},
     this.lastMessageAt,
     this.lastSenderId,
     this.unread = const {},
@@ -48,6 +60,7 @@ class ConversationModel {
     this.closedReason,
     this.createdAt,
     this.preAccept = false,
+    this.typing = const {},
   });
 
   /// `{requestId}_{donorId}` — the id used by the request tracking screen.
@@ -78,6 +91,12 @@ class ConversationModel {
       requestBloodGroup: parseString(json['requestBloodGroup']),
       hospitalName: parseString(json['hospitalName']),
       lastMessage: parseString(json['lastMessage']),
+      lastMessageType: parseString(json['lastMessageType']).isEmpty
+          ? 'text'
+          : parseString(json['lastMessageType']),
+      lastMessageCode: parseNullableString(json['lastMessageCode']),
+      lastMessageParams:
+          mapOf<String>(json['lastMessageParams'], (x) => x?.toString()),
       lastMessageAt: parseDate(json['lastMessageAt']),
       lastSenderId: parseNullableString(json['lastSenderId']),
       unread: mapOf<int>(json['unread'], (x) => parseInt(x)),
@@ -88,6 +107,7 @@ class ConversationModel {
       closedReason: parseNullableString(json['closedReason']),
       createdAt: parseDate(json['createdAt']),
       preAccept: parseBool(json['preAccept']),
+      typing: mapOf<DateTime>(json['typing'], parseDate),
     );
   }
 
@@ -128,6 +148,41 @@ class ConversationModel {
   /// "Seen" when the other participant's lastReadAt is at/after [sentAt].
   bool isSeenByOther(String me, DateTime? sentAt) =>
       isMessageSeen(sentAt, lastReadAt[otherUid(me)]);
+
+  /// Whether the other participant is typing right now.
+  bool isOtherTyping(String me, DateTime now) =>
+      !closed && isTypingFresh(typing[otherUid(me)], now);
+}
+
+/// "typing…" is shown while the last typing ping is under 6 s old.
+const Duration typingFreshFor = Duration(seconds: 6);
+
+/// Typing pings are written at most once every 3 s (rules allow 2 s).
+const Duration typingPingEvery = Duration(seconds: 3);
+
+bool isTypingFresh(DateTime? lastTyped, DateTime now) {
+  if (lastTyped == null) return false;
+  final age = now.difference(lastTyped);
+  // Small negative ages are clock skew between server and device.
+  return age < typingFreshFor && age > const Duration(seconds: -30);
+}
+
+/// Debounces typing pings: [shouldPing] is true at most once per
+/// [typingPingEvery].
+class TypingThrottle {
+  TypingThrottle({this.every = typingPingEvery});
+  final Duration every;
+  DateTime? _last;
+
+  bool shouldPing(DateTime now) {
+    final last = _last;
+    if (last != null && now.difference(last) < every) return false;
+    _last = now;
+    return true;
+  }
+
+  /// After a message was sent (the server clears the indicator).
+  void reset() => _last = null;
 }
 
 /// Pure seen-tick logic: a message is seen once the reader's lastReadAt is at
@@ -166,12 +221,15 @@ String closedReasonText(String? reason) {
 enum ChatMessageType {
   text,
   phoneShare,
+  image,
   system;
 
   static ChatMessageType parse(Object? v) {
     switch (v) {
       case 'phone_share':
         return ChatMessageType.phoneShare;
+      case 'image':
+        return ChatMessageType.image;
       case 'system':
         return ChatMessageType.system;
       default:
@@ -187,6 +245,13 @@ class ChatMessage {
   final ChatMessageType type;
   final String text;
 
+  /// System messages: translation key suffix (`chat.sys.{code}`) + params.
+  final String? code;
+  final Map<String, String> params;
+
+  /// Image messages: Storage path `chat/{conversationId}/{messageId}.jpg`.
+  final String imagePath;
+
   /// Null while the server timestamp is pending (local echo).
   final DateTime? createdAt;
 
@@ -195,6 +260,9 @@ class ChatMessage {
     required this.senderId,
     this.type = ChatMessageType.text,
     this.text = '',
+    this.code,
+    this.params = const {},
+    this.imagePath = '',
     this.createdAt,
   });
 
@@ -204,6 +272,10 @@ class ChatMessage {
         senderId: parseString(json['senderId']),
         type: ChatMessageType.parse(json['type']),
         text: parseString(json['text']),
+        code: parseNullableString(json['code']),
+        params: (parseMap(json['params']) ?? const <String, dynamic>{})
+            .map((k, v) => MapEntry(k, v?.toString() ?? '')),
+        imagePath: parseString(json['imagePath']),
         createdAt: parseDate(json['createdAt']),
       );
 }
@@ -218,6 +290,13 @@ MessageTick tickFor(ChatMessage m, ConversationModel c, String me) {
 
 /// Max characters per text message (rules enforce the same).
 const int maxChatMessageLength = 2000;
+
+/// Chat photos: < 5 MB (storage.rules).
+const int maxChatImageBytes = 5 * 1024 * 1024;
+
+/// Storage path of a chat photo (rules require exactly this).
+String chatImagePath(String conversationId, String messageId) =>
+    'chat/$conversationId/$messageId.jpg';
 
 /// Chat report reasons (misuse_reports.reportType values).
 const Map<String, String> chatReportReasons = {

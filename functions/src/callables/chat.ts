@@ -7,10 +7,14 @@ import { DocumentData, FieldValue } from 'firebase-admin/firestore';
 import { col, db, REGION } from '../lib/admin';
 import { requireActiveCaller, payload, bad, reqEnum, optString } from '../lib/guard';
 import { CHAT_REPORT_REASONS, isConversationId, otherParticipant, sendBlockedReason } from '../domain/chat';
-import { normalizePhone } from '../domain/workflow';
+import { checkRateLimit, normalizePhone } from '../domain/workflow';
 import { chatCol } from '../triggers/chat';
 
 const opts = { region: REGION };
+
+/** reportConversation: at most this many reports per user per hour. */
+export const MAX_CHAT_REPORTS_PER_HOUR = 10;
+const HOUR_MS = 60 * 60 * 1000;
 
 function conversationIdFrom(data: unknown, extra: string[] = []): { id: string; p: Record<string, unknown> } {
   const p = payload(data, ['conversationId', ...extra]);
@@ -82,17 +86,29 @@ export const reportConversation = onCall(opts, async (req) => {
   const c = await participantConversation(id, caller.uid);
   const reported = otherParticipant(c.participants, caller.uid);
   const ref = db.collection('misuse_reports').doc();
-  await ref.set({
-    reporterId: caller.uid,
-    reportedUserId: reported,
-    requestId: c.requestId ?? null,
-    conversationId: id,
-    reportType: reason,
-    title: 'Chat report',
-    description: details || `Reported from chat (${reason.replace('_', ' ')}).`,
-    evidence: `conversations/${id}`,
-    status: 'pending',
-    createdAt: FieldValue.serverTimestamp(),
+  const rlRef = col.rateLimit(caller.uid, 'chat_report');
+  await db.runTransaction(async (tx) => {
+    const rl = await tx.get(rlRef);
+    const { allowed, kept } = checkRateLimit(rl.get('timestamps') ?? [], Date.now(), MAX_CHAT_REPORTS_PER_HOUR, HOUR_MS);
+    if (!allowed) {
+      throw new HttpsError(
+        'resource-exhausted',
+        `You can send at most ${MAX_CHAT_REPORTS_PER_HOUR} reports per hour. Please try again later.`,
+      );
+    }
+    tx.set(rlRef, { uid: caller.uid, action: 'chat_report', timestamps: kept, updatedAt: FieldValue.serverTimestamp() });
+    tx.create(ref, {
+      reporterId: caller.uid,
+      reportedUserId: reported,
+      requestId: c.requestId ?? null,
+      conversationId: id,
+      reportType: reason,
+      title: 'Chat report',
+      description: details || `Reported from chat (${reason.replace('_', ' ')}).`,
+      evidence: `conversations/${id}`,
+      status: 'pending',
+      createdAt: FieldValue.serverTimestamp(),
+    });
   });
   return { reportId: ref.id };
 });

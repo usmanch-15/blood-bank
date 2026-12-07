@@ -6,6 +6,9 @@ import 'strings/comms.dart';
 import 'strings/admin.dart';
 import 'strings/server_errors.dart';
 import 'strings/enums.dart';
+import 'strings/scheduling.dart';
+import 'strings/chat_calls.dart';
+import 'strings/legal.dart';
 
 /// Urdu strings (right-to-left). Same keys as strings_en.dart.
 const Map<String, String> urStrings = {
@@ -127,13 +130,13 @@ const Map<String, String> urStrings = {
   'settings.profile.subtitle': 'نام، بلڈ گروپ، فون اور شناختی کارڈ',
   'settings.notifications.all': 'پُش اطلاعات',
   'settings.notifications.all.subtitle':
-      'آپ کی اپنی درخواستوں اور عطیات کی اطلاعات ہمیشہ آتی رہیں گی۔',
+      'بند: انکمنگ وائس کالز کے سوا کوئی پُش الرٹ نہیں آئے گا۔ اپ ڈیٹس پھر بھی آپ کے نوٹیفکیشن اِن باکس میں نظر آئیں گی۔',
   'settings.notifications.sos': 'ایس او ایس الرٹس',
   'settings.notifications.sos.subtitle': 'آپ کے قریب آپ کے بلڈ گروپ سے متعلق ہنگامی حالات',
   'settings.notifications.bloodRequests': 'قریبی نئی درخواستیں',
   'settings.notifications.bloodRequests.subtitle': '25 کلومیٹر کے اندر موزوں درخواستیں',
   'settings.notifications.rewards': 'انعامات اور اہلیت',
-  'settings.notifications.rewards.subtitle': 'دوبارہ عطیہ کب کر سکتے ہیں، پوائنٹس اور بیجز',
+  'settings.notifications.rewards.subtitle': 'عطیے کی تصدیق، انعامات کی وصولی اور دوبارہ عطیہ کب کر سکتے ہیں',
   'settings.notifications.announcements': 'اعلانات',
   'settings.notifications.announcements.subtitle': 'بلڈ ڈرائیوز اور بلڈ کنیکٹ ٹیم کی خبریں',
   'settings.available': 'عطیہ کے لیے دستیاب',
@@ -226,16 +229,16 @@ const Map<String, String> urStrings = {
       'آپ کسی بھی وقت سیٹنگز سے اپنا اکاؤنٹ حذف کر سکتے ہیں۔ ان شرائط کی خلاف ورزی پر ہم اکاؤنٹ معطل کر سکتے ہیں۔',
   'legal.privacy.s1.title': '1۔ ہم کیا جمع کرتے ہیں',
   'legal.privacy.s1.body':
-      'نام، ای میل، بلڈ گروپ، شہر، فون نمبر، اختیاری شناختی کارڈ، آپ کی درخواستیں اور عطیات، اور صرف آپ کی اجازت سے آپ کا تقریبی مقام۔',
+      'نام، ای میل، بلڈ گروپ، شہر، فون نمبر، اختیاری شناختی کارڈ، آپ کی درخواستیں اور عطیات، چیٹ کے پیغامات اور تصاویر، کالز کی تاریخ (کس نے، کب، کتنی دیر — آواز کبھی نہیں)، اور آپ کا تقریبی مقام۔ آپ کا درست مقام صرف اس لائیو سفر کے دوران لیا جاتا ہے جسے شیئر کرنے پر آپ راضی ہوں (سیکشن 7)۔',
   'legal.privacy.s2.title': '2۔ دوسرے کیا دیکھ سکتے ہیں',
   'legal.privacy.s2.body':
-      'دوسرے صارفین آپ کا نام، بلڈ گروپ، شہر اور تقریبی مقام (تقریباً 1 کلومیٹر تک گول) دیکھتے ہیں۔ آپ کا فون نمبر صرف اس عطیے کے دوسرے فریق کو دکھایا جاتا ہے جس کا آپ نے وعدہ کیا ہو۔ شناختی کارڈ صرف منتظمین دیکھ سکتے ہیں۔',
+      'دوسرے صارفین آپ کا نام، بلڈ گروپ، شہر اور تقریبی مقام (تقریباً 1 کلومیٹر تک گول) دیکھتے ہیں — آپ کا درست مقام کبھی نہیں۔ آپ کا فون نمبر صرف اسی وقت شیئر ہوتا ہے جب آپ خود چاہیں، مثلاً چیٹ میں "میرا فون نمبر شیئر کریں" دبا کر۔ یہ ان چیٹس پر بھی لاگو ہے جو ڈونر کے درخواست قبول کرنے سے پہلے کھلیں: آپ کے کچھ کیے بغیر کچھ شیئر نہیں ہوتا۔ شناختی کارڈ صرف منتظمین دیکھ سکتے ہیں۔',
   'legal.privacy.s3.title': '3۔ ہم اسے کیسے استعمال کرتے ہیں',
   'legal.privacy.s3.body':
       'ڈونرز اور درخواستوں کو ملانے، آپ کی اجازت شدہ اطلاعات بھیجنے، دھوکہ دہی روکنے اور سروس بہتر بنانے کے لیے۔ ہم آپ کا ڈیٹا فروخت نہیں کرتے۔',
   'legal.privacy.s4.title': '4۔ اطلاعات',
   'legal.privacy.s4.body':
-      'آپ سیٹنگز ← اطلاعات میں منتخب کرتے ہیں کہ کون سے الرٹس ملیں۔ آپ کی اپنی درخواستوں اور عطیات کی اطلاعات ہمیشہ بھیجی جاتی ہیں۔',
+      'آپ سیٹنگز ← اطلاعات میں منتخب کرتے ہیں کہ کون سے الرٹس ملیں۔ "پُش اطلاعات" بند کرنے سے انکمنگ وائس کالز کے سوا ہر پُش الرٹ رک جاتا ہے؛ اپ ڈیٹس پھر بھی ایپ کے نوٹیفکیشن اِن باکس میں نظر آتی ہیں۔ اگر آپ کا کوئی ڈیوائس سائن اِن نہ ہو تو فوری SOS الرٹس SMS کے ذریعے بھیجے جا سکتے ہیں (سیکشن 9)۔',
   'legal.privacy.s5.title': '5۔ آپ کے اختیارات',
   'legal.privacy.s5.body':
       'آپ سیٹنگز سے لوکیشن شیئرنگ بند کر سکتے ہیں، دستیابی ختم کر سکتے ہیں، اپنا تمام ڈیٹا فائل کی صورت میں ڈاؤن لوڈ کر سکتے ہیں یا اکاؤنٹ مستقل طور پر حذف کر سکتے ہیں۔',
@@ -283,6 +286,9 @@ const Map<String, String> urStrings = {
   ...urAdmin,
   ...urServerErrors,
   ...urEnums,
+  ...urScheduling,
+  ...urChatCalls,
+  ...urLegal,
 };
 
 /// Urdu for English messages produced by non-localized code (Validators,
@@ -364,4 +370,6 @@ const Map<String, String> urMessages = {
   ...urAdminMessages,
   ...urServerErrorsMessages,
   ...urEnumsMessages,
+  ...urSchedulingMessages,
+  ...urChatCallsMessages,
 };

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../constants/app_colors.dart';
 import '../../models/conversation_model.dart';
+import 'chat_text.dart';
 import '../../services/chat_service.dart';
 import 'call_history_screen.dart';
 import 'chat_screen.dart';
@@ -74,11 +75,8 @@ class ConversationTile extends StatelessWidget {
     final l = context.l10n;
     final unread = c.unreadFor(me);
     final role = l.t(me == c.requesterId ? 'chat.roleDonor' : 'chat.roleRequester');
-    final preview = c.lastMessage.isEmpty
-        ? l.t(c.closed ? 'chat.closedShort' : 'chat.noMessages')
-        : (c.lastSenderId == me
-            ? l.t('chat.youPrefix', {'text': c.lastMessage})
-            : c.lastMessage);
+    final typing = c.isOtherTyping(me, DateTime.now());
+    final preview = typing ? l.t('chat.typing') : inboxPreviewText(l, c, me);
     final details = [
       role,
       l.t('chat.groupRequest', {'group': c.requestBloodGroup}),

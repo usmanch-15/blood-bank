@@ -33,6 +33,26 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Chat photos (agent R): chat/{conversationId}/{messageId}.jpg. Participants
+    // of the conversation read; a participant of an open, unblocked chat
+    // uploads one image < 5 MB; no overwrite or delete (evidence for reports).
+    match /chat/{conversationId}/{fileName} {
+      function chatConv() {
+        return firestore.get(/databases/(default)/documents/conversations/$(conversationId)).data;
+      }
+      allow read: if request.auth != null
+        && (request.auth.uid in chatConv().participants || isAdmin());
+      allow create: if request.auth != null
+        && resource == null
+        && fileName.matches('[A-Za-z0-9_-]+[.]jpg')
+        && request.auth.uid in chatConv().participants
+        && chatConv().closed == false
+        && chatConv().get('blockedBy', []).size() == 0
+        && request.resource.contentType.matches('image/.*')
+        && request.resource.size < 5 * 1024 * 1024;
+      allow update, delete: if false;
+    }
+
     // Everything else (certificates, ...) is written by Cloud Functions only.
     match /{allPaths=**} {
       allow read, write: if false;

@@ -6,6 +6,9 @@ import 'strings/comms.dart';
 import 'strings/admin.dart';
 import 'strings/server_errors.dart';
 import 'strings/enums.dart';
+import 'strings/scheduling.dart';
+import 'strings/chat_calls.dart';
+import 'strings/legal.dart';
 
 /// English strings. Keys are grouped by screen; `{name}` marks a placeholder.
 /// Every key here must also exist in strings_ur.dart (see l10n_test.dart).
@@ -128,13 +131,13 @@ const Map<String, String> enStrings = {
   'settings.profile.subtitle': 'Name, blood group, phone and CNIC',
   'settings.notifications.all': 'Push notifications',
   'settings.notifications.all.subtitle':
-      'Updates about your own requests and donations always arrive.',
+      'Off: no push alerts at all, except incoming voice calls. Updates still appear in your notification inbox.',
   'settings.notifications.sos': 'SOS alerts',
   'settings.notifications.sos.subtitle': 'Emergencies near you that match your blood group',
   'settings.notifications.bloodRequests': 'New requests nearby',
   'settings.notifications.bloodRequests.subtitle': 'Compatible requests within 25 km',
   'settings.notifications.rewards': 'Rewards & eligibility',
-  'settings.notifications.rewards.subtitle': 'When you can donate again, points and badges',
+  'settings.notifications.rewards.subtitle': 'Donation confirmed, reward redemptions and when you can donate again',
   'settings.notifications.announcements': 'Announcements',
   'settings.notifications.announcements.subtitle': 'Blood drives and news from the Blood Connect team',
   'settings.available': 'Available to donate',
@@ -227,16 +230,16 @@ const Map<String, String> enStrings = {
       'You can delete your account at any time in Settings. We may suspend accounts that break these terms.',
   'legal.privacy.s1.title': '1. What we collect',
   'legal.privacy.s1.body':
-      'Name, email, blood group, city, phone number, optional CNIC, your requests and donations, and — only if you turn it on — your approximate location.',
+      'Name, email, blood group, city, phone number, optional CNIC, your requests and donations, chat messages and photos, call history (who, when, how long — never the audio), and your approximate location. Your exact location is collected only during a live trip you agree to share (section 7).',
   'legal.privacy.s2.title': '2. What others can see',
   'legal.privacy.s2.body':
-      'Other users see your name, blood group, city and approximate location (rounded to about 1 km). Your phone number is shared only with the other side of a donation you have committed to. CNIC is visible only to administrators.',
+      'Other users see your name, blood group, city and approximate location (rounded to about 1 km) — never your exact position. Your phone number is shared only when you choose to, for example by tapping "Share my phone number" in a chat. This includes chats opened before a donor accepts a request: nothing is shared until you act. CNIC is visible only to administrators.',
   'legal.privacy.s3.title': '3. How we use it',
   'legal.privacy.s3.body':
       'To match donors and requests, send notifications you have allowed, prevent fraud and improve the service. We do not sell your data.',
   'legal.privacy.s4.title': '4. Notifications',
   'legal.privacy.s4.body':
-      'You choose which alerts you receive in Settings → Notifications. Updates about your own requests and donations are always sent.',
+      'You choose which alerts you receive in Settings → Notifications. Turning off "Push notifications" stops every push alert except incoming voice calls; updates still appear in your in-app notification inbox. If you have no device signed in, urgent SOS alerts may be sent by SMS instead (section 9).',
   'legal.privacy.s5.title': '5. Your choices',
   'legal.privacy.s5.body':
       'You can turn off location sharing, stop being available, download all your data as a file, or permanently delete your account from Settings.',
@@ -284,4 +287,7 @@ const Map<String, String> enStrings = {
   ...enAdmin,
   ...enServerErrors,
   ...enEnums,
+  ...enScheduling,
+  ...enChatCalls,
+  ...enLegal,
 };

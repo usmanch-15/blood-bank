@@ -22,6 +22,7 @@ import 'donor_navigation.dart';
 import 'donor_profile_screen.dart';
 import 'eligibility_status_screen.dart';
 import 'rewards_screen.dart';
+import 'schedule_donation_screen.dart' show UpcomingAppointmentCard;
 import 'widgets/awareness_banners.dart';
 import 'widgets/donor_widgets.dart';
 
@@ -369,6 +370,7 @@ class _HomeTabState extends State<_HomeTab> {
           ),
           const SizedBox(height: 12),
 
+          UpcomingAppointmentCard(uid: user.uid),
           _NextStepCard(stream: _commitments, onOpenHub: widget.onOpenTab),
           _InvitesPreview(stream: _invites, onOpenTab: widget.onOpenTab),
 

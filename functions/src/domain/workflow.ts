@@ -108,3 +108,24 @@ export function normalizePhone(raw: unknown): string | null {
   if (/^\+923\d{9}$/.test(s)) return s;
   return null;
 }
+
+/**
+ * Spec 6.5 safety: closed, expired (status or past requiredBy) and
+ * under-review / rejected / flagged requests cannot be accepted, progressed
+ * (agree / ready), invited to or confirmed. Returns the user-facing reason,
+ * or null when the request is actionable.
+ */
+export function requestBlocker(
+  req: { status?: unknown; reviewStatus?: unknown; requiredBy?: Date | null },
+  now: Date = new Date(),
+): string | null {
+  if (!isOpenStatus(req.status)) return 'This request is no longer open.';
+  if (req.requiredBy && now.getTime() > req.requiredBy.getTime()) return 'This request has expired.';
+  if (!isVisibleReview(req.reviewStatus)) return 'This request is still being reviewed.';
+  return null;
+}
+
+/** Status for an owner-closed request (spec 5.2 step 7). */
+export function statusAfterOwnerClose(unitsFulfilled: number): 'fulfilled' | 'cancelled' {
+  return unitsFulfilled >= 1 ? 'fulfilled' : 'cancelled';
+}

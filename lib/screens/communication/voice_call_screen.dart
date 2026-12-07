@@ -189,6 +189,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   /// Localised [callEndedText] (same cases, same meaning).
   String _endedText(AppLocalizations l, CallSessionModel s) {
     final out = s.isOutgoing(_me);
+    final reason = callEndReasonKey(s.endReason);
+    if (reason != null) return l.t(reason);
     switch (s.status) {
       case CallStatus.rejected:
         return out

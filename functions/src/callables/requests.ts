@@ -15,6 +15,7 @@ import {
 } from '../lib/guard';
 import { checkRateLimit, normalizePhone } from '../domain/workflow';
 import { URGENCIES } from '../domain/ranking';
+import { isInPakistan, OUTSIDE_PAKISTAN } from '../domain/geo';
 
 const opts = { region: REGION };
 
@@ -87,6 +88,7 @@ export const createBloodRequest = onCall(opts, async (req) => {
     if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
       throw bad('hospitalLng must be a number between -180 and 180.');
     }
+    if (!isInPakistan(lat, lng)) throw bad(OUTSIDE_PAKISTAN);
     location = { hospitalLat: lat, hospitalLng: lng };
   }
   const nowMs = Date.now();

@@ -13,20 +13,20 @@ import {
   bad,
 } from '../lib/guard';
 import { notifyInTx } from '../lib/notify';
-import { toPlain } from '../lib/serialize';
 import { canDonateTo, isCompatible } from '../domain/compatibility';
 import { daysUntilEligible, isEligible, toDate } from '../domain/eligibility';
-import { distanceOrNull, roundCoordinate } from '../domain/geo';
-import { parseUrgency, rank, round2, score } from '../domain/ranking';
+import { distanceOrNull, isInPakistan, roundCoordinate, MAX_RADIUS_KM, MIN_RADIUS_KM, OUTSIDE_PAKISTAN } from '../domain/geo';
+import { parseUrgency, rank } from '../domain/ranking';
 import { decodeCursor, paginate } from '../domain/cursor';
+import { approxDistanceKm, areaOf } from './requestPreview';
+import { isReplaceableDonation, writeAcceptedDonation } from '../services/matching';
 import {
   ACTIVE_COMMITMENT_STATUSES,
   OPEN_REQUEST_STATUSES,
   isActiveCommitment,
   isDiscoverable,
-  isOpenStatus,
-  isVisibleReview,
   nextCommitmentStatus,
+  requestBlocker,
   statusAfterRelease,
   CommitmentAction,
 } from '../domain/workflow';
@@ -54,12 +54,13 @@ export const acceptRequest = onCall(opts, async (req) => {
     const userRef = col.users().doc(uid);
     const reqRef = col.request(requestId);
     const myRef = col.commitment(requestId, uid);
-    const [userSnap, reqSnap, mySnap, inviteSnap, notReadySnap] = await Promise.all([
+    const [userSnap, reqSnap, mySnap, inviteSnap, notReadySnap, donationSnap] = await Promise.all([
       tx.get(userRef),
       tx.get(reqRef),
       tx.get(myRef),
       tx.get(col.invite(requestId, uid)),
       tx.get(col.notReady(requestId, uid)),
+      tx.get(col.donation(requestId, uid)),
     ]);
     const user = userSnap.data()!;
     const r = requireRequest(reqSnap);
@@ -86,14 +87,8 @@ export const acceptRequest = onCall(opts, async (req) => {
         `You can donate again in ${daysUntilEligible(last)} day(s) (90-day rule).`,
       );
     }
-    if (!isOpenStatus(r.status)) throw new HttpsError('failed-precondition', 'This request is no longer open.');
-    if (!isVisibleReview(r.reviewStatus)) {
-      throw new HttpsError('failed-precondition', 'This request is still being reviewed.');
-    }
-    const requiredBy = toDate(r.requiredBy);
-    if (requiredBy && requiredBy.getTime() < Date.now()) {
-      throw new HttpsError('failed-precondition', 'This request has expired.');
-    }
+    const blocked = requestBlocker({ status: r.status, reviewStatus: r.reviewStatus, requiredBy: toDate(r.requiredBy) });
+    if (blocked) throw new HttpsError('failed-precondition', blocked);
     if (mySnap.exists) {
       const s = mySnap.get('status');
       if (isActiveCommitment(s)) throw new HttpsError('failed-precondition', 'You have already accepted this request.');
@@ -132,6 +127,10 @@ export const acceptRequest = onCall(opts, async (req) => {
       updatedAt: now,
     });
     tx.update(userRef, { activeCommitmentRequestId: requestId });
+    // Spec 6.5: donation record starts as `accepted` (no points yet).
+    if (!donationSnap.exists || isReplaceableDonation(donationSnap.get('status'))) {
+      writeAcceptedDonation(tx, requestId, uid, user, r);
+    }
     tx.update(reqRef, { status: r.unitsFulfilled > 0 ? 'partially_fulfilled' : 'accepted', updatedAt: now });
     if (inviteSnap.exists && inviteSnap.get('status') === 'pending') {
       tx.update(inviteSnap.ref, { status: 'accepted', updatedAt: now });
@@ -153,16 +152,41 @@ export const declineRequest = onCall(opts, async (req) => {
   const p = payload(req.data, ['requestId']);
   const requestId = reqId(p, 'requestId');
   await db.runTransaction(async (tx) => {
-    const [reqSnap, inviteSnap] = await Promise.all([
+    const cRef = col.commitment(requestId, caller.uid);
+    const [reqSnap, inviteSnap, cSnap] = await Promise.all([
       tx.get(col.request(requestId)),
       tx.get(col.invite(requestId, caller.uid)),
+      tx.get(cRef),
     ]);
     const r = requireRequest(reqSnap);
     if (r.requesterId === caller.uid) throw new HttpsError('failed-precondition', 'You cannot decline your own request.');
+    const current = cSnap.exists ? cSnap.get('status') : null;
+    if (isActiveCommitment(current)) {
+      throw new HttpsError('failed-precondition', 'You have already accepted this request. Withdraw instead.');
+    }
     const now = FieldValue.serverTimestamp();
     tx.set(col.decline(requestId, caller.uid), { donorId: caller.uid, requestId, createdAt: now });
     if (inviteSnap.exists && inviteSnap.get('status') === 'pending') {
       tx.update(inviteSnap.ref, { status: 'declined', updatedAt: now });
+    }
+    // Spec 6.5: an invited donor's decline is a `declined` commitment the
+    // requester sees. Uninvited declines stay private (declines/{uid} only).
+    if (inviteSnap.exists && (current === null || current === 'declined' || current === 'withdrawn')) {
+      tx.set(cRef, {
+        requestId,
+        requesterId: r.requesterId,
+        donorId: caller.uid,
+        donorName: caller.user.name ?? '',
+        donorBloodGroup: caller.user.bloodGroup ?? '',
+        status: 'declined',
+        declinedAt: now,
+        acceptedAt: cSnap.exists ? (cSnap.get('acceptedAt') ?? null) : null,
+        agreedAt: null,
+        readyAt: null,
+        completedAt: null,
+        updatedAt: now,
+      });
+      tx.create(col.events(requestId).doc(), { type: 'declined', actorId: caller.uid, createdAt: now });
     }
   });
   return {};
@@ -196,8 +220,9 @@ export const updateCommitment = onCall(opts, async (req) => {
             : 'This commitment is no longer active.';
       throw new HttpsError('failed-precondition', why);
     }
-    if (action !== 'withdraw' && !isOpenStatus(r.status)) {
-      throw new HttpsError('failed-precondition', 'This request is no longer open.');
+    if (action !== 'withdraw') {
+      const blocked = requestBlocker({ status: r.status, reviewStatus: r.reviewStatus, requiredBy: toDate(r.requiredBy) });
+      if (blocked) throw new HttpsError('failed-precondition', blocked);
     }
     const active = action === 'withdraw' ? await activeCommitments(tx, requestId) : null;
 
@@ -242,11 +267,62 @@ export const updateCommitment = onCall(opts, async (req) => {
 const MAX_CANDIDATES = 1000;
 const UNKNOWN_DISTANCE_KM = 1000;
 
+/** Keys a discoverRequests row may contain (no patient / requester details). */
+export const DISCOVER_KEYS = [
+  'id',
+  'bloodGroup',
+  'urgency',
+  'unitsNeeded',
+  'unitsFulfilled',
+  'unitsRemaining',
+  'hospitalName',
+  'hospitalCity',
+  'hospitalLat',
+  'hospitalLng',
+  'distanceKm',
+  'requiredBy',
+  'createdAt',
+  'isSos',
+  'status',
+] as const;
+
+const isoOf = (v: unknown): string | null => {
+  const d = toDate(v);
+  return d ? d.toISOString() : null;
+};
+
+/** Pure redaction for one discovered request (spec 5.1 step 5). */
+export function redactDiscovered(id: string, r: DocumentData, km: number | null): Record<string, unknown> {
+  const unitsNeeded = Number(r.unitsNeeded) || 1;
+  const unitsFulfilled = Number(r.unitsFulfilled) || 0;
+  const out: Record<string, unknown> = {
+    id,
+    bloodGroup: typeof r.bloodGroup === 'string' ? r.bloodGroup : null,
+    urgency: typeof r.urgency === 'string' ? r.urgency : 'normal',
+    unitsNeeded,
+    unitsFulfilled,
+    unitsRemaining: Math.max(0, unitsNeeded - unitsFulfilled),
+    hospitalName: typeof r.hospitalName === 'string' ? r.hospitalName : '',
+    hospitalCity: areaOf(r),
+    distanceKm: approxDistanceKm(km),
+    requiredBy: isoOf(r.requiredBy),
+    createdAt: isoOf(r.createdAt),
+    isSos: r.isSos === true,
+    status: typeof r.status === 'string' ? r.status : 'pending',
+  };
+  if (typeof r.hospitalLat === 'number' && typeof r.hospitalLng === 'number') {
+    out.hospitalLat = roundCoordinate(r.hospitalLat);
+    out.hospitalLng = roundCoordinate(r.hospitalLng);
+  }
+  return out;
+}
+
 export const discoverRequests = onCall(opts, async (req) => {
   const caller = await requireActiveCaller(req);
   const p = payload(req.data, ['lat', 'lng', 'radiusKm', 'urgency', 'cursor', 'limit']);
   const { lat, lng } = reqLatLng(p);
-  const radiusKm = reqNumber(p, 'radiusKm', 5, 1000);
+  if (!isInPakistan(lat, lng)) throw bad(OUTSIDE_PAKISTAN);
+  const radiusKm = reqNumber(p, 'radiusKm', MIN_RADIUS_KM, MAX_RADIUS_KM);
   const urgency = optUrgency(p, 'urgency');
   const limit = optInt(p, 'limit', 1, 50, 20);
   let offset = 0;
@@ -289,6 +365,8 @@ export const discoverRequests = onCall(opts, async (req) => {
   for (const d of candidates) {
     if (declined.has(d.id)) continue;
     const r = d.data();
+    // Hospitals outside Pakistan are never matched (spec 6.4).
+    if (r.hospitalLat != null && !isInPakistan(r.hospitalLat, r.hospitalLng)) continue;
     const km = distanceOrNull(lat, lng, r.hospitalLat, r.hospitalLng);
     if (km !== null && km > radiusKm) continue; // unknown location is kept (as in Dart)
     rows.push({ id: d.id, data: r, km });
@@ -300,15 +378,7 @@ export const discoverRequests = onCall(opts, async (req) => {
   );
   const { page, nextCursor } = paginate(ranked, offset, limit);
   return {
-    requests: page.map((x) => {
-      const out = toPlain(x.data) as Record<string, unknown>;
-      if (typeof x.data.hospitalLat === 'number') out.hospitalLat = roundCoordinate(x.data.hospitalLat);
-      if (typeof x.data.hospitalLng === 'number') out.hospitalLng = roundCoordinate(x.data.hospitalLng);
-      out.id = x.id;
-      out.distanceKm = x.km === null ? null : round2(x.km);
-      out.score = round2(score(parseUrgency(x.data.urgency), x.km ?? UNKNOWN_DISTANCE_KM));
-      return out;
-    }),
+    requests: page.map((x) => redactDiscovered(x.id, x.data, x.km)),
     nextCursor,
   };
 });

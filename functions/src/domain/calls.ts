@@ -166,3 +166,35 @@ export function callPairCheck(args: {
   }
   return { ok: true, donorId };
 }
+
+/** Why the server ended a live call (callSessions.endReason). */
+export const CALL_END_REASONS = ['request_closed', 'chat_closed', 'blocked'] as const;
+export type CallEndReason = (typeof CALL_END_REASONS)[number];
+
+/**
+ * The update that force-ends a live call because the request or the chat
+ * closed (or someone blocked). Null when the call is no longer live.
+ * Status is `ended` for both ringing and connected calls; no missed-call
+ * notice is sent (the call screen shows [reason]).
+ */
+export function forceEndUpdate(
+  c: CallLike,
+  nowMs: number,
+  reason: CallEndReason,
+): { status: 'ended'; endReason: CallEndReason; durationSec: number } | null {
+  if (!(LIVE_CALL_STATUSES as readonly unknown[]).includes(c.status)) return null;
+  const durationSec = c.status === 'accepted' ? callDurationSec(c.acceptedAtMs, nowMs) : 0;
+  return { status: 'ended', endReason: reason, durationSec };
+}
+
+/** Which reason (if any) a conversation change gives to end its calls. */
+export function conversationEndReason(
+  before: { closed?: unknown; blockedBy?: unknown } | undefined,
+  after: { closed?: unknown; blockedBy?: unknown } | undefined,
+): CallEndReason | null {
+  if (!after) return null;
+  const nb = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+  if (after.closed === true && before?.closed !== true) return 'chat_closed';
+  if (nb(after.blockedBy) > 0 && nb(before?.blockedBy) === 0) return 'blocked';
+  return null;
+}

@@ -22,6 +22,15 @@ enum NotificationDestination {
   /// CallHistoryScreen (missed calls, v4).
   calls,
 
+  /// MyReportsScreen (`report_update`).
+  reports,
+
+  /// Verification upload / status screen (`verification_update`).
+  verification,
+
+  /// RewardsScreen (`redemption_update`).
+  rewards,
+
   /// Nothing to open (e.g. admin broadcast) — just mark read.
   none,
 }
@@ -80,7 +89,8 @@ NotificationTarget notificationTargetFor(
       requestId: requestId,
     );
   }
-  if (t == 'sos_alert' || t == 'sos') {
+  // sos_update: owner progress ("SOS sent — N donors alerted").
+  if (t == 'sos_alert' || t == 'sos' || t == 'sos_update') {
     if (sosId != null) {
       return NotificationTarget(
         NotificationDestination.sos,
@@ -89,8 +99,19 @@ NotificationTarget notificationTargetFor(
       );
     }
   }
-  if (t == 'eligible_again' || t == 'eligibility') {
+  if (t == 'eligible_again' ||
+      t == 'eligibility' ||
+      t == 'appointment_reminder') {
     return const NotificationTarget(NotificationDestination.eligibility);
+  }
+  if (t == 'report_update') {
+    return const NotificationTarget(NotificationDestination.reports);
+  }
+  if (t == 'verification_update') {
+    return const NotificationTarget(NotificationDestination.verification);
+  }
+  if (t == 'redemption_update') {
+    return const NotificationTarget(NotificationDestination.rewards);
   }
   if (requestId != null) {
     return NotificationTarget(

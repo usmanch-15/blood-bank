@@ -15,7 +15,9 @@ import '../requests/request_tracking_logic.dart';
 import '../requests/request_tracking_screen.dart';
 import '../settings/settings_screen.dart';
 import 'blood_request_form_screen.dart';
+import 'receiver_logic.dart';
 import 'sos_emergency_screen.dart';
+import 'sos_status_screen.dart';
 
 /// Receiver home with tabs: Home, Requests, Donors (map), Settings.
 class ReceiverDashboardScreen extends StatefulWidget {
@@ -59,6 +61,9 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
 
   void _openSos() => Navigator.of(context)
       .push(MaterialPageRoute(builder: (_) => const SosEmergencyScreen()));
+
+  void _openSosStatus(String id) => Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => SosStatusScreen(sosId: id, requestId: id)));
 
   void _openRequest(String id) => Navigator.of(context)
       .push(MaterialPageRoute(builder: (_) => RequestTrackingScreen(requestId: id)));
@@ -149,6 +154,35 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
           },
         ),
         const SizedBox(height: 16),
+        // Active SOS: lets the receiver get back to the SOS status screen.
+        StreamBuilder<List<BloodRequestModel>>(
+          stream: _myRequests,
+          builder: (context, snap) {
+            final active = activeSosRequests(snap.data ?? const []);
+            final l = context.l10n;
+            return Column(
+              children: [
+                for (final r in active)
+                  Card(
+                    color: AppColors.warning,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: ListTile(
+                      leading: const Icon(Icons.sos, color: Colors.black87, size: 32),
+                      title: Text(l.t('rx.sosActiveTitle'),
+                          style: const TextStyle(
+                              color: Colors.black87, fontWeight: FontWeight.bold)),
+                      subtitle: Text(
+                          l.t('rx.sosActiveBody',
+                              {'group': r.bloodGroup, 'hospital': r.hospitalName}),
+                          style: const TextStyle(color: Colors.black87)),
+                      trailing: const Icon(Icons.chevron_right, color: Colors.black87),
+                      onTap: () => _openSosStatus(r.id),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
         Card(
           color: AppColors.primaryDarkRed,
           child: InkWell(

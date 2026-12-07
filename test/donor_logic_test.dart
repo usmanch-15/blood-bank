@@ -49,6 +49,34 @@ void main() {
       final d = DiscoveredRequest.fromMap({'requestId': 'x', 'bloodGroup': 'A-'});
       expect(d.request.id, 'x');
       expect(d.distanceKm, isNull);
+      expect(d.hospitalCity, isNull);
+    });
+    test('redacted preview: drops patient/requester details, keeps city', () {
+      final d = DiscoveredRequest.fromMap({
+        'id': 'r2',
+        'bloodGroup': 'B+',
+        'hospitalName': 'Mayo',
+        'hospitalCity': 'Lahore',
+        'unitsRemaining': 1,
+        'isSos': true,
+        // A stale or modified server must not leak these into the UI.
+        'patientName': 'Ali',
+        'patientAge': 40,
+        'patientGender': 'Male',
+        'notes': 'ward 3',
+        'hospitalAddress': 'Jail Road',
+        'requesterName': 'Ayesha',
+        'requesterId': 'u1',
+      });
+      expect(d.hospitalCity, 'Lahore');
+      expect(d.request.isSos, isTrue);
+      expect(d.request.patientName, isEmpty);
+      expect(d.request.patientAge, 0);
+      expect(d.request.patientGender, isEmpty);
+      expect(d.request.notes, isNull);
+      expect(d.request.hospitalAddress, isEmpty);
+      expect(d.request.requesterName, isEmpty);
+      expect(d.request.requesterId, isEmpty);
     });
   });
 
@@ -117,6 +145,8 @@ void main() {
 
   test('discovery filters match the contract', () {
     expect(discoveryRadiiKm.first, 5);
+    expect(discoveryRadiiKm.last, 1000);
+    expect(discoveryRadiiKm, [5, 10, 25, 50, 100, 250, 500, 1000]);
     expect(discoveryUrgencyFilters['All'], isNull);
     expect(discoveryUrgencyFilters.values.whereType<String>(),
         everyElement(isIn(Urgency.values.map((u) => u.value))));

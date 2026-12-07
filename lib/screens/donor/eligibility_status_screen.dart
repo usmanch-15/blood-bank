@@ -7,11 +7,14 @@ import '../../l10n/app_localizations.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
 import '../../utils/eligibility_checker.dart';
+import 'schedule_donation_screen.dart';
 import 'widgets/donor_widgets.dart';
 
-/// Shows whether the donor may donate again (90-day rule, UTC days) and an
-/// honest self-check. Nothing here is stored; hospital staff make the final
-/// medical decision.
+/// Shows whether the donor may donate again (90-day rule, UTC days), the
+/// donor's upcoming donation appointments with a "Schedule donation" button
+/// (ScheduleDonationScreen), and an honest self-check. The checklist here is
+/// not stored; age and weight are declared when booking. Hospital staff make
+/// the final medical decision.
 class EligibilityStatusScreen extends StatefulWidget {
   const EligibilityStatusScreen({super.key});
 
@@ -38,7 +41,9 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
       appBar: AppBar(title: Text(l.t('eligibility.title'))),
       body: _stream == null
           ? EmptyState(
-              icon: Icons.lock_outline, title: l.t('donor.signInAgain'))
+              icon: Icons.lock_outline,
+              title: l.t('donor.signInAgain'),
+            )
           : StreamBuilder<UserModel?>(
               stream: _stream,
               builder: (context, snap) {
@@ -55,9 +60,10 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                 final user = snap.data;
                 if (user == null) {
                   return EmptyState(
-                      icon: Icons.person_off,
-                      title: l.t('donor.profileNotFound'),
-                      message: l.t('donor.profileNotFound.body'));
+                    icon: Icons.person_off,
+                    title: l.t('donor.profileNotFound'),
+                    message: l.t('donor.profileNotFound.body'),
+                  );
                 }
                 return _body(user);
               },
@@ -92,8 +98,11 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
             child: Column(
               children: [
                 ExcludeSemantics(
-                  child: Icon(eligible ? Icons.check_circle : Icons.hourglass_top,
-                      size: 56, color: color),
+                  child: Icon(
+                    eligible ? Icons.check_circle : Icons.hourglass_top,
+                    size: 56,
+                    color: color,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -102,15 +111,19 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                       : l.tp('eligibility.waitDays', daysLeft),
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.readableOn(
-                          color, Theme.of(context).brightness)),
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.readableOn(
+                      color,
+                      Theme.of(context).brightness,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  l.t(eligible ? 'eligibility.passed' : 'eligibility.gap',
-                      {'days': EligibilityChecker.intervalDays}),
+                  l.t(eligible ? 'eligibility.passed' : 'eligibility.gap', {
+                    'days': EligibilityChecker.intervalDays,
+                  }),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
@@ -133,14 +146,20 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
               ListTile(
                 leading: const Icon(Icons.history),
                 title: Text(l.t('eligibility.last')),
-                subtitle: Text(last == null ? l.t('eligibility.noDonation') : df.format(last.toLocal())),
+                subtitle: Text(
+                  last == null
+                      ? l.t('eligibility.noDonation')
+                      : df.format(last.toLocal()),
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.event_available),
                 title: Text(l.t('eligibility.next')),
-                subtitle: Text(next == null
-                    ? l.t('eligibility.now')
-                    : '${df.format(next)} (UTC)${eligible ? '' : ' · ${l.tp('eligibility.daysToWait', daysLeft)}'}'),
+                subtitle: Text(
+                  next == null
+                      ? l.t('eligibility.now')
+                      : '${df.format(next)} (UTC)${eligible ? '' : ' · ${l.tp('eligibility.daysToWait', daysLeft)}'}',
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.bloodtype),
@@ -151,12 +170,18 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        Text(l.t('eligibility.selfCheck'),
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        AppointmentsSection(uid: user.uid, lastDonationDate: last),
+        const SizedBox(height: 16),
+        Text(
+          l.t('eligibility.selfCheck'),
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 4),
         Text(
           l.t('eligibility.selfCheck.hint'),
-          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
         CheckboxListTile(
           value: _age,
@@ -184,8 +209,11 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
             child: Text(
               l.t('eligibility.looksGood'),
               style: TextStyle(
-                  color: AppColors.readableOn(
-                      AppColors.success, Theme.of(context).brightness)),
+                color: AppColors.readableOn(
+                  AppColors.success,
+                  Theme.of(context).brightness,
+                ),
+              ),
             ),
           ),
         const SizedBox(height: 8),
@@ -200,9 +228,7 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
             children: [
               const Icon(Icons.medical_information, color: AppColors.info),
               const SizedBox(width: 8),
-              Expanded(
-                child: Text(l.t('eligibility.disclaimer')),
-              ),
+              Expanded(child: Text(l.t('eligibility.disclaimer'))),
             ],
           ),
         ),

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
@@ -7,11 +9,58 @@ import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../firebase_options.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/call_session_model.dart';
 import '../../services/locale_controller.dart';
 import '../../services/call_service.dart';
+import '../../services/platform_hardening.dart';
 import 'voice_call_screen.dart';
+
+/// System call UI events while the app is in the background or was killed
+/// (flutter_callkit_incoming starts a headless engine). Decline must reach
+/// the server, otherwise the caller keeps ringing for 45 s and then sees
+/// "No answer" instead of "Declined".
+@pragma('vm:entry-point')
+Future<void> callKitBackgroundHandler(CallEvent event) async {
+  if (event is! CallEventActionCallDecline) return;
+  final callId = event.callKitParams.id;
+  if (callId.isEmpty) return;
+  try {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform);
+    }
+    // App Check token for the callable (harmless when not enforced).
+    try {
+      await PlatformHardening.init();
+    } catch (_) {}
+    // The signed-in user is restored from disk asynchronously.
+    final user = FirebaseAuth.instance.currentUser ??
+        await FirebaseAuth.instance
+            .authStateChanges()
+            .firstWhere((u) => u != null)
+            .timeout(const Duration(seconds: 5));
+    if (user == null) return;
+    await CallService().reject(callId);
+  } catch (e) {
+    debugPrint('callKitBackgroundHandler: decline not sent ($e)');
+  }
+}
+
+/// Whether to show the "allow full-screen calls" explanation: only when the
+/// system says full-screen intents are not allowed (Android 14+), and at most
+/// once every [every] so "Not now" is respected.
+bool shouldPromptFullScreenIntent({
+  required bool canUse,
+  required DateTime now,
+  DateTime? lastPrompt,
+  Duration every = const Duration(days: 14),
+}) {
+  if (canUse) return false;
+  if (lastPrompt == null) return true;
+  return now.difference(lastPrompt) >= every;
+}
 
 /// The saved app language, readable without a BuildContext (the FCM
 /// background isolate). Falls back to English.
@@ -49,8 +98,11 @@ Future<void> showIncomingCallKit(Map<String, dynamic> data) async {
           : l.t('call.bloodRequest', {'group': call.requestBloodGroup}),
       type: 0, // audio
       duration: remaining,
+      // The server's `missed_call` notification is the single missed-call
+      // notice (it also covers declined-elsewhere and no-device cases), so
+      // CallKit's own missed-call notification is off (no duplicates).
       missedCallNotification: NotificationParams(
-        showNotification: true,
+        showNotification: false,
         isShowCallback: false,
         subtitle: l.t('call.missed'),
       ),
@@ -117,7 +169,62 @@ class IncomingCallHandler {
     } catch (e) {
       debugPrint('IncomingCallHandler: events unavailable ($e)');
     }
+    unawaited(FlutterCallkitIncoming.onBackgroundMessage(callKitBackgroundHandler)
+        .catchError((Object e) {
+      debugPrint('IncomingCallHandler: background handler not set ($e)');
+    }));
     unawaited(_openAcceptedOnLaunch());
+  }
+
+  static const String _fsiPromptKey = 'callkit.fsiPromptedAt';
+
+  /// Android 14+: full-screen incoming calls need the "full-screen
+  /// notifications" special access. When missing, explains why and opens the
+  /// system settings page (flutter_callkit_incoming). Call after the
+  /// notification permission was requested.
+  Future<void> ensureFullScreenIntent() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final canUse = await FlutterCallkitIncoming.canUseFullScreenIntent();
+      final prefs = await SharedPreferences.getInstance();
+      final lastMs = prefs.getInt(_fsiPromptKey);
+      final now = DateTime.now();
+      if (!shouldPromptFullScreenIntent(
+        canUse: canUse,
+        now: now,
+        lastPrompt: lastMs == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(lastMs),
+      )) {
+        return;
+      }
+      if (_nav?.currentContext == null) return;
+      await prefs.setInt(_fsiPromptKey, now.millisecondsSinceEpoch);
+      final ctx = _nav?.currentContext;
+      if (ctx == null || !ctx.mounted) return;
+      final l = AppLocalizations.of(ctx);
+      final open = await showDialog<bool>(
+        context: ctx,
+        builder: (d) => AlertDialog(
+          icon: const Icon(Icons.phone_in_talk_outlined),
+          title: Text(l.t('call.fsi.title')),
+          content: Text(l.t('call.fsi.body')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: Text(l.t('call.fsi.later')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: Text(l.t('call.fsi.open')),
+            ),
+          ],
+        ),
+      );
+      if (open == true) await FlutterCallkitIncoming.requestFullIntentPermission();
+    } catch (e) {
+      debugPrint('IncomingCallHandler: full-screen intent check failed ($e)');
+    }
   }
 
   void _onEvent(CallEvent? event) {

@@ -5,6 +5,7 @@ import { requireActiveCaller, payload, reqId, reqEnum, reqString } from '../lib/
 import { notifyInTx } from '../lib/notify';
 import { releaseActiveCommitments } from '../services/commitments';
 import { closeSos } from './sos';
+import { isOpenStatus } from '../domain/workflow';
 
 const DECISIONS = ['approve', 'reject', 'flag', 'clarification'] as const;
 type Decision = (typeof DECISIONS)[number];
@@ -35,6 +36,10 @@ export const reviewEmergencyRequest = onCall({ region: REGION }, async (req) => 
     const snap = await tx.get(col.request(requestId));
     if (!snap.exists) throw new HttpsError('not-found', 'This request no longer exists.');
     const r = snap.data()!;
+    // REAUDIT B3: a closed / expired request cannot be approved (no re-broadcast).
+    if (decision === 'approve' && !isOpenStatus(r.status)) {
+      throw new HttpsError('failed-precondition', 'This request is no longer open.');
+    }
     const now = FieldValue.serverTimestamp();
     tx.update(snap.ref, {
       reviewStatus,

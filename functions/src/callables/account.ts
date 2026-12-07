@@ -3,9 +3,8 @@
  * See docs/DATA_CONTRACT.md "v3 — Account & settings".
  */
 import { onCall, HttpsError, CallableRequest } from 'firebase-functions/v2/https';
-import { FieldValue, DocumentData, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { FieldValue, DocumentData } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
-import { getStorage } from 'firebase-admin/storage';
 import { logger } from 'firebase-functions/v2';
 import { col, db, REGION } from '../lib/admin';
 import { payload, bad } from '../lib/guard';
@@ -13,11 +12,12 @@ import { toPlain } from '../lib/serialize';
 import { notifyInTx } from '../lib/notify';
 import { isActiveCommitment, isOpenStatus, statusAfterRelease, ACTIVE_COMMITMENT_STATUSES } from '../domain/workflow';
 import { releaseActiveCommitments } from '../services/commitments';
+import { DELETED_USER_NAME, purgeUserData } from '../services/accountCleanup';
 
 const opts = { region: REGION };
 
 /** Name written over `requesterName` on a deleted user's requests. */
-export const DELETED_USER_NAME = 'Deleted user';
+export { DELETED_USER_NAME };
 
 /** Deleting requires a sign-in (or re-authentication) within this window. */
 export const RECENT_LOGIN_SECONDS = 15 * 60;
@@ -36,22 +36,16 @@ export function isRecentLogin(authTimeSec: unknown, nowMs: number, maxAgeSec = R
   return nowMs / 1000 - authTimeSec <= maxAgeSec;
 }
 
-async function deleteQuery(docs: QueryDocumentSnapshot[]): Promise<void> {
-  for (let i = 0; i < docs.length; i += 400) {
-    const batch = db.batch();
-    for (const d of docs.slice(i, i + 400)) batch.delete(d.ref);
-    await batch.commit();
-  }
-}
-
 // ------------------------------------------------------------ deleteAccount
 /**
  * Payload {confirm: 'DELETE'}. Requires a recent sign-in (client re-auths).
  * - Withdraws the caller's active donor commitments (requesters notified).
  * - Their requests: requesterName → "Deleted user", contact details deleted,
  *   open requests cancelled (donors released), active SOS resolved.
- * - Deletes users/{uid}, private/contact, devices/{uid}, own notifications,
- *   profile photos; writes an audit log; deletes the Auth user last.
+ * - purgeUserData: chats closed + anonymised, verification evidence (docs +
+ *   Storage verification/{uid}/), public_profiles, live_locations, devices,
+ *   notifications, private/contact, users/{uid}, Storage users/{uid}/;
+ *   writes an audit log; deletes the Auth user last.
  * Donations, commitments and misuse reports are kept (other users' records).
  */
 export const deleteAccount = onCall(opts, async (req) => {
@@ -127,24 +121,11 @@ export const deleteAccount = onCall(opts, async (req) => {
     await s.ref.update({ status: 'resolved', resolvedAt: now, updatedAt: now });
   }
 
-  // 2b. Chats: anonymise the deleted user's name and close their conversations.
-  const convs = await db.collection('conversations').where('participants', 'array-contains', uid).get();
-  for (const c of convs.docs) {
-    await c.ref.update({
-      [`participantNames.${uid}`]: DELETED_USER_NAME,
-      closed: true,
-      closedReason: 'account_deleted',
-    });
-  }
-
-  // 3. Personal data.
-  const notifications = await col.notifications().where('userId', '==', uid).get();
-  await deleteQuery(notifications.docs);
-  const batch = db.batch();
-  batch.delete(col.users().doc(uid).collection('private').doc('contact'));
-  batch.delete(col.users().doc(uid));
-  batch.delete(col.device(uid));
-  batch.create(col.auditLogs().doc(), {
+  // 3. Personal data (shared with adminDeleteUser): chats closed and
+  // anonymised, verification evidence (docs + Storage), public profile,
+  // live locations, devices, notifications, contact, profile doc, photos.
+  const purged = await purgeUserData(uid);
+  await col.auditLogs().add({
     action: 'delete_account',
     actorId: uid,
     targetType: 'user',
@@ -153,17 +134,9 @@ export const deleteAccount = onCall(opts, async (req) => {
     requestsClosed: closed,
     commitmentsWithdrawn: withdrawn,
     sosResolved: sos.size,
+    ...purged,
     createdAt: FieldValue.serverTimestamp(),
   });
-  await batch.commit();
-
-  const emulatedWithoutStorage = process.env.FUNCTIONS_EMULATOR === 'true' && !process.env.FIREBASE_STORAGE_EMULATOR_HOST;
-  try {
-    if (!emulatedWithoutStorage) await getStorage().bucket().deleteFiles({ prefix: `users/${uid}/` });
-  } catch (e) {
-    // No bucket in the emulator / nothing uploaded. Not fatal.
-    logger.warn('deleteAccount: storage cleanup skipped', { uid, error: String(e) });
-  }
 
   try {
     await getAuth().deleteUser(uid);

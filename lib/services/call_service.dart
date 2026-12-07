@@ -132,15 +132,46 @@ Stream<List<CallSessionModel>> combineCallHistory(
   return controller.stream;
 }
 
+/// The audio commands the engine must run for the user's current mute /
+/// speaker choice. Pure (unit-tested): [CallEngine] applies it right before
+/// `joinChannel` and again on join success, so a choice made while the call
+/// was still ringing or connecting is never lost (B1: the UI must never say
+/// "muted" while the microphone is live).
+@immutable
+class CallAudioPlan {
+  const CallAudioPlan({required this.muteLocalAudio, required this.speakerphone});
+
+  /// `muteLocalAudioStream(muteLocalAudio)`.
+  final bool muteLocalAudio;
+
+  /// `setDefaultAudioRouteToSpeakerphone` before join,
+  /// `setEnableSpeakerphone` once joined.
+  final bool speakerphone;
+
+  factory CallAudioPlan.of({required bool muted, required bool speaker}) =>
+      CallAudioPlan(muteLocalAudio: muted, speakerphone: speaker);
+
+  @override
+  bool operator ==(Object other) =>
+      other is CallAudioPlan &&
+      other.muteLocalAudio == muteLocalAudio &&
+      other.speakerphone == speakerphone;
+
+  @override
+  int get hashCode => Object.hash(muteLocalAudio, speakerphone);
+}
+
 /// Thin wrapper around the Agora RTC engine for one audio call: mic
 /// permission, join with a server token, mute / speaker, token renewal and
 /// leave. Not unit-testable (native SDK); exercised on real devices only.
 class CallEngine extends ChangeNotifier {
   CallEngine({required this.callId, CallService? service})
-      : _service = service ?? CallService();
+      : _serviceOverride = service;
 
   final String callId;
-  final CallService _service;
+  final CallService? _serviceOverride;
+  // Lazy so the engine's pure state (mute / speaker) works without Firebase.
+  late final CallService _service = _serviceOverride ?? CallService();
   RtcEngine? _engine;
 
   bool joined = false;
@@ -194,6 +225,8 @@ class CallEngine extends ChangeNotifier {
         onJoinChannelSuccess: (_, _) {
           joined = true;
           _notify();
+          // Re-apply whatever the user chose while connecting.
+          unawaited(_applyAudio(joined: true));
         },
         onUserJoined: (_, _, _) {
           remoteJoined = true;
@@ -210,7 +243,7 @@ class CallEngine extends ChangeNotifier {
         onError: (err, msg) => debugPrint('Agora error $err $msg'),
       ));
       await engine.enableAudio();
-      await engine.setDefaultAudioRouteToSpeakerphone(false);
+      await _applyAudio(joined: false);
       await engine.joinChannel(
         token: t.token,
         channelId: t.channel,
@@ -241,16 +274,36 @@ class CallEngine extends ChangeNotifier {
     }
   }
 
+  CallAudioPlan get audioPlan => CallAudioPlan.of(muted: muted, speaker: speaker);
+
+  /// Applies [audioPlan] to the engine (no-op before the engine exists; the
+  /// plan is applied when it is created and again once joined).
+  Future<void> _applyAudio({required bool joined}) async {
+    final e = _engine;
+    if (e == null) return;
+    final plan = audioPlan;
+    try {
+      await e.muteLocalAudioStream(plan.muteLocalAudio);
+      if (joined) {
+        await e.setEnableSpeakerphone(plan.speakerphone);
+      } else {
+        await e.setDefaultAudioRouteToSpeakerphone(plan.speakerphone);
+      }
+    } catch (err) {
+      debugPrint('CallEngine: applying audio settings failed ($err)');
+    }
+  }
+
   Future<void> toggleMute() async {
     muted = !muted;
     _notify();
-    await _engine?.muteLocalAudioStream(muted);
+    await _applyAudio(joined: joined);
   }
 
   Future<void> toggleSpeaker() async {
     speaker = !speaker;
     _notify();
-    await _engine?.setEnableSpeakerphone(speaker);
+    await _applyAudio(joined: joined);
   }
 
   /// Leaves the channel and frees the engine. Safe to call twice.

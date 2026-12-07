@@ -21,15 +21,19 @@ import 'hospital_location_picker_screen.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/enum_labels.dart';
 
-/// Search radii offered on the map (km).
-const List<int> donorSearchRadiiKm = [5, 10, 25, 50];
+/// Search radii offered on the map (km): 5 km up to 1,000 km (spec 6.4).
+const List<int> donorSearchRadiiKm = [5, 10, 25, 50, 100, 250, 500, 1000];
 
 /// Rough zoom that fits a circle of [radiusKm] on a phone screen.
 double zoomForRadiusKm(num radiusKm) {
   if (radiusKm <= 5) return 12;
   if (radiusKm <= 10) return 11;
   if (radiusKm <= 25) return 9.8;
-  return 8.8;
+  if (radiusKm <= 50) return 8.8;
+  if (radiusKm <= 100) return 7.8;
+  if (radiusKm <= 250) return 6.5;
+  if (radiusKm <= 500) return 5.5;
+  return 4.8;
 }
 
 /// Donor returned by the `findDonors` callable (approximate location only).
@@ -120,7 +124,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
   String? _locationError;
   bool _locating = true;
 
-  int _radiusKm = 10;
+  int _radiusKm = donorSearchRadiiKm.first;
   String? _bloodGroup;
   String _urgency = 'normal';
   BloodRequestModel? _request;

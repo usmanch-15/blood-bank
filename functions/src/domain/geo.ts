@@ -35,3 +35,26 @@ export function distanceOrNull(lat1: unknown, lng1: unknown, lat2: unknown, lng2
   if (!isValidLatLng(lat1, lng1) || !isValidLatLng(lat2, lng2)) return null;
   return haversineKm(lat1 as number, lng1 as number, lat2 as number, lng2 as number);
 }
+
+/** Spec 6.4: discovery/matching starts at 5 km and can widen up to 1,000 km. */
+export const MIN_RADIUS_KM = 5;
+export const MAX_RADIUS_KM = 1000;
+
+/** Spec 6.4: matching is limited to Pakistan (simple bounding box). */
+export const PAKISTAN_BOUNDS = { minLat: 23.5, maxLat: 37.2, minLng: 60.8, maxLng: 77.9 } as const;
+
+export const OUTSIDE_PAKISTAN = 'Blood Connect works inside Pakistan only. Choose a location in Pakistan.';
+
+export function isInPakistan(lat: unknown, lng: unknown): boolean {
+  if (!isValidLatLng(lat, lng)) return false;
+  const b = PAKISTAN_BOUNDS;
+  const la = lat as number;
+  const ln = lng as number;
+  return la >= b.minLat && la <= b.maxLat && ln >= b.minLng && ln <= b.maxLng;
+}
+
+/** Clamps a requested radius into [MIN_RADIUS_KM, MAX_RADIUS_KM]. */
+export function clampRadiusKm(km: number): number {
+  if (!Number.isFinite(km)) return MIN_RADIUS_KM;
+  return Math.min(MAX_RADIUS_KM, Math.max(MIN_RADIUS_KM, km));
+}

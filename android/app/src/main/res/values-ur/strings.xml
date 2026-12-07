@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_sos_name">SOS ہنگامی الرٹس</string>
+    <string name="channel_sos_description">آپ کے قریب خون کی فوری درخواستیں۔ تیز آواز کے ساتھ اسکرین پر دکھائی جاتی ہیں۔</string>
+    <string name="channel_default_name">بلڈ کنیکٹ اپ ڈیٹس</string>
+    <string name="channel_default_description">درخواستیں، چیٹ پیغامات، مسڈ کالز اور عطیے کی اپ ڈیٹس۔</string>
+</resources>

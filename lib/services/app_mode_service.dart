@@ -23,12 +23,12 @@ AppMode? _modeFromValue(String? value) {
   return null;
 }
 
-/// Persists the donor/receiver mode and switches between dashboards.
+/// Persists the donor/receiver mode. "Switch mode" returns to the role
+/// selection screen (spec 4.4), where the user picks Donor or Receiver again.
 ///
 /// Usage from any screen (e.g. a "Switch mode" button in an AppBar):
 /// ```dart
-/// await AppModeService.switchMode(context); // toggles donor <-> receiver
-/// await AppModeService.switchMode(context, to: AppMode.receiver);
+/// await AppModeService.switchMode(context);
 /// ```
 class AppModeService {
   AppModeService._();
@@ -62,17 +62,17 @@ class AppModeService {
     await prefs.remove(_prefsKey);
   }
 
-  /// Saves [to] (or the opposite of the current mode) and replaces the whole
-  /// navigation stack with that mode's dashboard.
+  /// Route "Switch mode" leads to: the role selection screen (spec 4.4).
+  static const String switchModeRoute = '/role';
+
+  /// Spec 4.4: "Switch mode" goes back to the role selection screen instead
+  /// of jumping straight to the other dashboard. The whole navigation stack
+  /// is replaced; the saved mode is kept until the user picks again (so an
+  /// app restart still opens their last dashboard).
+  ///
+  /// [to] is accepted for call-site compatibility and is not used: the user
+  /// chooses on the role selection screen.
   static Future<void> switchMode(BuildContext context, {AppMode? to}) async {
-    final navigator = Navigator.of(context);
-    final target = to ?? ((await getMode())?.other ?? AppMode.donor);
-    try {
-      await setMode(target);
-    } catch (e) {
-      // Local mode is saved; the profile flag can be retried later.
-      debugPrint('AppModeService: profile flag update failed');
-    }
-    navigator.pushNamedAndRemoveUntil(target.route, (_) => false);
+    Navigator.of(context).pushNamedAndRemoveUntil(switchModeRoute, (_) => false);
   }
 }

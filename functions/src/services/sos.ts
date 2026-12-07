@@ -1,7 +1,8 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import { col } from '../lib/admin';
-import { notifyUsers } from '../lib/notify';
+import { notify, notifyUsers } from '../lib/notify';
+import { excludedDonorIds } from './matching';
 import { searchDonors } from './donorSearch';
 
 /** Cap so the sosRequests doc never grows unbounded. */
@@ -23,7 +24,7 @@ export async function alertSosDonors(sosId: string, radiusKm: number): Promise<n
         lng: s.lng,
         patientGroup: s.bloodGroup,
         radiusKm,
-        exclude: new Set([s.requesterId, ...already]),
+        exclude: new Set([s.requesterId, ...already, ...(await excludedDonorIds(s.requestId ?? sosId))]),
         max: room,
       })
     : [];
@@ -43,6 +44,14 @@ export async function alertSosDonors(sosId: string, radiusKm: number): Promise<n
     lastWidenedAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
     ...(ids.length ? { notifiedDonorIds: FieldValue.arrayUnion(...ids) } : {}),
+  });
+  // Spec 5.3 step 4: the owner sees each widening step (routes to SOS status).
+  const total = already.length + ids.length;
+  await notify(s.requesterId, {
+    title: 'SOS sent',
+    body: `SOS sent — ${total} donor(s) alerted within ${Math.round(radiusKm)} km.`,
+    type: 'sos_update',
+    data: { sosId, requestId: s.requestId ?? sosId, alerted: String(total), radiusKm: String(Math.round(radiusKm)) },
   });
   logger.info('sos alert step', { sosId, radiusKm, found: ids.length, sent: sent.length });
   return sent.length;

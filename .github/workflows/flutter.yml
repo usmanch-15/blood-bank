@@ -1,10 +1,11 @@
 name: Flutter CI
 
+# Every branch is checked on push; pull requests are checked against any base.
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "**" ]
   pull_request:
-    branches: [ "main" ]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -51,11 +52,13 @@ jobs:
         working-directory: firebase_tests
         run: npm install --no-audit --no-fund
 
-      - name: Run rules tests against emulators
-        run: >
-          npx --yes firebase-tools@latest emulators:exec
-          --only firestore,storage --project demo-bloodconnect
-          "node firebase_tests/rules.test.mjs"
+      # Runs EVERY firebase_tests/*.mjs suite (each uses its own project id,
+      # so they can share one emulator run). Fails if any suite fails.
+      - name: Run all rules suites against emulators
+        run: |
+          npx --yes firebase-tools@latest emulators:exec \
+            --only firestore,storage --project demo-bloodconnect \
+            'set -e; for f in firebase_tests/*.test.mjs; do echo "== $f"; node "$f"; done'
 
   functions:
     name: Cloud Functions (build, unit, emulator integration)

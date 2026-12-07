@@ -6,10 +6,13 @@ import { ref, uploadBytes, getBytes } from 'firebase/storage';
 import fs from 'fs';
 
 const root = process.argv[2] ?? new URL('..', import.meta.url).pathname;
+// Emulator hosts from `firebase emulators:exec` (defaults: firebase.json ports).
+const [FS_HOST, FS_PORT] = ((h) => [h[0], Number(h[1])])((process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':'));
+const [ST_HOST, ST_PORT] = ((h) => [h[0], Number(h[1])])((process.env.FIREBASE_STORAGE_EMULATOR_HOST ?? '127.0.0.1:9199').split(':'));
 const env = await initializeTestEnvironment({
   projectId: 'demo-bloodconnect',
-  firestore: { rules: fs.readFileSync(root + '/firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
-  storage: { rules: fs.readFileSync(root + '/storage.rules', 'utf8'), host: '127.0.0.1', port: 9199 },
+  firestore: { rules: fs.readFileSync(root + '/firestore.rules', 'utf8'), host: FS_HOST, port: FS_PORT },
+  storage: { rules: fs.readFileSync(root + '/storage.rules', 'utf8'), host: ST_HOST, port: ST_PORT },
 });
 await env.clearFirestore();
 let pass = 0, fail = 0;
@@ -77,7 +80,9 @@ await t('donor list all donations denied', assertFails(getDocs(query(collection(
 await t('admin list audit_logs ok', assertSucceeds(getDocs(query(collection(adm, 'audit_logs'), orderBy('createdAt', 'desc'), limit(25)))));
 await t('donor list audit_logs denied', assertFails(getDocs(query(collection(don, 'audit_logs'), limit(25)))));
 await t('admin review queue ok', assertSucceeds(getDocs(query(collection(adm, 'blood_requests'), where('reviewStatus', '==', 'pending_review')))));
-await t('admin read private contact ok', assertSucceeds(getDoc(doc(adm, 'users/don/private/contact'))));
+// v5 (S6): admin contact reads go through adminGetUserContact (audit-logged).
+await t('admin direct read private contact denied', assertFails(getDoc(doc(adm, 'users/don/private/contact'))));
+await t('owner read own private contact ok', assertSucceeds(getDoc(doc(don, 'users/don/private/contact'))));
 await t('donor read other private contact denied', assertFails(getDoc(doc(don, 'users/oth/private/contact'))));
 await t('admin cannot write user role', assertFails(updateDoc(doc(adm, 'users/don'), { accountStatus: 'suspended' })));
 

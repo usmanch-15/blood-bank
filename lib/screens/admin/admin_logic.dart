@@ -19,6 +19,7 @@ enum AdminSection {
   rewards('Rewards catalog'),
   broadcasts('Broadcasts'),
   banners('Banners'),
+  hospitals('Hospitals & drives'),
   analytics('Analytics'),
   audit('Audit log'),
   export('Export');

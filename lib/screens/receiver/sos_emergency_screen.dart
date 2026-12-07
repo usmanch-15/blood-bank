@@ -50,6 +50,11 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
   int _units = 1;
   String? _error;
 
+  /// One id per SOS attempt: a retry after a lost response (timeout, network)
+  /// reuses it, so the server returns the same SOS instead of creating and
+  /// alerting a second one. Cleared once the SOS has been sent.
+  String? _attemptId;
+
   @override
   void initState() {
     super.initState();
@@ -164,8 +169,10 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
     if (!mounted || _phase != _SosPhase.countdown) return;
     final loc = _location!;
     setState(() => _phase = _SosPhase.sending);
+    final attemptId = _attemptId ??= newClientId();
     try {
       final res = await _functions.createSosAlert(
+        sosId: attemptId,
         lat: loc.lat,
         lng: loc.lng,
         bloodGroup: _bloodGroup!,
@@ -177,6 +184,7 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
             Validators.normalizePhone(_phoneCtrl.text) ??
             _phoneCtrl.text.trim(),
       );
+      _attemptId = null;
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(

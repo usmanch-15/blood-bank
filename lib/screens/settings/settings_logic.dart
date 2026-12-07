@@ -48,8 +48,10 @@ bool prefsEnabled(Map<String, bool> prefs) =>
 
 /// The full map to write after toggling [key] to [value].
 ///
-/// The backend has no master switch, so turning the master off also turns
-/// every category off; turning it back on restores every category to on.
+/// Turning the master off also turns every category off; turning it back on
+/// restores every category to on. Server side (onNotificationCreated /
+/// domain/notificationPrefs.ts) `enabled == false` blocks every push except
+/// incoming voice calls; inbox documents are still written.
 /// Legacy alias keys always mirror their new key.
 Map<String, bool> updatedPrefs(
     Map<String, bool> current, String key, bool value) {

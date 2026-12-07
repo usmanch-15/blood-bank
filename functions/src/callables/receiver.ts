@@ -11,12 +11,13 @@ import {
   reqBloodGroup,
   reqEnum,
   optInt,
+  optString,
   bad,
 } from '../lib/guard';
 import { notifyInTx } from '../lib/notify';
 import { isCompatible } from '../domain/compatibility';
 import { daysUntilEligible, isEligible, toDate } from '../domain/eligibility';
-import { roundCoordinate } from '../domain/geo';
+import { isInPakistan, roundCoordinate, MAX_RADIUS_KM, MIN_RADIUS_KM, OUTSIDE_PAKISTAN } from '../domain/geo';
 import { URGENCIES, rank, round2 } from '../domain/ranking';
 import { decodeCursor, paginate } from '../domain/cursor';
 import {
@@ -24,10 +25,15 @@ import {
   POINTS_PER_DONATION,
   isActiveCommitment,
   isOpenStatus,
+  requestBlocker,
   statusAfterConfirm,
+  statusAfterOwnerClose,
   statusAfterRelease,
 } from '../domain/workflow';
 import { searchDonors } from '../services/donorSearch';
+import { excludedDonorIds } from '../services/matching';
+import { releaseActiveCommitments } from '../services/commitments';
+import { closeSos } from './sos';
 import { lifetimeOf } from '../domain/rewards';
 
 const opts = { region: REGION };
@@ -37,8 +43,9 @@ export const findDonors = onCall(opts, async (req) => {
   const caller = await requireActiveCaller(req);
   const p = payload(req.data, ['lat', 'lng', 'bloodGroup', 'radiusKm', 'urgency', 'requestId', 'cursor', 'limit']);
   const { lat, lng } = reqLatLng(p);
+  if (!isInPakistan(lat, lng)) throw bad(OUTSIDE_PAKISTAN);
   const bloodGroup = reqBloodGroup(p, 'bloodGroup');
-  const radiusKm = reqNumber(p, 'radiusKm', 1, 1000);
+  const radiusKm = reqNumber(p, 'radiusKm', MIN_RADIUS_KM, MAX_RADIUS_KM);
   const urgency = reqEnum(p, 'urgency', URGENCIES);
   const requestId = optId(p, 'requestId');
   const limit = optInt(p, 'limit', 1, 50, 20);
@@ -56,8 +63,8 @@ export const findDonors = onCall(opts, async (req) => {
     if (r.get('requesterId') !== caller.uid && !caller.isAdmin) {
       throw new HttpsError('permission-denied', 'Only the requester can search donors for this request.');
     }
-    const notReady = await col.request(requestId).collection('notReadyDonors').select().get();
-    notReady.docs.forEach((d) => exclude.add(d.id));
+    // Spec 6.4: donors who declined or were marked not ready are not shown.
+    (await excludedDonorIds(requestId)).forEach((id) => exclude.add(id));
   }
 
   const donors = await searchDonors({ lat, lng, patientGroup: bloodGroup, radiusKm, exclude });
@@ -88,23 +95,45 @@ export const inviteDonor = onCall(opts, async (req) => {
   if (donorId === caller.uid) throw bad('You cannot invite yourself.');
 
   await db.runTransaction(async (tx) => {
-    const [reqSnap, donorSnap, inviteSnap] = await Promise.all([
+    const [reqSnap, donorSnap, inviteSnap, declineSnap, notReadySnap, cSnap] = await Promise.all([
       tx.get(col.request(requestId)),
       tx.get(col.users().doc(donorId)),
       tx.get(col.invite(requestId, donorId)),
+      tx.get(col.decline(requestId, donorId)),
+      tx.get(col.notReady(requestId, donorId)),
+      tx.get(col.commitment(requestId, donorId)),
     ]);
     if (!reqSnap.exists) throw new HttpsError('not-found', 'This request no longer exists.');
     const r = reqSnap.data()!;
     if (r.requesterId !== caller.uid) {
       throw new HttpsError('permission-denied', 'Only the requester can invite donors.');
     }
-    if (!isOpenStatus(r.status)) throw new HttpsError('failed-precondition', 'This request is no longer open.');
+    const blocked = requestBlocker({ status: r.status, reviewStatus: r.reviewStatus, requiredBy: toDate(r.requiredBy) });
+    if (blocked) throw new HttpsError('failed-precondition', blocked);
     if (!donorSnap.exists) throw new HttpsError('not-found', 'Donor not found.');
     const donor = donorSnap.data()!;
+    const inviteStatus = inviteSnap.exists ? inviteSnap.get('status') : null;
+    // Idempotent: a repeated invite is a no-op (no second push).
+    if (inviteStatus === 'pending') return;
+    // A declined invite is never resurrected (REAUDIT B4).
+    if (inviteStatus === 'declined' || declineSnap.exists) {
+      throw new HttpsError('failed-precondition', 'This donor declined your request.');
+    }
+    if (notReadySnap.exists) {
+      throw new HttpsError('failed-precondition', 'You marked this donor as not ready for this request.');
+    }
+    if (cSnap.exists && (isActiveCommitment(cSnap.get('status')) || cSnap.get('status') === 'completed')) {
+      throw new HttpsError('failed-precondition', 'This donor has already responded to your request.');
+    }
+    if ((donor.accountStatus ?? 'active') !== 'active' || donor.isDonor === false || donor.isAvailable !== true) {
+      throw new HttpsError('failed-precondition', 'This donor is not available right now.');
+    }
     if (!isCompatible(donor.bloodGroup, r.bloodGroup)) {
       throw new HttpsError('failed-precondition', 'This donor is not compatible with the request.');
     }
-    if (inviteSnap.exists && inviteSnap.get('status') === 'pending') return; // already invited
+    if (!isEligible(toDate(donor.lastDonationDate))) {
+      throw new HttpsError('failed-precondition', 'This donor is not eligible to donate yet (90-day rule).');
+    }
     const now = FieldValue.serverTimestamp();
     tx.set(col.invite(requestId, donorId), {
       donorId,
@@ -190,14 +219,18 @@ export const confirmDonation = onCall(opts, async (req) => {
     if (r.requesterId !== caller.uid && !caller.isAdmin) {
       throw new HttpsError('permission-denied', 'Only the requester can confirm this donation.');
     }
-    // Idempotent: a repeated call (e.g. network retry) is a no-op.
-    if (donationSnap.exists) return;
+    // Idempotent: a repeated call (e.g. network retry) is a no-op. An
+    // `accepted` record (spec 6.5) is upgraded to `completed` below.
+    if (donationSnap.exists && donationSnap.get('status') !== 'accepted') return;
     if (!cSnap.exists) throw new HttpsError('not-found', 'This donor has not committed to the request.');
     if (cSnap.get('status') !== 'awaiting_confirmation') {
       throw new HttpsError('failed-precondition', 'The donor has not marked the donation as done yet.');
     }
     if (!donorSnap.exists) throw new HttpsError('not-found', 'Donor not found.');
     const donor = donorSnap.data()!;
+    if ((donor.accountStatus ?? 'active') !== 'active') {
+      throw new HttpsError('failed-precondition', 'This donor account is suspended, so the donation cannot be confirmed.');
+    }
     if (!isCompatible(donor.bloodGroup, r.bloodGroup)) {
       throw new HttpsError('failed-precondition', 'Donor blood group is not compatible with this request.');
     }
@@ -208,7 +241,8 @@ export const confirmDonation = onCall(opts, async (req) => {
         `This donor is not eligible yet (${daysUntilEligible(last)} day(s) left on the 90-day rule).`,
       );
     }
-    if (!isOpenStatus(r.status)) throw new HttpsError('failed-precondition', 'This request is no longer open.');
+    const blocked = requestBlocker({ status: r.status, reviewStatus: r.reviewStatus, requiredBy: toDate(r.requiredBy) });
+    if (blocked) throw new HttpsError('failed-precondition', blocked);
     const sosSnap = r.isSos === true ? await tx.get(col.sos(requestId)) : null;
 
     const now = FieldValue.serverTimestamp();
@@ -216,7 +250,8 @@ export const confirmDonation = onCall(opts, async (req) => {
     const unitsFulfilled = (Number(r.unitsFulfilled) || 0) + 1;
     const status = statusAfterConfirm(unitsNeeded, unitsFulfilled);
 
-    tx.create(donationRef, {
+    const prior = donationSnap.exists ? donationSnap.data()! : null;
+    tx.set(donationRef, {
       donorId,
       donorName: donor.name ?? '',
       requesterId: r.requesterId,
@@ -227,8 +262,25 @@ export const confirmDonation = onCall(opts, async (req) => {
       pointsEarned: POINTS_PER_DONATION,
       status: 'completed',
       confirmedBy: caller.uid,
-      createdAt: now,
+      acceptedAt: prior?.acceptedAt ?? null,
+      completedAt: now,
+      createdAt: prior?.createdAt ?? now,
+      updatedAt: now,
     });
+    // Admin confirmations are audited (fixed id; onDonationCreatedAudit only
+    // sees records created at confirmation, not upgraded `accepted` ones).
+    if (caller.uid !== r.requesterId) {
+      tx.set(col.auditLogs().doc(`confirm_donation_${donationId}`), {
+        action: 'admin_confirm_donation',
+        actorId: caller.uid,
+        targetType: 'donation',
+        targetId: donationId,
+        requestId,
+        donorId,
+        requesterId: r.requesterId ?? null,
+        createdAt: now,
+      });
+    }
     const donorUpdate: Record<string, unknown> = {
       rewardPoints: FieldValue.increment(POINTS_PER_DONATION),
       // v4: tier basis; pre-v4 docs start from rewardPoints (lifetimeOf).
@@ -258,4 +310,56 @@ export const confirmDonation = onCall(opts, async (req) => {
     });
   });
   return { donationId };
+});
+
+// ------------------------------------------------------------- closeRequest
+/**
+ * Spec 5.2 step 7: the requester closes an open request ("got blood
+ * elsewhere", "no longer needed"). With at least one unit received it becomes
+ * `fulfilled`, otherwise `cancelled`; `closedReason` is stored. Active donors
+ * are released (notified) and chats / live trips close via the existing
+ * request-status triggers. A linked SOS is resolved.
+ */
+export const closeRequest = onCall(opts, async (req) => {
+  const caller = await requireActiveCaller(req);
+  const p = payload(req.data, ['requestId', 'reason']);
+  const requestId = reqId(p, 'requestId');
+  const reason = optString(p, 'reason', 300);
+
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(col.request(requestId));
+    if (!snap.exists) throw new HttpsError('not-found', 'This request no longer exists.');
+    const r = snap.data()!;
+    if (r.requesterId !== caller.uid) {
+      throw new HttpsError('permission-denied', 'Only the requester can close this request.');
+    }
+    if (!isOpenStatus(r.status)) {
+      // Retry after a lost response: report the state it already has.
+      if (r.closedBy === caller.uid) return { status: r.status as string, isSos: r.isSos === true, changed: false };
+      throw new HttpsError('failed-precondition', 'This request is no longer open.');
+    }
+    const status = statusAfterOwnerClose(Number(r.unitsFulfilled) || 0);
+    const now = FieldValue.serverTimestamp();
+    tx.update(snap.ref, {
+      status,
+      closedReason: reason || null,
+      closedBy: caller.uid,
+      closedAt: now,
+      updatedAt: now,
+      ...(status === 'fulfilled' && r.fulfilledAt == null ? { fulfilledAt: now } : {}),
+    });
+    tx.create(col.events(requestId).doc(), { type: 'closed', actorId: caller.uid, status, reason: reason || null, createdAt: now });
+    return { status, isSos: r.isSos === true, changed: true };
+  });
+
+  if (result.changed) {
+    await releaseActiveCommitments(requestId, () => ({
+      title: 'Request closed',
+      body: 'The requester closed a request you committed to. Thank you for offering to help!',
+      type: 'donor_released',
+      data: { requestId },
+    }));
+    if (result.isSos) await closeSos(requestId, { cancelRequest: false });
+  }
+  return { status: result.status };
 });

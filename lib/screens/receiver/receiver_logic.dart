@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
 import '../../constants/app_constants.dart';
+import '../../models/blood_request_model.dart';
 
 /// Pure helpers for the receiver screens (no Firebase), unit-tested in
 /// test/receiver_logic_test.dart.
@@ -170,3 +172,20 @@ class CountdownController extends ChangeNotifier {
     super.dispose();
   }
 }
+
+const _idChars =
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+/// A Firestore-style random id (20 chars, [A-Za-z0-9]) generated on the
+/// client, e.g. the SOS attempt id that makes createSosAlert retry-safe.
+String newClientId([Random? random]) {
+  final r = random ?? Random.secure();
+  return List.generate(20, (_) => _idChars[r.nextInt(_idChars.length)]).join();
+}
+
+/// The receiver's SOS requests that are still open (the SOS and its linked
+/// request share one id), newest first — shown as "Your SOS is active" cards
+/// linking back to the SOS status screen (spec 5.3 step 4).
+List<BloodRequestModel> activeSosRequests(List<BloodRequestModel> mine) =>
+    mine.where((r) => r.isSos && r.requestStatus.isOpen).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));

@@ -300,33 +300,8 @@ class FirestoreService {
     });
   }
 
-  // TODO(wave2-functions): the donor/receiver lifecycle actions below are
-  // Cloud Function callables. They are declared here so screens can be wired
-  // now; they throw until the functions exist.
-
-  /// Donor commits one unit to a request (callable `acceptRequest`).
-  Future<void> acceptRequest(String requestId) => _serverOnly('acceptRequest');
-
-  /// Donor declines / withdraws (callable `withdrawCommitment`).
-  Future<void> withdrawCommitment(String requestId) =>
-      _serverOnly('withdrawCommitment');
-
-  /// Donor marks "ready / donated" (callable `markDonationReady`).
-  Future<void> markDonationReady(String requestId) =>
-      _serverOnly('markDonationReady');
-
-  /// Receiver confirms "blood received" for a donor (callable
-  /// `confirmDonation`) — creates `donations/{requestId}_{donorId}`, awards
-  /// points and sets lastDonationDate server-side.
-  Future<void> confirmDonationReceived(String requestId, String donorId) =>
-      _serverOnly('confirmDonation');
-
-  Future<void> _serverOnly(String fn) async {
-    throw FirestoreServiceException(
-      'This action is not available yet (server function "$fn").',
-      code: 'unimplemented',
-    );
-  }
+  // Lifecycle actions (accept, agree, ready, withdraw, confirm) are Cloud
+  // Function callables: see FunctionsService.
 
   // ===================== DONATIONS (read-only) =====================
 

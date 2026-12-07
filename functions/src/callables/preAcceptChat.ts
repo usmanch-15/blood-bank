@@ -14,7 +14,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import { col, db, REGION } from '../lib/admin';
 import { payload, reqId, requireActiveCaller } from '../lib/guard';
-import { conversationIdFor } from '../domain/chat';
+import { conversationIdFor, systemMessage } from '../domain/chat';
 import { isCompatible } from '../domain/compatibility';
 import { isOpenStatus, isVisibleReview } from '../domain/workflow';
 import { chatCol } from '../triggers/chat';
@@ -145,13 +145,17 @@ export const startPreAcceptChat = onCall({ region: REGION }, async (req) => {
       startedBy: caller.uid,
       createdAt: now,
     });
+    const group = String(r.bloodGroup ?? '');
     tx.create(convRef.collection('messages').doc(), {
-      senderId: 'system',
-      type: 'system',
-      text:
-        caller.uid === requesterId
-          ? `${requesterName} would like to talk about their ${r.bloodGroup ?? ''} request before you decide. You can reply, decline the request, or block.`
-          : `${donorName} has a question about this request before accepting.`,
+      ...(caller.uid === requesterId
+        ? systemMessage(
+            'pre_accept_requester',
+            `${requesterName} would like to talk about their ${group} request before you decide. You can reply, decline the request, or block.`,
+            { name: requesterName, group },
+          )
+        : systemMessage('pre_accept_donor', `${donorName} has a question about this request before accepting.`, {
+            name: donorName,
+          })),
       createdAt: now,
     });
     return { created: true };
@@ -169,9 +173,7 @@ export async function closePreAcceptOnDecline(requestId: string, donorId: string
     if (commitment.exists) return false; // the commitment triggers own this chat now
     tx.update(convRef, { closed: true, closedReason: 'donor_declined' });
     tx.create(convRef.collection('messages').doc(), {
-      senderId: 'system',
-      type: 'system',
-      text: DECLINED_NOTICE,
+      ...systemMessage('closed.donor_declined', DECLINED_NOTICE),
       createdAt: FieldValue.serverTimestamp(),
     });
     return true;

@@ -18,6 +18,7 @@ import '../../widgets/osm_map.dart';
 import '../communication/chat_screen.dart';
 import '../communication/voice_call_screen.dart';
 import '../maps/nearby_donors_map_screen.dart';
+import '../receiver/sos_status_screen.dart';
 import 'request_tracking_logic.dart';
 import 'widgets/donor_travel_panel.dart';
 import 'widgets/live_donor_tracker.dart';
@@ -238,9 +239,62 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
     }
   }
 
+  /// Owner "Close request" (spec 5.2 step 7): optional reason, then the
+  /// closeRequest callable (fulfilled if a unit was received, else cancelled).
+  Future<void> _closeRequest(BloodRequestModel r) async {
+    final l = context.l10n;
+    final ctrl = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.t('tracking.closeTitle')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l.t('tracking.closeBody')),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              maxLength: 300,
+              decoration: InputDecoration(
+                labelText: l.t('tracking.closeReason'),
+                hintText: l.t('tracking.closeReasonHint'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(l.t('tracking.goBack'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: Text(l.t('tracking.closeAction'))),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (reason == null || !mounted) return;
+    await _run('close', () => _functions.closeRequest(r.id, reason: reason),
+        success: l.t('tracking.closed'));
+  }
+
   List<Widget> _ownerSection(BloodRequestModel r) {
     final l = context.l10n;
     return [
+      if (r.isSos) ...[
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => SosStatusScreen(sosId: r.id, requestId: r.id),
+          )),
+          icon: const Icon(Icons.sos),
+          label: Text(l.t('tracking.viewSos')),
+        ),
+        const SizedBox(height: 16),
+      ],
       if (r.review == ReviewStatus.clarification && r.requestStatus.isOpen) ...[
         FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
@@ -302,6 +356,15 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
         },
       ),
       const SizedBox(height: 16),
+      if (canCancelRequest(r)) ...[
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          onPressed: _busy != null ? null : () => _closeRequest(r),
+          icon: const Icon(Icons.task_alt_outlined),
+          label: Text(l.t('tracking.closeAction')),
+        ),
+        const SizedBox(height: 8),
+      ],
       if (canCancelRequest(r))
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(

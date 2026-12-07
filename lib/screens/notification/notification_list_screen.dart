@@ -74,6 +74,7 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
   IconData _iconFor(String type) {
     switch (type) {
       case 'sos_alert':
+      case 'sos_update':
         return Icons.sos;
       case 'new_request':
       case 'invitation':
@@ -89,6 +90,7 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
       case 'donation_confirmed':
         return Icons.verified;
       case 'eligible_again':
+      case 'appointment_reminder':
         return Icons.event_available;
       case 'request_review':
         return Icons.rule;

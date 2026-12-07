@@ -2,7 +2,14 @@
 import { isOpenStatus } from './workflow';
 
 export const MAX_MESSAGE_LENGTH = 2000;
-export const MESSAGE_TYPES = ['text', 'phone_share', 'system'] as const;
+export const MESSAGE_TYPES = ['text', 'phone_share', 'image', 'system'] as const;
+/** Types written by a participant (count as unread, push the other side). */
+export const USER_MESSAGE_TYPES = ['text', 'phone_share', 'image'] as const;
+/** Chat photos: Storage `chat/{conversationId}/{messageId}.jpg`, images only, < 5 MB (storage.rules). */
+export const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
+export function chatImagePath(conversationId: string, messageId: string): string {
+  return `chat/${conversationId}/${messageId}.jpg`;
+}
 export type MessageType = (typeof MESSAGE_TYPES)[number];
 
 /** Misuse report types (v1.1) a chat report may use. */
@@ -80,9 +87,28 @@ export function otherParticipant(participants: unknown, uid: string): string | n
   return typeof o === 'string' ? o : null;
 }
 
+/**
+ * A server-written system message. `code` + `params` let the app show it in
+ * the reader's language (lib: chat.sys.{code}); `text` is the English
+ * fallback for old clients and admins.
+ */
+export function systemMessage(
+  code: string,
+  text: string,
+  params: Record<string, string> = {},
+): { senderId: 'system'; type: 'system'; text: string; code: string; params: Record<string, string> } {
+  return { senderId: 'system', type: 'system', text, code, params };
+}
+
+/** System message posted when a chat closes for [reason]. */
+export function closedSystemMessage(reason: string) {
+  return systemMessage(`closed.${reason}`, closedNotice(reason));
+}
+
 /** Inbox / push preview of a message. */
 export function messagePreview(type: unknown, text: unknown, max = 120): string {
   if (type === 'phone_share') return 'Shared a phone number';
+  if (type === 'image') return '📷 Photo';
   const s = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }

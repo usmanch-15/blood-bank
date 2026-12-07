@@ -218,6 +218,47 @@ void main() {
 
     test('zoom shrinks as radius grows', () {
       expect(zoomForRadiusKm(5), greaterThan(zoomForRadiusKm(50)));
+      for (var i = 1; i < donorSearchRadiiKm.length; i++) {
+        expect(zoomForRadiusKm(donorSearchRadiiKm[i]),
+            lessThan(zoomForRadiusKm(donorSearchRadiiKm[i - 1])));
+      }
+    });
+
+    test('map radius chips run 5 km to 1,000 km', () {
+      expect(donorSearchRadiiKm.first, 5);
+      expect(donorSearchRadiiKm.last, 1000);
+    });
+  });
+
+  group('newClientId (SOS attempt id)', () {
+    test('valid callable id, unique per call', () {
+      final a = newClientId();
+      final b = newClientId();
+      expect(a, matches(RegExp(r'^[A-Za-z0-9]{20}$')));
+      expect(a, isNot(b));
+    });
+  });
+
+  group('activeSosRequests', () {
+    BloodRequestModel sos(String id, String status, {bool isSos = true, int day = 1}) =>
+        BloodRequestModel(
+          id: id,
+          requesterId: 'u1',
+          bloodGroup: 'A+',
+          status: status,
+          isSos: isSos,
+          createdAt: DateTime(2026, 1, day),
+          requiredBy: DateTime.now().add(const Duration(hours: 5)),
+        );
+    test('open SOS requests only, newest first', () {
+      final out = activeSosRequests([
+        sos('a', 'pending', day: 1),
+        sos('b', 'accepted', day: 3),
+        sos('c', 'cancelled'),
+        sos('d', 'fulfilled'),
+        sos('e', 'pending', isSos: false),
+      ]);
+      expect(out.map((r) => r.id), ['b', 'a']);
     });
   });
 }

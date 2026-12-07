@@ -141,6 +141,11 @@ test('accept → agree → ready → confirm awards exactly 50 points once', asy
   assert.ok(c.updatedAt);
   assert.equal((await get(`blood_requests/${rid}`)).status, 'accepted');
   assert.equal((await get(`users/${donor.uid}`)).activeCommitmentRequestId, rid);
+  // Spec 6.5: donation record exists as `accepted` with no points yet.
+  const accepted = await get(`donations/${rid}_${donor.uid}`);
+  assert.equal(accepted.status, 'accepted');
+  assert.equal(accepted.pointsEarned, 0);
+  assert.equal((await get(`users/${donor.uid}`)).rewardPoints, 0);
 
   await call('updateCommitment', { requestId: rid, action: 'agree' }, donor);
   // confirm before ready → rejected
@@ -295,10 +300,10 @@ test('findDonors: compatible, available, eligible, shareLocation, within radius,
 test('discoverRequests: compatible, open, not own, not declined, ranked, coords rounded', async () => {
   const donor = await makeUser('donor8', { bloodGroup: 'B-' }); // can give to B-, B+, AB-, AB+
   const req = await makeUser('req8');
-  const base = { hospitalLat: 40.0123, hospitalLng: 50.0167 }; // isolated area
+  const base = { hospitalLat: 25.5123, hospitalLng: 62.5167 }; // isolated area (inside Pakistan)
   const crit = await makeRequest(req, { ...base, bloodGroup: 'B+', urgency: 'critical', reviewStatus: 'approved' });
   const norm = await makeRequest(req, { ...base, bloodGroup: 'AB-', urgency: 'normal' });
-  const farUrgent = await makeRequest(req, { hospitalLat: 40.5, hospitalLng: 50.0, bloodGroup: 'AB+', urgency: 'urgent' });
+  const farUrgent = await makeRequest(req, { hospitalLat: 26.0, hospitalLng: 62.5, bloodGroup: 'AB+', urgency: 'urgent' });
   const incompatible = await makeRequest(req, { ...base, bloodGroup: 'O-' });
   const inReview = await makeRequest(req, { ...base, bloodGroup: 'B+', urgency: 'critical', reviewStatus: 'pending_review' });
   const expired = await makeRequest(req, { ...base, bloodGroup: 'B+', requiredBy: Timestamp.fromMillis(Date.now() - 1000) });
@@ -309,19 +314,22 @@ test('discoverRequests: compatible, open, not own, not declined, ranked, coords 
   assert.ok((await db.doc(`blood_requests/${declined}/declines/${donor.uid}`).get()).exists);
 
   const out = await call<{ requests: Record<string, unknown>[]; nextCursor: string | null }>(
-    'discoverRequests', { lat: 40.0, lng: 50.0, radiusKm: 100, limit: 50 }, donor);
+    'discoverRequests', { lat: 25.5, lng: 62.5, radiusKm: 100, limit: 50 }, donor);
   const ids = out.requests.map((r) => r.id);
   for (const x of [incompatible, inReview, expired, done, own, declined]) assert.ok(!ids.includes(x), `leaked ${x}`);
   const mine = out.requests.filter((r) => [crit, norm, farUrgent].includes(r.id as string));
   assert.deepEqual(mine.map((r) => r.id), [crit, farUrgent, norm]);
   const c = mine[0];
-  assert.equal(c.hospitalLat, 40.01);
-  assert.equal(c.hospitalLng, 50.02);
+  assert.equal(c.hospitalLat, 25.51);
+  assert.equal(c.hospitalLng, 62.52);
   assert.equal(typeof c.distanceKm, 'number');
   assert.equal(typeof c.requiredBy, 'string'); // ISO
-  assert.equal(c.requesterId, req.uid);
+  // Redacted before acceptance (spec 5.1 step 5).
+  for (const k of ['patientName', 'patientAge', 'patientGender', 'notes', 'hospitalAddress', 'requesterName', 'requesterId']) {
+    assert.equal(k in c, false, `leaks ${k}`);
+  }
   const crit2 = await call<{ requests: Record<string, unknown>[] }>(
-    'discoverRequests', { lat: 40.0, lng: 50.0, radiusKm: 100, urgency: 'critical', limit: 50 }, donor);
+    'discoverRequests', { lat: 25.5, lng: 62.5, radiusKm: 100, urgency: 'critical', limit: 50 }, donor);
   assert.ok(crit2.requests.every((r) => r.urgency === 'critical'));
 });
 
@@ -346,11 +354,11 @@ test('inviteDonor → invite doc + notification; decline marks invite declined',
 
 test('SOS: creates linked request + sosRequests, alerts 5 km donors, 4th call in an hour rejected, resolve', async () => {
   const requester = await makeUser('sosreq', { bloodGroup: 'A+' });
-  const nearDonor = await makeUser('sosnear', { bloodGroup: 'O-', approxLat: 10.01, approxLng: 20.01 });
-  const muted = await makeUser('sosmuted', { bloodGroup: 'O-', approxLat: 10.01, approxLng: 20.0, notificationPrefs: { sos: false } });
-  const farDonor = await makeUser('sosfar', { bloodGroup: 'O-', approxLat: 10.2, approxLng: 20.0 });
+  const nearDonor = await makeUser('sosnear', { bloodGroup: 'O-', approxLat: 27.01, approxLng: 63.01 });
+  const muted = await makeUser('sosmuted', { bloodGroup: 'O-', approxLat: 27.01, approxLng: 63.0, notificationPrefs: { sos: false } });
+  const farDonor = await makeUser('sosfar', { bloodGroup: 'O-', approxLat: 27.2, approxLng: 63.0 });
   const payloadSos = {
-    lat: 10.0, lng: 20.0, bloodGroup: 'A+', hospitalName: 'Services Hospital', hospitalAddress: 'Jail Road',
+    lat: 27.0, lng: 63.0, bloodGroup: 'A+', hospitalName: 'Services Hospital', hospitalAddress: 'Jail Road',
     unitsNeeded: 2, patientName: 'Ali', contactPhone: '03001234567',
   };
   await rejects(call('createSosAlert', { ...payloadSos, contactPhone: '12345' }, requester), 'invalid-argument');
@@ -361,7 +369,7 @@ test('SOS: creates linked request + sosRequests, alerts 5 km donors, 4th call in
   assert.equal(sos.radiusStepKm, 5);
   assert.equal(sos.unitsNeeded, 2);
   assert.equal(sos.bloodGroup, 'A+');
-  assert.equal(sos.lat, 10.0);
+  assert.equal(sos.lat, 27.0);
   assert.ok(sos.createdAt instanceof Timestamp);
   assert.ok(sos.notifiedDonorIds.includes(nearDonor.uid));
   assert.ok(!sos.notifiedDonorIds.includes(farDonor.uid));
@@ -412,10 +420,10 @@ test('reviewEmergencyRequest: admin only, audit log, reject releases donors', as
 test('onRequestCreated notifies nearby compatible donors; pending_review notifies admins', async () => {
   const admin = await makeUser('admin2', { role: 'admin', isAvailable: false });
   const requester = await makeUser('req11');
-  const donor = await makeUser('donor11', { bloodGroup: 'O-', approxLat: -20.0, approxLng: -40.0 });
-  const rid = await makeRequest(requester, { hospitalLat: -20.01, hospitalLng: -40.01, bloodGroup: 'B+' });
+  const donor = await makeUser('donor11', { bloodGroup: 'O-', approxLat: 29.0, approxLng: 61.5 });
+  const rid = await makeRequest(requester, { hospitalLat: 29.01, hospitalLng: 61.51, bloodGroup: 'B+' });
   const review = await makeRequest(requester, {
-    hospitalLat: -20.01, hospitalLng: -40.01, urgency: 'critical', reviewStatus: 'pending_review',
+    hospitalLat: 29.01, hospitalLng: 61.51, urgency: 'critical', reviewStatus: 'pending_review',
   });
   const waitFor = async (q: Query) => {
     for (let i = 0; i < 40; i++) {

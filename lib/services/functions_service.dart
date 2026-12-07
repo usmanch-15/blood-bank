@@ -143,8 +143,12 @@ class FunctionsService {
     int unitsNeeded = 1,
     String patientName = '',
     required String contactPhone,
+    String? sosId,
   }) async {
+    // [sosId] is generated once per SOS attempt by the caller so a retry
+    // after a lost response returns the same SOS instead of a second one.
     final out = await _call('createSosAlert', {
+      if (sosId != null) 'sosId': sosId,
       'lat': lat,
       'lng': lng,
       'bloodGroup': bloodGroup,
@@ -159,6 +163,22 @@ class FunctionsService {
 
   /// Cancels / resolves an SOS (and cancels its linked request if unfulfilled).
   Future<void> resolveSos(String sosId) => _call('resolveSos', {'sosId': sosId});
+
+  /// Owner closes an open request (spec 5.2 step 7), e.g. "got blood
+  /// elsewhere": fulfilled if at least one unit was received, otherwise
+  /// cancelled. Active donors are released and chats closed.
+  Future<void> closeRequest(String requestId, {String reason = ''}) =>
+      _call('closeRequest', {
+        'requestId': requestId,
+        if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+      });
+
+  /// Copies the verified Firebase Auth email into users/{uid}.email after an
+  /// email change (verifyBeforeUpdateEmail). Returns true when it changed.
+  Future<bool> syncMyEmail() async {
+    final out = await _call('syncMyEmail', {});
+    return out['updated'] == true;
+  }
 
   // --------------------------------------------------------------------- admin
 

@@ -5,9 +5,12 @@ import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, collection, query, 
 import fs from 'fs';
 
 const root = process.argv[2] ?? new URL('..', import.meta.url).pathname;
+// Emulator hosts from `firebase emulators:exec` (defaults: firebase.json ports).
+const [FS_HOST, FS_PORT] = ((h) => [h[0], Number(h[1])])((process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':'));
+const [ST_HOST, ST_PORT] = ((h) => [h[0], Number(h[1])])((process.env.FIREBASE_STORAGE_EMULATOR_HOST ?? '127.0.0.1:9199').split(':'));
 const env = await initializeTestEnvironment({
   projectId: 'demo-bloodconnect-rewards',
-  firestore: { rules: fs.readFileSync(root + '/firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
+  firestore: { rules: fs.readFileSync(root + '/firestore.rules', 'utf8'), host: FS_HOST, port: FS_PORT },
 });
 await env.clearFirestore();
 let pass = 0, fail = 0;

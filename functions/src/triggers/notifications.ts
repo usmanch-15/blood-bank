@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import { col, messaging, REGION } from '../lib/admin';
 import { maybeSendSmsFallback, smsSecrets } from '../lib/sms';
+import { pushAllowed } from '../domain/notificationPrefs';
 
 const INVALID_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
@@ -16,6 +17,12 @@ export const onNotificationCreated = onDocumentCreated(
   async (event) => {
     const n = event.data?.data();
     if (!n || typeof n.userId !== 'string') return;
+    // Preferences: master switch off / rewards muted → inbox only, no push.
+    const user = await col.users().doc(n.userId).get();
+    if (!pushAllowed(user.get('notificationPrefs'), n.type)) {
+      logger.info('push skipped (preferences)', { userId: n.userId, type: n.type });
+      return;
+    }
     const device = await col.device(n.userId).get();
     const tokens: string[] = (device.get('tokens') ?? []).filter((t: unknown) => typeof t === 'string' && t);
     if (tokens.length === 0) {

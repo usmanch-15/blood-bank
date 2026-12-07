@@ -39,6 +39,10 @@ class CallSessionModel {
   final String? endedBy;
   final int durationSec;
 
+  /// Set when the server ended a live call: request_closed | chat_closed |
+  /// blocked (functions/src/triggers/calls.ts).
+  final String? endReason;
+
   const CallSessionModel({
     required this.id,
     this.requestId = '',
@@ -56,6 +60,7 @@ class CallSessionModel {
     this.endedAt,
     this.endedBy,
     this.durationSec = 0,
+    this.endReason,
   });
 
   factory CallSessionModel.fromMap(Map<String, dynamic> m, String id) =>
@@ -76,6 +81,7 @@ class CallSessionModel {
         endedAt: parseDate(m['endedAt']),
         endedBy: parseNullableString(m['endedBy']),
         durationSec: parseInt(m['durationSec']),
+        endReason: parseNullableString(m['endReason']),
       );
 
   bool isOutgoing(String me) => callerId == me;
@@ -242,5 +248,17 @@ class IncomingCallData {
     if (e == null) return 45000;
     final ms = e.difference(now).inMilliseconds;
     return ms <= 0 ? 0 : ms;
+  }
+}
+
+/// Translation key for a server end reason, or null (normal hang-up etc.).
+String? callEndReasonKey(String? reason) {
+  switch (reason) {
+    case 'request_closed':
+    case 'chat_closed':
+    case 'blocked':
+      return 'call.endReason.$reason';
+    default:
+      return null;
   }
 }

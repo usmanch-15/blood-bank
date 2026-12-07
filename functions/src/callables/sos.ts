@@ -5,6 +5,7 @@ import {
   requireActiveCaller,
   payload,
   reqId,
+  optId,
   reqLatLng,
   reqBloodGroup,
   reqString,
@@ -14,6 +15,7 @@ import {
 } from '../lib/guard';
 import { checkRateLimit, isOpenStatus, normalizePhone, SOS_RADIUS_STEPS } from '../domain/workflow';
 import { alertSosDonors } from '../services/sos';
+import { isInPakistan, OUTSIDE_PAKISTAN } from '../domain/geo';
 import { releaseActiveCommitments } from '../services/commitments';
 
 const opts = { region: REGION };
@@ -34,8 +36,11 @@ export const createSosAlert = onCall(opts, async (req) => {
     'unitsNeeded',
     'patientName',
     'contactPhone',
+    'sosId',
+    'clientRequestId',
   ]);
   const { lat, lng } = reqLatLng(p);
+  if (!isInPakistan(lat, lng)) throw bad(OUTSIDE_PAKISTAN);
   const bloodGroup = reqBloodGroup(p, 'bloodGroup');
   const hospitalName = reqString(p, 'hospitalName', 1, 200);
   const hospitalAddress = optString(p, 'hospitalAddress', 500);
@@ -44,11 +49,22 @@ export const createSosAlert = onCall(opts, async (req) => {
   const contactPhone = normalizePhone(p.contactPhone);
   if (!contactPhone) throw bad('contactPhone must be 03XXXXXXXXX or +923XXXXXXXXX.');
 
-  // The SOS and its linked request share one id.
-  const id = col.requests().doc().id;
-  await db.runTransaction(async (tx) => {
+  // The SOS and its linked request share one id. A client-generated id makes
+  // retries after a lost response duplicate-safe (REAUDIT B1).
+  const clientId = optId(p, 'sosId') ?? optId(p, 'clientRequestId');
+  const id = clientId ?? col.requests().doc().id;
+  const created = await db.runTransaction(async (tx) => {
     const rlRef = col.rateLimit(caller.uid, 'sos');
-    const rl = await tx.get(rlRef);
+    const [rl, existingReq, existingSos] = await Promise.all([
+      tx.get(rlRef),
+      tx.get(col.request(id)),
+      tx.get(col.sos(id)),
+    ]);
+    if (existingReq.exists || existingSos.exists) {
+      const owner = existingSos.exists ? existingSos.get('requesterId') : existingReq.get('requesterId');
+      if (owner === caller.uid) return false; // retry: same result, no quota, no re-alert
+      throw new HttpsError('already-exists', 'This SOS id is already in use. Please try again.');
+    }
     const nowMs = Date.now();
     const { allowed, kept } = checkRateLimit(rl.get('timestamps') ?? [], nowMs, SOS_MAX_PER_HOUR, HOUR_MS);
     if (!allowed) {
@@ -97,9 +113,16 @@ export const createSosAlert = onCall(opts, async (req) => {
       createdAt: now,
       updatedAt: now,
     });
+    return true;
   });
-  await alertSosDonors(id, SOS_RADIUS_STEPS[0]);
-  return { sosId: id, requestId: id };
+  if (created) {
+    await alertSosDonors(id, SOS_RADIUS_STEPS[0]);
+  } else {
+    // Retry: alert only if the first call failed before the first step ran.
+    const s = await col.sos(id).get();
+    if (s.get('status') === 'active' && s.get('lastWidenedAt') == null) await alertSosDonors(id, SOS_RADIUS_STEPS[0]);
+  }
+  return { sosId: id, requestId: id, created };
 });
 
 /** Marks an SOS resolved and cancels / releases its linked request. */

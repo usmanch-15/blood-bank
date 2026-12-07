@@ -1,5 +1,5 @@
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, QueryDocumentSnapshot, Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import { col, REGION, TIME_ZONE } from '../lib/admin';
 import { notify, notifyAdmins, notifyUsers } from '../lib/notify';
@@ -42,26 +42,47 @@ export const expireRequests = onSchedule(opts('every 30 minutes'), async () => {
   logger.info('expired requests', { count: await runExpireRequests() });
 });
 
-/** pending_review older than 2 h → notify admins once (escalatedAt marker). */
-export async function runEscalateReviews(now = new Date()): Promise<number> {
+export const ESCALATE_PAGE = 200;
+export const ESCALATE_MAX_PAGES = 25;
+
+/**
+ * Open requests still pending_review after 2 h → notify admins once
+ * (escalatedAt marker). Only open, not-yet-expired requests (REAUDIT B5).
+ * Walks the oldest-first query page by page, so already-escalated old docs
+ * cannot starve newer ones (REAUDIT B4).
+ * Index: blood_requests(reviewStatus, status, createdAt).
+ */
+export async function runEscalateReviews(now = new Date(), pageSize = ESCALATE_PAGE): Promise<number> {
   const cutoff = Timestamp.fromMillis(now.getTime() - 2 * 3_600_000);
-  const snap = await col
-    .requests()
-    .where('reviewStatus', '==', 'pending_review')
-    .where('createdAt', '<', cutoff)
-    .limit(200)
-    .get();
-  const todo = snap.docs.filter((d) => !d.get('escalatedAt'));
-  for (const d of todo) {
-    await notifyAdmins({
-      title: 'Review overdue',
-      body: `${d.get('bloodGroup')} ${d.get('urgency')} request at ${d.get('hospitalName') ?? 'a hospital'} has waited over 2 hours.`,
-      type: 'request_review',
-      data: { requestId: d.id },
-    });
-    await d.ref.update({ escalatedAt: FieldValue.serverTimestamp() });
+  let escalated = 0;
+  let last: QueryDocumentSnapshot | null = null;
+  for (let page = 0; page < ESCALATE_MAX_PAGES; page++) {
+    let q = col
+      .requests()
+      .where('reviewStatus', '==', 'pending_review')
+      .where('status', 'in', [...OPEN_REQUEST_STATUSES])
+      .where('createdAt', '<', cutoff)
+      .orderBy('createdAt')
+      .limit(pageSize);
+    if (last) q = q.startAfter(last);
+    const snap = await q.get();
+    for (const d of snap.docs) {
+      if (d.get('escalatedAt')) continue;
+      const requiredBy = toDate(d.get('requiredBy'));
+      if (requiredBy && requiredBy.getTime() < now.getTime()) continue; // expiry job closes it
+      await notifyAdmins({
+        title: 'Review overdue',
+        body: `${d.get('bloodGroup')} ${d.get('urgency')} request at ${d.get('hospitalName') ?? 'a hospital'} has waited over 2 hours.`,
+        type: 'request_review',
+        data: { requestId: d.id },
+      });
+      await d.ref.update({ escalatedAt: FieldValue.serverTimestamp() });
+      escalated++;
+    }
+    if (snap.size < pageSize) break;
+    last = snap.docs[snap.docs.length - 1];
   }
-  return todo.length;
+  return escalated;
 }
 
 export const escalateEmergencyReviews = onSchedule(opts('every 15 minutes'), async () => {

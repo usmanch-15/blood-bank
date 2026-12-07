@@ -1,20 +1,35 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/conversation_model.dart';
 import 'functions_service.dart';
 
 /// Per-request chat (docs/DATA_CONTRACT.md v3). Conversations are created and
-/// closed by the server; the client streams them, sends plain text messages
-/// (rules-checked) and calls the chat callables for everything else.
+/// closed by the server; the client streams them, sends text and photo
+/// messages and typing pings (rules-checked) and calls the chat callables for
+/// everything else.
 class ChatService {
-  ChatService({FirebaseFirestore? db, FirebaseFunctions? functions})
+  ChatService(
+      {FirebaseFirestore? db,
+      FirebaseFunctions? functions,
+      FirebaseStorage? storage})
       : _db = db ?? FirebaseFirestore.instance,
         _fn = functions ??
-            FirebaseFunctions.instanceFor(region: FunctionsService.region);
+            FirebaseFunctions.instanceFor(region: FunctionsService.region),
+        _storageOverride = storage;
 
   final FirebaseFirestore _db;
   final FirebaseFunctions _fn;
+  final FirebaseStorage? _storageOverride;
+  FirebaseStorage get _storage => _storageOverride ?? FirebaseStorage.instance;
+
+  static const String notSentPermission =
+      'You cannot send messages in this chat right now.';
+  static const String notSentNetwork =
+      'Message not sent. Check your connection and try again.';
+  static const String photoTooLarge = 'Photos can be at most 5 MB.';
 
   CollectionReference<Map<String, dynamic>> get _conversations =>
       _db.collection('conversations');
@@ -66,11 +81,56 @@ class ChatService {
         'createdAt': FieldValue.serverTimestamp(),
       });
     } on FirebaseException catch (e) {
-      throw ServerActionException(
+      throw _sendError(e);
+    }
+  }
+
+  static ServerActionException _sendError(FirebaseException e) =>
+      ServerActionException(
           e.code,
-          e.code == 'permission-denied'
-              ? 'You cannot send messages in this chat right now.'
-              : 'Message not sent. Check your connection and try again.');
+          e.code == 'permission-denied' || e.code == 'unauthorized'
+              ? notSentPermission
+              : notSentNetwork);
+
+  /// Uploads a photo to `chat/{conversationId}/{messageId}.jpg` (images
+  /// only, < 5 MB; storage.rules) and posts an `image` message for it.
+  Future<void> sendImage(
+      String conversationId, String senderId, Uint8List bytes) async {
+    if (bytes.isEmpty) return;
+    if (bytes.length >= maxChatImageBytes) {
+      throw ServerActionException('invalid-argument', photoTooLarge);
+    }
+    final msgRef =
+        _conversations.doc(conversationId).collection('messages').doc();
+    final path = chatImagePath(conversationId, msgRef.id);
+    try {
+      await _storage
+          .ref(path)
+          .putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
+      await msgRef.set({
+        'senderId': senderId,
+        'type': 'image',
+        'imagePath': path,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (e) {
+      throw _sendError(e);
+    }
+  }
+
+  /// Download URL for a chat photo (participants only).
+  Future<String> imageUrl(String path) =>
+      _storage.ref(path).getDownloadURL();
+
+  /// Typing ping: `typing.{uid} = serverTime` (rules: own key only, open
+  /// chat, at most every 2 s). Callers debounce with [TypingThrottle].
+  Future<void> setTyping(String conversationId, String uid) async {
+    try {
+      await _conversations
+          .doc(conversationId)
+          .update({'typing.$uid': FieldValue.serverTimestamp()});
+    } catch (e) {
+      debugPrint('ChatService.setTyping: $e');
     }
   }
 

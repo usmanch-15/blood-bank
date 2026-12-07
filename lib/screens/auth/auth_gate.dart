@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/app_mode_service.dart';
 import '../../services/auth_service.dart';
+import '../../services/functions_service.dart';
 import '../../services/push_service.dart';
 import '../admin/admin_dashboard_screen.dart';
 import '../admin/admin_login_screen.dart';
@@ -55,6 +56,14 @@ class AuthGate extends StatelessWidget {
   }
 }
 
+/// True when the signed-in Auth email differs from the profile's email
+/// (case-insensitive), i.e. the user confirmed an email change.
+bool needsEmailSync(String? authEmail, String? profileEmail) {
+  final a = authEmail?.trim().toLowerCase() ?? '';
+  if (a.isEmpty || profileEmail == null) return false;
+  return a != profileEmail.trim().toLowerCase();
+}
+
 class _SessionResolver extends StatefulWidget {
   const _SessionResolver({super.key});
 
@@ -70,8 +79,14 @@ class _SessionResolverState extends State<_SessionResolver> {
     if (result.state == SessionState.signedOut) {
       return null; // auth stream will switch to LoginScreen
     }
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final authUser = FirebaseAuth.instance.currentUser;
+    final uid = authUser?.uid;
     if (uid != null) unawaited(PushService.instance.startForUser(uid));
+    // After an email change (verifyBeforeUpdateEmail link) Auth holds the new
+    // address but users/{uid}.email is server-only: ask the server to sync.
+    if (needsEmailSync(authUser?.email, result.user?.email)) {
+      unawaited(FunctionsService().syncMyEmail().then((_) {}, onError: (_) {}));
+    }
     if (result.user?.isAdmin ?? false) return const AdminDashboardScreen();
 
     switch (await AppModeService.getMode()) {

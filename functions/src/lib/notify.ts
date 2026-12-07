@@ -17,6 +17,7 @@ export type NotificationType =
   | 'request_review'
   | 'request_expired'
   | 'sos_alert'
+  | 'sos_update'
   | 'eligible_again'
   | 'admin_broadcast'
   | 'chat_message'
@@ -24,7 +25,8 @@ export type NotificationType =
   | 'verification_update'
   | 'report_update'
   | 'donation_dispute'
-  | 'redemption_update';
+  | 'redemption_update'
+  | 'appointment_reminder';
 
 export interface Message {
   title: string;

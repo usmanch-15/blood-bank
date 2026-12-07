@@ -29,6 +29,14 @@ const Map<String, String> enRequests = {
       'Donors will no longer see it and committed donors are released.',
   'tracking.cancelAction': 'Cancel request',
   'tracking.cancelled': 'Request cancelled.',
+  'tracking.closeAction': 'Close request',
+  'tracking.closeTitle': 'Close this request?',
+  'tracking.closeBody':
+      'Use this when you no longer need blood, for example you got it elsewhere. Committed donors are released and chats are closed.',
+  'tracking.closeReason': 'Reason (optional)',
+  'tracking.closeReasonHint': 'For example: got blood elsewhere',
+  'tracking.closed': 'Request closed.',
+  'tracking.viewSos': 'View SOS status',
   'tracking.notReadyTitle': 'Mark {name} as not ready?',
   'tracking.notReadyBody':
       'Their commitment is released, the unit opens for other donors, and {name} will not appear in donor search for this request again.',
@@ -206,6 +214,14 @@ const Map<String, String> urRequests = {
       'ڈونرز اسے مزید نہیں دیکھ سکیں گے اور وعدہ کرنے والے ڈونرز فارغ کر دیے جائیں گے۔',
   'tracking.cancelAction': 'درخواست منسوخ کریں',
   'tracking.cancelled': 'درخواست منسوخ کر دی گئی۔',
+  'tracking.closeAction': 'درخواست بند کریں',
+  'tracking.closeTitle': 'کیا یہ درخواست بند کریں؟',
+  'tracking.closeBody':
+      'یہ تب استعمال کریں جب آپ کو مزید خون کی ضرورت نہ ہو، مثلاً آپ کو کہیں اور سے مل گیا۔ وعدہ کرنے والے ڈونرز فارغ کر دیے جائیں گے اور چیٹس بند ہو جائیں گی۔',
+  'tracking.closeReason': 'وجہ (اختیاری)',
+  'tracking.closeReasonHint': 'مثلاً: خون کہیں اور سے مل گیا',
+  'tracking.closed': 'درخواست بند کر دی گئی۔',
+  'tracking.viewSos': 'SOS کی صورتحال دیکھیں',
   'tracking.notReadyTitle': 'کیا {name} کو غیر تیار قرار دیں؟',
   'tracking.notReadyBody':
       'ان کا وعدہ ختم ہو جائے گا، یونٹ دوسرے ڈونرز کے لیے کھل جائے گا، اور {name} اس درخواست کی ڈونر تلاش میں دوبارہ ظاہر نہیں ہوں گے۔',

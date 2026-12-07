@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../firebase_options.dart';
+import '../l10n/app_localizations.dart';
 import '../screens/communication/incoming_call_handler.dart';
 import '../screens/notification/notification_navigation.dart';
 import '../screens/notification/notification_routing.dart';
@@ -81,6 +82,11 @@ class PushService {
           final current = _uid;
           if (current != null) unawaited(_saveToken(current, t));
         });
+        // After the notification permission (Android 13+): full-screen
+        // incoming calls need a separate special access on Android 14+.
+        // Short delay so the dialog appears over the dashboard, not the splash.
+        unawaited(Future<void>.delayed(const Duration(seconds: 2),
+            IncomingCallHandler.instance.ensureFullScreenIntent));
       }
     } catch (e) {
       debugPrint('PushService: token registration failed ($e)');
@@ -176,9 +182,13 @@ class PushService {
     }
     final messenger = messengerKey.currentState;
     if (messenger == null) return;
+    final ctx = navigatorKey.currentContext;
+    final l = ctx == null
+        ? const AppLocalizations(Locale('en'))
+        : AppLocalizations.of(ctx);
     final title = message.notification?.title ??
         message.data['title']?.toString() ??
-        'Blood Connect';
+        l.t('app.name');
     final body =
         message.notification?.body ?? message.data['body']?.toString() ?? '';
     final target = targetFor(message);
@@ -196,7 +206,7 @@ class PushService {
         action: target.destination == NotificationDestination.none
             ? null
             : SnackBarAction(
-                label: 'View',
+                label: l.t('push.view'),
                 onPressed: () => _openMessage(message),
               ),
       ),

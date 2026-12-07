@@ -9,6 +9,7 @@ import 'admin_broadcasts_screen.dart';
 import 'admin_donations_screen.dart';
 import 'admin_emergency_review_screen.dart';
 import 'admin_export_screen.dart';
+import 'admin_hospitals_screen.dart';
 import 'admin_login_screen.dart';
 import 'admin_logic.dart';
 import 'admin_requests_screen.dart';
@@ -51,6 +52,8 @@ IconData _iconFor(AdminSection s) {
       return Icons.campaign_outlined;
     case AdminSection.banners:
       return Icons.view_carousel_outlined;
+    case AdminSection.hospitals:
+      return Icons.local_hospital_outlined;
     case AdminSection.analytics:
       return Icons.insights_outlined;
     case AdminSection.audit:
@@ -85,6 +88,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminBroadcastsPage();
       case AdminSection.banners:
         return const AdminBannersPage();
+      case AdminSection.hospitals:
+        return const AdminHospitalsPage();
       case AdminSection.analytics:
         return AdminAnalyticsPage(key: const ValueKey('analytics'), detailed: true, onOpen: _go);
       case AdminSection.audit:

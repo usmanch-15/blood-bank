@@ -205,8 +205,9 @@ Both require sign-in only (the profile doc may be missing).
 
 `users/{uid}.notificationPrefs` keys written by Settings (all bool, missing = on):
 `enabled` (UI master switch only), `sos`, `bloodRequests`, `rewards`, `announcements`; the legacy keys
-`donationUpdates` (= rewards) and `bloodDrives` (= announcements) are mirrored. The backend has no master
-switch, so turning `enabled` off writes every category false. Transactional notifications are always sent.
+`donationUpdates` (= rewards) and `bloodDrives` (= announcements) are mirrored. Turning `enabled` off writes
+every category false. Server enforcement: see "v5 — Notification preferences" (master off = no push of any
+notification type; inbox documents are still written).
 
 Settings → "Share my approximate location" off writes `{shareLocation:false, approxLat:null, approxLng:null}`.
 
@@ -380,7 +381,7 @@ Call history = the two queries merged client-side (inbox AppBar → "Calls").
 Incoming calls (app): FCM background handler and foreground `onMessage` show the flutter_callkit_incoming
 full-screen UI with ringtone; in the foreground the in-app incoming screen opens too. Accept →
 `VoiceCallScreen` (accept + token + join); Decline → `reject`. When the app was killed, Accept relaunches it and
-`activeCalls()` opens the call; a Decline while killed is not delivered, so the call times out as missed. iOS
+`activeCalls()` opens the call; a Decline while killed is sent by the CallKit background handler (v5). iOS
 background ringing needs PushKit/VoIP (not set up). Android manifest: RECORD_AUDIO, MODIFY_AUDIO_SETTINGS,
 BLUETOOTH_CONNECT, USE_FULL_SCREEN_INTENT, FOREGROUND_SERVICE_PHONE_CALL/MICROPHONE (CAMERA from the plugin is
 stripped).
@@ -452,3 +453,57 @@ applies). First acceptance = earliest commitment `acceptedAt` (collection-group 
 `commitments.acceptedAt >= from`, field override in `firestore.indexes.json`). `confirmDonation` now writes
 `blood_requests.fulfilledAt` when a request first becomes `fulfilled` (older requests have none → excluded
 from fulfilment timing). Shown on the admin Analytics page (`ResponseAnalyticsCard`).
+
+## v5 — Chat & calls polish, notification preferences, location policy (agent R)
+
+**Chat.**
+- Message types: `text` | `phone_share` | `image` | `system`. Client may also create `{senderId, type:'image',
+  imagePath, createdAt}` where `imagePath == 'chat/{conversationId}/{messageId}.jpg'` (same open / unblocked /
+  active-participant conditions as text). Storage `chat/{conversationId}/{file}.jpg`: participants (+ admin)
+  read; a participant of an open, unblocked chat creates once (`image/*`, < 5 MB); no update/delete.
+- System messages carry `code` + `params` (app shows `chat.sys.{code}` in the reader's language; `text` is the
+  English fallback): `closed.{closedReason}`, `reopened`, `donor_accepted` {name}, `pre_accept_requester`
+  {name, group}, `pre_accept_donor` {name}.
+- Conversation adds `lastMessageType`, `lastMessageCode`, `lastMessageParams` (localised inbox preview; image
+  preview "📷 Photo") and `typing` map uid → Timestamp. Typing: a participant may update **only**
+  `typing.{ownUid} = request.time`, chat open and unblocked, at most every 2 s (app pings ≤ 1 per 3 s and shows
+  "typing…" while < 6 s old). `onChatMessageCreated` deletes the sender's typing key; `image` counts as a user
+  message (unread + `chat_message` push).
+- `reportConversation`: at most 10 per user per hour (`rate_limits/{uid}_chat_report`, `resource-exhausted`).
+- Voice notes: not implemented.
+
+**Calls.**
+- `onRequestClosedCalls` (request leaves the open set) and `onConversationClosedCalls` (conversation `closed`
+  false→true → `chat_closed`; `blockedBy` empty→non-empty → `blocked`) set live sessions to `status:'ended'`,
+  `endReason` `request_closed` | `chat_closed` | `blocked`, `endedBy:null`, `durationSec`; no missed-call
+  notice. The call screen shows the reason.
+- Missed calls: the server `missed_call` notification is the only notice (CallKit's own missed-call
+  notification is disabled).
+- Decline while the app is killed: flutter_callkit_incoming background handler initialises Firebase and calls
+  `updateVoiceCallSession {action:'reject'}`.
+- Android: channels `sos` (high importance, alarm-like sound) and `default` are created in `MainActivity`;
+  `default` is the FCM fallback channel. Android 14+: when `canUseFullScreenIntent()` is false the app explains
+  and opens the full-screen-intent settings page (re-asked at most every 14 days), after the Android 13
+  notification permission.
+
+### v5 — Notification preferences
+Applied by `onNotificationCreated` (`domain/notificationPrefs.ts pushAllowed`) before the push / SMS fallback;
+the `notifications` doc (inbox) is still written:
+
+| Pref false | No push for |
+|---|---|
+| `enabled` (master) | every notification type (incoming voice calls are not notifications and still ring) |
+| `rewards` / `donationUpdates` | `donation_confirmed`, `redemption_update`, `eligible_again` |
+| `sos` / `bloodRequests` / `announcements` / `bloodDrives` | as v3: `sos_alert` / `new_request` / `admin_broadcast` — these are not written at all (lib/notify.ts) |
+
+Tap routing adds `report_update` → My reports, `verification_update` → verification screen,
+`redemption_update` → Rewards, `sos_update` → SOS status (sosId).
+
+### v5 — Location policy (spec contradiction note)
+The PDF mentions showing donors/requests on a map with location. Blood Connect deliberately uses **approximate
+locations everywhere** (about 1 km rounding; users/{uid} never holds exact coordinates). The **only** exact
+location is the donor's consented live trip (`live_locations/{requestId}_{donorId}`), visible only to that
+request's requester and stopped automatically when the trip ends (arrived, withdrawn, request closed). The
+in-app privacy policy states the same, plus: phone numbers are shared only by explicit action (including in
+a pre-accept chat), Agora carries call audio (not recorded), Twilio is the SMS fallback, Firebase / Crashlytics
+host data and crash reports, and data export / account deletion are in Settings.

@@ -24,6 +24,13 @@ void main() {
     expect(r.requestId, 'r1');
   });
 
+  test('sos_update (owner progress) routes to SOS status', () {
+    final r = notificationTargetFor('sos_update', {'sosId': 's1', 'requestId': 's1'});
+    expect(r.destination, NotificationDestination.sos);
+    expect(r.sosId, 's1');
+    expect(r.requestId, 's1');
+  });
+
   test('sos_alert without sosId falls back to request', () {
     final r = notificationTargetFor('sos_alert', {'requestId': 'r1'});
     expect(r.destination, NotificationDestination.request);

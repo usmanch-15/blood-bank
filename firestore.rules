@@ -46,12 +46,16 @@ service cloud.firestore {
     function isOptLng(v) {
       return v == null || (v is number && v >= -180 && v <= 180);
     }
+    // v5: approxLat/approxLng must be privacy-rounded to 2 decimals (~1 km).
+    function isRounded2(v) {
+      return v == null || math.abs(v * 100 - math.round(v * 100)) < 0.000001;
+    }
     function changed() {
       return request.resource.data.diff(resource.data);
     }
 
     // ------------------------------------------------------------- users
-    // Public profile. Contains no phone/CNIC/exact location.
+    // Own profile (owner + admin read). Contains no phone/CNIC/exact location.
     // Server-only fields (never in userEditableFields, so clients can neither
     // add nor change them): lastDonationDate, totalDonations, rewardPoints,
     // lifetimePoints (v4 tier basis), role, accountStatus, verificationStatus
@@ -81,6 +85,8 @@ service cloud.firestore {
         && d.get('shareLocation', false) is bool
         && isOptLat(d.get('approxLat', null))
         && isOptLng(d.get('approxLng', null))
+        && isRounded2(d.get('approxLat', null))
+        && isRounded2(d.get('approxLng', null))
         && isOptString(d.get('city', null), 100)
         && isOptString(d.get('profileImageUrl', null), 2048)
         && (d.get('notificationPrefs', null) == null || d.notificationPrefs is map)
@@ -88,7 +94,8 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if signedIn();
+      // v5 (S1): owner + admin only. Other users read public_profiles/{uid}.
+      allow read: if isSelf(uid) || isAdmin();
 
       allow create: if isSelf(uid)
         && request.resource.data.keys().hasOnly(userAllFields())
@@ -104,9 +111,15 @@ service cloud.firestore {
         && request.resource.data.accountStatus == 'active'
         && request.resource.data.verificationStatus == 'unverified'
         && request.resource.data.createdAt == request.time
+        && (!request.resource.data.keys().hasAny(['lastLoginAt'])
+            || request.resource.data.lastLoginAt == request.time)
         && validUserEditable(request.resource.data);
 
+      // v5: suspended users cannot edit; lastLoginAt can only be "now".
       allow update: if isSelf(uid)
+        && resource.data.get('accountStatus', 'active') == 'active'
+        && (!changed().affectedKeys().hasAny(['lastLoginAt'])
+            || request.resource.data.lastLoginAt == request.time)
         && changed().addedKeys().hasOnly(userEditableFields())
         && changed().changedKeys().hasOnly(userEditableFields())
         && changed().removedKeys().hasOnly(userLegacyFields())
@@ -114,7 +127,7 @@ service cloud.firestore {
 
       allow delete: if false; // account deletion is a Cloud Function
 
-      // Private contact: owner + admin only.
+      // Private contact: owner only (admins via adminGetUserContact).
       match /private/contact {
         function validContact(d) {
           return d.keys().hasOnly(['phone', 'cnic', 'phoneVerified'])
@@ -126,7 +139,8 @@ service cloud.firestore {
             && (d.get('phoneVerified', false) == false
                 || request.auth.token.get('phone_number', '') == d.phone);
         }
-        allow read: if isSelf(uid) || isAdmin();
+        // v5 (S6): admins use the audit-logged adminGetUserContact callable.
+        allow read: if isSelf(uid);
         allow create, update: if isSelf(uid) && validContact(request.resource.data);
         allow delete: if false;
       }
@@ -138,9 +152,14 @@ service cloud.firestore {
     // on requestId) or createSosAlert. See docs/DATA_CONTRACT.md v4.
 
     match /blood_requests/{requestId} {
-      // Any signed-in user may read (donor discovery). Contact phone is NOT
-      // in this document.
-      allow read: if signedIn();
+      // v5 (B8): requester, admins, and donors with a commitment or invite on
+      // it. Everyone else gets the redacted getRequestPreview / discoverRequests
+      // output (no patient details, no exact location).
+      allow read: if signedIn()
+        && (resource.data.requesterId == request.auth.uid
+            || isAdmin()
+            || exists(/databases/$(database)/documents/blood_requests/$(requestId)/commitments/$(request.auth.uid))
+            || exists(/databases/$(database)/documents/blood_requests/$(requestId)/invites/$(request.auth.uid)));
 
       // Server-only (createBloodRequest / createSosAlert callables).
       allow create: if false;
@@ -251,19 +270,17 @@ service cloud.firestore {
     match /misuse_reports/{reportId} {
       allow read: if signedIn()
         && (resource.data.reporterId == request.auth.uid || isAdmin());
-      allow create: if isActiveUser()
-        && request.resource.data.keys().hasOnly(['reporterId', 'reportedUserId',
-             'requestId', 'reportType', 'title', 'description', 'evidence',
-             'status', 'createdAt'])
-        && request.resource.data.reporterId == request.auth.uid
-        && request.resource.data.reportType in
-             ['fraud', 'misuse', 'fake_profile', 'harassment', 'other']
-        && isStr(request.resource.data.get('title', ''), 0, 200)
-        && isStr(request.resource.data.description, 1, 2000)
-        && isOptString(request.resource.data.get('evidence', null), 2048)
-        && request.resource.data.status == 'pending'
-        && request.resource.data.createdAt == request.time;
+      // v5 (S5): created only by the submitReport callable (10/hour/user).
+      allow create: if false;
       allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------- public_profiles
+    // v5 (S1): {name, bloodGroup, profileImageUrl, verified, isDonor,
+    // updatedAt}, maintained by onUserWrittenPublicProfile. Server-only.
+    match /public_profiles/{uid} {
+      allow read: if signedIn();
+      allow write: if false;
     }
 
     // ------------------------------------------------------------ devices
@@ -304,6 +321,23 @@ service cloud.firestore {
     // ------------------------------------------------------ blood_drives
     match /blood_drives/{driveId} {
       allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // -------------------- appointments + hospitals (DATA_CONTRACT v5)
+    // Written only by createAppointment / cancelAppointment /
+    // appointmentReminders, manageHospital, suggestHospital.
+    match /donation_appointments/{appointmentId} {
+      allow read: if signedIn()
+        && (resource.data.donorId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+    match /hospitals/{hospitalId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /hospital_suggestions/{suggestionId} {
+      allow read: if isAdmin();
       allow write: if false;
     }
 
@@ -415,23 +449,41 @@ service cloud.firestore {
       }
       allow read: if signedIn()
         && (request.auth.uid in resource.data.participants || isAdmin());
-      allow write: if false;
+      allow create, delete: if false;
+      // Typing indicator (agent R): a participant of an open, unblocked chat
+      // may only set typing.{ownUid} = request.time, at most every 2 s.
+      allow update: if isActiveUser()
+        && request.auth.uid in resource.data.participants
+        && resource.data.closed == false
+        && resource.data.get('blockedBy', []).size() == 0
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['typing'])
+        && request.resource.data.typing is map
+        && request.resource.data.typing.diff(resource.data.get('typing', {})).affectedKeys().hasOnly([request.auth.uid])
+        && request.resource.data.typing[request.auth.uid] == request.time
+        && (!(request.auth.uid in resource.data.get('typing', {}))
+          || request.time > resource.data.typing[request.auth.uid] + duration.value(2, 's'));
 
       match /messages/{messageId} {
         allow read: if signedIn()
           && (request.auth.uid in conv().participants || isAdmin());
+        // Text (<= 2000 chars) or image (agent R: imagePath is the Storage
+        // object chat/{conversationId}/{messageId}.jpg, see storage.rules).
         allow create: if isActiveUser()
           && request.auth.uid in conv().participants
           && conv().closed == false
           && conv().get('blockedBy', []).size() == 0
-          && request.resource.data.keys().hasOnly(['senderId', 'type', 'text', 'createdAt'])
-          && request.resource.data.keys().hasAll(['senderId', 'type', 'text', 'createdAt'])
           && request.resource.data.senderId == request.auth.uid
-          && request.resource.data.type == 'text'
-          && request.resource.data.text is string
-          && request.resource.data.text.trim().size() >= 1
-          && request.resource.data.text.size() <= 2000
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdAt == request.time
+          && ((request.resource.data.keys().hasOnly(['senderId', 'type', 'text', 'createdAt'])
+              && request.resource.data.keys().hasAll(['senderId', 'type', 'text', 'createdAt'])
+              && request.resource.data.type == 'text'
+              && request.resource.data.text is string
+              && request.resource.data.text.trim().size() >= 1
+              && request.resource.data.text.size() <= 2000)
+            || (request.resource.data.keys().hasOnly(['senderId', 'type', 'imagePath', 'createdAt'])
+              && request.resource.data.keys().hasAll(['senderId', 'type', 'imagePath', 'createdAt'])
+              && request.resource.data.type == 'image'
+              && request.resource.data.imagePath == 'chat/' + conversationId + '/' + messageId + '.jpg'));
         allow update, delete: if false;
       }
     }
