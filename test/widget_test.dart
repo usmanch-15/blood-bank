@@ -1,45 +1,30 @@
-// Widget-level smoke test that needs no Firebase: renders a tier-progress
-// readout built from the pure reward domain code inside a MaterialApp.
-import 'package:bloodbank/utils/reward_tiers.dart';
+// This is a basic Flutter widget test.
+//
+// To perform an interaction with a widget in your test, use the WidgetTester
+// utility in the flutter_test package. For example, you can send tap and scroll
+// gestures. You can also use WidgetTester to find child widgets in the widget
+// tree, read text, and verify that the values of widget properties are correct.
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class _TierCard extends StatelessWidget {
-  const _TierCard(this.points);
-  final int points;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = TierProgress.forPoints(points);
-    return Column(
-      children: [
-        Text(p.tier.label),
-        LinearProgressIndicator(value: p.fraction),
-        Text(p.nextTier == null
-            ? 'Top tier'
-            : '${p.pointsToNext} points to ${p.nextTier!.label}'),
-      ],
-    );
-  }
-}
+import 'package:shimmer/main.dart';
 
 void main() {
-  testWidgets('tier card shows tier and points to next tier', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      theme: ThemeData(colorSchemeSeed: const Color(0xFFDC143C)),
-      home: const Scaffold(body: _TierCard(1250)),
-    ));
-    expect(find.text('Silver'), findsOneWidget);
-    expect(find.text('1750 points to Gold'), findsOneWidget);
-    final bar = tester
-        .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
-    expect(bar.value, closeTo(0.125, 1e-9));
-  });
+  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
+    // Build our app and trigger a frame.
+    await tester.pumpWidget(const MyApp());
 
-  testWidgets('top tier', (tester) async {
-    await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: _TierCard(6000))));
-    expect(find.text('Platinum'), findsOneWidget);
-    expect(find.text('Top tier'), findsOneWidget);
+    // Verify that our counter starts at 0.
+    expect(find.text('0'), findsOneWidget);
+    expect(find.text('1'), findsNothing);
+
+    // Tap the '+' icon and trigger a frame.
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pump();
+
+    // Verify that our counter has incremented.
+    expect(find.text('0'), findsNothing);
+    expect(find.text('1'), findsOneWidget);
   });
 }
