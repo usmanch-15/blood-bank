@@ -72,6 +72,13 @@ Run the app against the Worker with the deployed base URL supplied at build time
 flutter run --dart-define=CLOUDFLARE_STAGE1_ENABLED=true --dart-define=CLOUDFLARE_API_URL=https://blood-connect-api.<your-subdomain>.workers.dev
 ```
 
+Run the live-location Firestore rules tests with Java 21 and the Firestore emulator:
+
+```powershell
+npm --prefix firebase_tests ci
+firebase emulators:exec --only firestore --project demo-bloodbank "npm --prefix firebase_tests run test:location"
+```
+
 For a local web-to-Worker smoke test, use three PowerShell terminals. This uses only demo Firebase emulators and the local Worker:
 
 ```powershell
