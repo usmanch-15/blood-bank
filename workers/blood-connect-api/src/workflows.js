@@ -8,6 +8,7 @@ import {
   selfCheckError,
 } from './appointment_policy.js';
 import { chatMessageBlocked, chatMessagePreview } from './chat_policy.js';
+import { certificateResult, parseCertificateCode } from './certificate_policy.js';
 import { canTravel, travelTransition } from './travel_policy.js';
 import {
   validateBloodDrive,
@@ -1886,6 +1887,23 @@ async function donationHistory(db, identity, data) {
   };
 }
 
+export async function verifyCertificate(db, identity, data) {
+  await actor(db, identity);
+  assertPayloadFields(data, ['donationId']);
+  const donationId = parseCertificateCode(data?.donationId);
+  if (!donationId) fail('invalid-argument', 'Invalid certificate code.');
+
+  const donation = (
+    await db.doc(`donations/${donationId}`).get()
+  ).data();
+  const donationDate = donation?.donationDate;
+  const donationDateMillis = millis(donationDate);
+  const donationDateIso = donationDateMillis > 0
+    ? new Date(donationDateMillis).toISOString()
+    : null;
+  return certificateResult(donation, donationDateIso);
+}
+
 async function submitDonationDispute(db, identity, data) {
   const user = await actor(db, identity);
   const donationId = typeof data?.donationId === 'string' ? data.donationId : '';
@@ -2054,6 +2072,8 @@ export async function callWorkflow(name, identity, data, env) {
       return confirmDonation(db, env, identity, data);
     case 'donationHistory':
       return donationHistory(db, identity, data);
+    case 'verifyCertificate':
+      return verifyCertificate(db, identity, data);
     case 'acknowledgeDonation':
       return acknowledgeDonation(db, identity, data);
     case 'disputeDonation':

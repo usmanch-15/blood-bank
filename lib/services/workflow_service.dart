@@ -53,6 +53,7 @@ class WorkflowService {
     'manageHospital',
     'suggestHospital',
     'manageBloodDrive',
+    'verifyCertificate',
   };
 
   static const region = String.fromEnvironment(

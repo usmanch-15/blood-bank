@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/worker.test.js test/worker-stage3.test.js test/appointment.test.js test/appointment-workflow.test.js test/hospital-policy.test.js test/hospital-workflow.test.js test/chat-policy.test.js test/travel.test.js",
+    "test": "node --test test/worker.test.js test/worker-stage3.test.js test/appointment.test.js test/appointment-workflow.test.js test/hospital-policy.test.js test/hospital-workflow.test.js test/chat-policy.test.js test/travel.test.js test/certificate.test.js",
     "test:emulator": "node --test test/emulator.test.js"
   },
   "dependencies": {

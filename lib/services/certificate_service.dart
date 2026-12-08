@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
 import 'storage_service.dart';
 
 class CertificateService {
@@ -12,11 +15,25 @@ class CertificateService {
     required String donorId,
     required String donationId,
   }) async {
-    final pdf = pw.Document();
+    return _storageService.uploadCertificate(
+      bytes: await buildPdf(
+        donorName: donorName,
+        bloodGroup: bloodGroup,
+        donationDate: donationDate,
+        donationId: donationId,
+      ),
+      donorId: donorId,
+      donationId: donationId,
+    );
+  }
 
-    // ✅ NEW: QR code encodes donationId — koi bhi is certificate ko scan
-    // karke verify kar sakta hai ke ye record asal mein Firestore mein
-    // maujood hai (fake/edited certificate se bachne ke liye).
+  Future<Uint8List> buildPdf({
+    required String donorName,
+    required String bloodGroup,
+    required String donationDate,
+    required String donationId,
+  }) async {
+    final pdf = pw.Document();
     final verificationData = 'BLOODBANK-CERT:$donationId';
     const darkRed = PdfColor.fromInt(0xFF8B0000);
 
@@ -94,10 +111,17 @@ class CertificateService {
       ),
     );
 
-    return await _storageService.uploadCertificate(
-      bytes: await pdf.save(),
-      donorId: donorId,
-      donationId: donationId,
+    return pdf.save();
+  }
+
+  Future<void> printPdf(Uint8List bytes) async {
+    await Printing.layoutPdf(onLayout: (_) async => bytes);
+  }
+
+  Future<void> sharePdf(Uint8List bytes, String donationId) async {
+    await Printing.sharePdf(
+      bytes: bytes,
+      filename: 'blood-donation-$donationId.pdf',
     );
   }
 
