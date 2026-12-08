@@ -166,6 +166,60 @@ service cloud.firestore {
       allow read: if admin() || (active() && resource.data.donorId == request.auth.uid);
       allow write: if false;
     }
+    match /live_locations/{liveId} {
+      function liveFields() {
+        return [
+          'requestId', 'donorId', 'requesterId', 'lat', 'lng', 'accuracy',
+          'heading', 'speed', 'updatedAt', 'active', 'stoppedReason', 'stoppedAt'
+        ];
+      }
+      function optionalNumber(value) { return value == null || value is number; }
+      function validLivePosition(data) {
+        return data.keys().hasOnly(liveFields())
+          && data.keys().hasAll([
+            'requestId', 'donorId', 'requesterId', 'lat', 'lng', 'updatedAt', 'active'
+          ])
+          && data.requestId is string
+          && liveId == data.requestId + '_' + request.auth.uid
+          && data.donorId == request.auth.uid
+          && data.requesterId is string
+          && data.lat is number && data.lat >= 23.5 && data.lat <= 37.1
+          && data.lng is number && data.lng >= 60.8 && data.lng <= 77.9
+          && optionalNumber(data.get('accuracy', null))
+          && optionalNumber(data.get('heading', null))
+          && optionalNumber(data.get('speed', null))
+          && data.updatedAt == request.time
+          && data.active == true;
+      }
+      function maySharePosition(data) {
+        let requestData = get(
+          /databases/$(database)/documents/blood_requests/$(data.requestId)
+        ).data;
+        let commitment = requestData.get('commitments', {}).get(request.auth.uid, {});
+        return requestData.requesterId == data.requesterId
+          && requestData.status in ['pending', 'accepted', 'partially_fulfilled']
+          && commitment.status in ['agreed', 'awaiting_confirmation']
+          && commitment.get('travelStatus', 'none') == 'on_the_way';
+      }
+      allow read: if active()
+        && (resource == null
+          || resource.data.donorId == request.auth.uid
+          || resource.data.requesterId == request.auth.uid
+          || admin());
+      allow create: if active()
+        && validLivePosition(request.resource.data)
+        && maySharePosition(request.resource.data);
+      allow update: if active()
+        && resource.data.donorId == request.auth.uid
+        && ((validLivePosition(request.resource.data)
+              && request.resource.data.requestId == resource.data.requestId
+              && maySharePosition(request.resource.data))
+            || (request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['active', 'updatedAt'])
+                && request.resource.data.active == false
+                && request.resource.data.updatedAt == request.time));
+      allow delete: if false;
+    }
     match /notifications/{id} {
       allow read: if active() && resource.data.userId == request.auth.uid;
       allow create: if admin();

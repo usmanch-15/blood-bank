@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/workflow_service.dart';
 import '../../widgets/report_misuse_button.dart';
+import '../../widgets/live_location_card.dart';
 import '../receiver/donor_matching_screen.dart';
 import '../communication/chat_screen.dart';
 import '../communication/voice_call_screen.dart';
@@ -332,6 +333,24 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                         ),
                       ),
                   ],
+                  if (!owner &&
+                      assigned &&
+                      canViewHospitalAddress &&
+                      open &&
+                      [
+                        'agreed',
+                        'awaiting_confirmation',
+                      ].contains(mine?['status']))
+                    LiveLocationCard(
+                      requestId: widget.requestId,
+                      requesterId: d['requesterId'] as String,
+                      donorId: _uid!,
+                      donorName: 'You',
+                      travelStatus:
+                          (mine?['travelStatus'] ?? 'none').toString(),
+                      isDonor: true,
+                      onChanged: _load,
+                    ),
                   if (open &&
                       !owner &&
                       !assigned &&
@@ -471,6 +490,20 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text('${c['name'] ?? 'Donor'} • ${c['status']}'),
+                              if (open &&
+                                  [
+                                    'agreed',
+                                    'awaiting_confirmation',
+                                  ].contains(c['status']))
+                                LiveLocationCard(
+                                  requestId: widget.requestId,
+                                  requesterId: d['requesterId'] as String,
+                                  donorId: e.key,
+                                  donorName: (c['name'] ?? 'Donor').toString(),
+                                  travelStatus:
+                                      (c['travelStatus'] ?? 'none').toString(),
+                                  isDonor: false,
+                                ),
                               if ([
                                 'accepted',
                                 'agreed',

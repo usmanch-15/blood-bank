@@ -28,6 +28,7 @@ class WorkflowService {
     'discoverRequests',
     'findDonors',
     'notifyRequest',
+    'updateTravelStatus',
   };
   static const _stage2Workflows = {
     'markConversationRead',

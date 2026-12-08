@@ -8,6 +8,7 @@ import {
   selfCheckError,
 } from './appointment_policy.js';
 import { chatMessageBlocked, chatMessagePreview } from './chat_policy.js';
+import { canTravel, travelTransition } from './travel_policy.js';
 import {
   validateBloodDrive,
   validateHospital,
@@ -871,6 +872,72 @@ async function sharePhoneNumber(db, env, identity, data) {
   return { shared: true };
 }
 
+function stopLiveLocation(tx, snapshot, reason) {
+  if (!snapshot?.exists || snapshot.data()?.active !== true) return;
+  tx.update(snapshot.ref, {
+    active: false,
+    stoppedReason: reason,
+    stoppedAt: now(),
+  });
+}
+
+export async function updateTravelStatus(db, identity, data) {
+  const user = await actor(db, identity);
+  if (!user.isDonor) fail('permission-denied', 'Donor account required.');
+  assertPayloadFields(data, ['requestId', 'status']);
+  const requestId = validateId(data.requestId, 'request ID');
+  const status = data.status;
+  if (!['on_the_way', 'arrived'].includes(status)) {
+    fail('invalid-argument', 'Invalid travel status.');
+  }
+  const requestRef = db.doc(`blood_requests/${requestId}`);
+  const liveRef = db.doc(`live_locations/${requestId}_${user.uid}`);
+  return db.runTransaction(async (tx) => {
+    const [requestSnapshot, liveSnapshot] = await Promise.all([
+      tx.get(requestRef),
+      tx.get(liveRef),
+    ]);
+    const request = requestSnapshot.data();
+    if (!request) fail('not-found', 'This request no longer exists.');
+    assertOpen(request);
+    const commitments = assignments(request);
+    const commitment = commitments[user.uid];
+    if (!commitment) fail('permission-denied', 'You have not committed to this request.');
+    if (!canTravel(commitment.status)) {
+      fail('failed-precondition', 'Agree to donate before starting your trip.');
+    }
+    const transition = travelTransition(commitment.travelStatus, status);
+    if (transition === 'noop') return { travelStatus: status, changed: false };
+    if (transition === 'invalid') {
+      fail('failed-precondition', 'You have already arrived at the hospital.');
+    }
+
+    const stamp = now();
+    commitments[user.uid] = {
+      ...commitment,
+      travelStatus: status,
+      ...(status === 'on_the_way' ? { onTheWayAt: stamp } : { arrivedAt: stamp }),
+      updatedAt: stamp,
+    };
+    tx.update(requestRef, { commitments, updatedAt: stamp });
+    addEvent(tx, requestRef, user.uid, status);
+    const donorName = commitment.name || user.name || 'Your donor';
+    const hospitalName = request.hospitalName || 'the hospital';
+    addNotification(
+      tx,
+      `travel_${status}_${requestId}_${user.uid}`,
+      request.requesterId,
+      requestId,
+      status === 'on_the_way' ? 'Donor is on the way' : 'Donor has arrived',
+      status === 'on_the_way'
+        ? `${donorName} is on the way to ${hospitalName}.`
+        : `${donorName} has arrived at ${hospitalName}.`,
+    );
+    if (status === 'arrived') stopLiveLocation(tx, liveSnapshot, 'arrived');
+    return { travelStatus: status, changed: true };
+  });
+}
+
 async function closeInternal(db, identity, requestId, system = false) {
   const ref = db.doc(`blood_requests/${validateId(requestId, 'request ID')}`);
   return db.runTransaction(async (tx) => {
@@ -888,10 +955,13 @@ async function closeInternal(db, identity, requestId, system = false) {
     const accepted = Object.keys(assignments(request))
       .filter((uid) => ASSIGNMENT_STATUSES.includes(assignments(request)[uid].status));
     const donors = await Promise.all(accepted.map((uid) => tx.get(db.doc(`users/${uid}`))));
+    const locations = await Promise.all(accepted.map((uid) =>
+      tx.get(db.doc(`live_locations/${ref.id}_${uid}`))));
     const status = isExpired(request) ? 'expired' : 'cancelled';
     const commitments = assignments(request);
-    for (const donor of donors) {
+    for (const [index, donor] of donors.entries()) {
       commitments[donor.id] = { ...commitments[donor.id], status: 'released' };
+      stopLiveLocation(tx, locations[index], 'request_closed');
       if (donor.exists && donor.data().activeRequestId === ref.id) {
         tx.update(donor.ref, { activeRequestId: FieldValue.delete() });
       }
@@ -1317,11 +1387,13 @@ async function updateAssignment(db, identity, data) {
     fail('invalid-argument', 'Invalid assignment action.');
   }
   const ref = db.doc(`blood_requests/${requestId}`);
+  const liveRef = db.doc(`live_locations/${requestId}_${donorId}`);
   return db.runTransaction(async (tx) => {
-    const [requestSnapshot, userSnapshot, donorSnapshot] = await Promise.all([
+    const [requestSnapshot, userSnapshot, donorSnapshot, liveSnapshot] = await Promise.all([
       tx.get(ref),
       tx.get(db.doc(`users/${caller}`)),
       tx.get(db.doc(`users/${donorId}`)),
+      tx.get(liveRef),
     ]);
     const request = requestSnapshot.data();
     const user = userSnapshot.data();
@@ -1356,6 +1428,11 @@ async function updateAssignment(db, identity, data) {
     const accepted = Object.keys(commitments).filter((uid) => ASSIGNMENT_STATUSES.includes(commitments[uid].status));
     const updates = { commitments, acceptedDonorIds: accepted, updatedAt: now() };
     if (['withdraw', 'release', 'decline'].includes(action)) {
+      stopLiveLocation(
+        tx,
+        liveSnapshot,
+        action === 'release' ? 'commitment_released' : 'commitment_withdrawn',
+      );
       updates.participantIds = participants(request).filter((uid) => uid !== donorId);
       updates.acceptedDonorId = FieldValue.delete();
       if (OPEN_STATUSES.includes(request.status)) {
@@ -1418,6 +1495,7 @@ async function getRequest(db, identity, data) {
         acceptedAt: own.acceptedAt || null,
         agreedAt: own.agreedAt || null,
         donorConfirmedAt: own.donorConfirmedAt || null,
+        travelStatus: own.travelStatus || 'none',
       },
     } : {},
   } : null;
@@ -1671,13 +1749,15 @@ async function confirmDonation(db, env, identity, data) {
   const requestRef = db.doc(`blood_requests/${requestId}`);
   const donorRef = db.doc(`users/${donorId}`);
   const donationRef = db.doc(`donations/${requestId}_${donorId}`);
+  const liveRef = db.doc(`live_locations/${requestId}_${donorId}`);
   const result = await db.runTransaction(async (tx) => {
-    const [requestSnapshot, donorSnapshot, userSnapshot, existing, legacy] = await Promise.all([
+    const [requestSnapshot, donorSnapshot, userSnapshot, existing, legacy, liveSnapshot] = await Promise.all([
       tx.get(requestRef),
       tx.get(donorRef),
       tx.get(db.doc(`users/${caller}`)),
       tx.get(donationRef),
       tx.get(db.doc(`donations/${requestId}`)),
+      tx.get(liveRef),
     ]);
     const request = requestSnapshot.data();
     const donor = donorSnapshot.data();
@@ -1710,6 +1790,7 @@ async function confirmDonation(db, env, identity, data) {
       completedAt: stamp,
       units: 1,
     };
+    stopLiveLocation(tx, liveSnapshot, 'commitment_completed');
     const acceptedDonorIds = Object.keys(commitments)
       .filter((uid) => ASSIGNMENT_STATUSES.includes(commitments[uid].status));
     tx.create(donationRef, {
@@ -1945,6 +2026,8 @@ export async function callWorkflow(name, identity, data, env) {
       return suggestHospital(db, identity, data);
     case 'manageBloodDrive':
       return manageBloodDrive(db, identity, data);
+    case 'updateTravelStatus':
+      return updateTravelStatus(db, identity, data);
     case 'createAppointment':
       return createAppointment(db, identity, data);
     case 'cancelAppointment':
