@@ -1,5 +1,19 @@
+import agoraToken from 'agora-token';
 import { sendPush } from './fcm.js';
 import { FieldValue, FirestoreRestClient, FirestoreTimestamp } from './firestore_rest.js';
+import {
+  agoraUidFor,
+  callDurationSec,
+  callTransition,
+  CALL_MAX_AGE_MS,
+  CALL_RING_MS,
+  CALL_TOKEN_TTL_SECONDS,
+  channelFor,
+  isBusyCall,
+  isRingExpired,
+  isStaleCall,
+  LIVE_CALL_STATUSES,
+} from './call_policy.js';
 import {
   appointmentAction,
   closeAppointmentOutcome,
@@ -24,6 +38,7 @@ import {
 
 const OPEN_STATUSES = ['pending', 'accepted', 'partially_fulfilled'];
 const ASSIGNMENT_STATUSES = ['accepted', 'agreed', 'awaiting_confirmation'];
+const { RtcRole, RtcTokenBuilder } = agoraToken;
 export const SOS_RADIUS_STEPS_KM = [5, 10, 25, 50];
 const ELIGIBILITY_MS = 90 * 86_400_000;
 const DAY_MS = 86_400_000;
@@ -635,6 +650,27 @@ function notificationRecord(userId, payload) {
   };
 }
 
+async function endCallsInTransaction(db, tx, requestId, donorId, endReason) {
+  let query = db.collection('callSessions')
+    .where('requestId', '==', requestId)
+    .where('status', 'in', LIVE_CALL_STATUSES)
+    .limit(100);
+  if (donorId) query = query.where('donorId', '==', donorId);
+  const liveCalls = await tx.get(query);
+  const nowMs = Date.now();
+  for (const snapshot of liveCalls.docs) {
+    const call = snapshot.data();
+    if (!LIVE_CALL_STATUSES.includes(call.status)) continue;
+    tx.update(snapshot.ref, {
+      status: 'ended',
+      endReason,
+      endedAt: FirestoreTimestamp.fromMillis(nowMs),
+      endedBy: null,
+      durationSec: callDurationSec(call, nowMs),
+    });
+  }
+}
+
 export async function notify(db, env, userId, payload, options = {}) {
   const id = notificationId(options.id || payload.notificationId || crypto.randomUUID());
   const ref = db.doc(`notifications/${id}`);
@@ -778,10 +814,19 @@ async function notifyChatMessage(db, env, identity, data) {
 }
 
 async function blockUser(db, identity, data) {
-  const { user, ref, otherId } = await chatContext(db, identity, data);
-  await ref.update({
-    [`blocks.${user.uid}`]: { blockedUserId: otherId, blockedAt: now() },
-    blockedUserIds: FieldValue.arrayUnion(otherId),
+  const { user, ref, otherId, conversation, request } = await chatContext(db, identity, data);
+  await db.runTransaction(async (tx) => {
+    const currentSnapshot = await tx.get(ref);
+    const current = currentSnapshot.data();
+    if (!currentSnapshot.exists) fail('not-found', 'Conversation unavailable.');
+    if (request?.requesterId) {
+      const donorId = request.requesterId === user.uid ? otherId : user.uid;
+      await endCallsInTransaction(db, tx, request.id || conversation.requestId, donorId, 'blocked');
+    }
+    tx.update(ref, {
+      [`blocks.${user.uid}`]: { blockedUserId: otherId, blockedAt: now() },
+      blockedUserIds: [...new Set([...(current.blockedUserIds || []), otherId])],
+    });
   });
   return { blocked: true };
 }
@@ -964,6 +1009,7 @@ async function closeInternal(db, identity, requestId, system = false) {
     const donors = await Promise.all(accepted.map((uid) => tx.get(db.doc(`users/${uid}`))));
     const locations = await Promise.all(accepted.map((uid) =>
       tx.get(db.doc(`live_locations/${ref.id}_${uid}`))));
+    await endCallsInTransaction(db, tx, ref.id, null, 'request_closed');
     const status = isExpired(request) ? 'expired' : 'cancelled';
     const commitments = assignments(request);
     for (const [index, donor] of donors.entries()) {
@@ -2100,6 +2146,290 @@ export async function adminUpdateRedemption(db, identity, data, env = {}) {
   return { status: result.status, refunded: result.refunded };
 }
 
+function agoraConfig(env) {
+  const appId = typeof env.AGORA_APP_ID === 'string' ? env.AGORA_APP_ID.trim() : '';
+  const certificate = typeof env.AGORA_APP_CERTIFICATE === 'string'
+    ? env.AGORA_APP_CERTIFICATE.trim()
+    : '';
+  if (!/^[a-f\d]{32}$/i.test(appId) || !/^[a-f\d]{32}$/i.test(certificate)) {
+    fail('failed-precondition', 'Voice calling is not configured yet.');
+  }
+  return { appId, certificate };
+}
+
+function callToken(session, uid, env) {
+  const { appId, certificate } = agoraConfig(env);
+  const agoraUid = uid;
+  const token = RtcTokenBuilder.buildTokenWithUid(
+    appId,
+    certificate,
+    session.channel,
+    agoraUid,
+    RtcRole.PUBLISHER,
+    CALL_TOKEN_TTL_SECONDS,
+    CALL_TOKEN_TTL_SECONDS,
+  );
+  return {
+    sessionId: session.id,
+    appId,
+    channel: session.channel,
+    token,
+    uid: agoraUid,
+    status: session.status,
+    expiresAt: new Date(Date.now() + CALL_TOKEN_TTL_SECONDS * 1000).toISOString(),
+  };
+}
+
+function callMissedPayload(call, recipientId) {
+  const incoming = recipientId === call.calleeId;
+  const otherName = incoming ? call.callerName : call.calleeName;
+  return {
+    title: incoming ? 'Missed call' : 'No answer',
+    body: incoming
+      ? `You missed a call from ${otherName || 'a Blood Connect user'}.`
+      : `${otherName || 'The recipient'} did not answer your call.`,
+    type: 'missed_call',
+    relatedId: call.id,
+    data: { callId: call.id, requestId: call.requestId },
+  };
+}
+
+async function stageCallNotice(db, env, tx, call, recipientId) {
+  const payload = callMissedPayload(call, recipientId);
+  const id = `call_missed_${call.id}_${recipientId}`;
+  await notify(db, env, recipientId, payload, { id, transaction: tx });
+  return { userId: recipientId, payload, id };
+}
+
+async function isUserBusy(tx, db, uid, nowMs) {
+  const [asCaller, asCallee] = await Promise.all([
+    tx.get(db.collection('callSessions')
+      .where('callerId', '==', uid)
+      .where('status', 'in', LIVE_CALL_STATUSES)
+      .limit(10)),
+    tx.get(db.collection('callSessions')
+      .where('calleeId', '==', uid)
+      .where('status', 'in', LIVE_CALL_STATUSES)
+      .limit(10)),
+  ]);
+  return [...asCaller.docs, ...asCallee.docs]
+    .some((snapshot) => isBusyCall(snapshot.data(), nowMs));
+}
+
+export async function createVoiceCallSession(db, env, identity, data) {
+  const caller = await actor(db, identity);
+  assertPayloadFields(data, ['requestId', 'calleeId']);
+  const requestId = validateId(data?.requestId, 'request ID');
+  const calleeId = validateId(data?.calleeId, 'callee ID');
+  if (caller.uid === calleeId) fail('invalid-argument', 'You cannot call yourself.');
+  agoraConfig(env);
+
+  const sessionId = crypto.randomUUID();
+  const sessionRef = db.doc(`callSessions/${sessionId}`);
+  const requestRef = db.doc(`blood_requests/${requestId}`);
+  const calleeRef = db.doc(`users/${calleeId}`);
+  const created = await db.runTransaction(async (tx) => {
+    const [requestSnapshot, calleeSnapshot] = await Promise.all([
+      tx.get(requestRef),
+      tx.get(calleeRef),
+    ]);
+    const request = requestSnapshot.data();
+    if (!requestSnapshot.exists) fail('not-found', 'This request no longer exists.');
+    assertOpen(request);
+    if (request.requesterId !== caller.uid && request.requesterId !== calleeId) {
+      fail('permission-denied', 'Calls must be between the requester and a donor assigned to this request.');
+    }
+
+    const donorId = request.requesterId === caller.uid ? calleeId : caller.uid;
+    const conversationId = `${requestId}_${donorId}`;
+    const conversationRef = db.doc(`conversations/${conversationId}`);
+    const conversationSnapshot = await tx.get(conversationRef);
+    const conversation = conversationSnapshot.data();
+    const participantIds = conversation?.participantIds;
+    const conversationOpen = Array.isArray(participantIds)
+      && participantIds.length === 2
+      && participantIds.includes(caller.uid)
+      && participantIds.includes(calleeId)
+      && conversation.closed !== true
+      && (!Array.isArray(conversation.blockedUserIds) || conversation.blockedUserIds.length === 0);
+    const commitmentActive = ASSIGNMENT_STATUSES.includes(assignments(request)[donorId]?.status);
+    if (!commitmentActive && !(conversationOpen && conversation.preAccept === true)) {
+      fail('permission-denied', 'You can call after the donor accepts this request or starts a pre-accept chat.');
+    }
+    if (conversationSnapshot.exists && !conversationOpen) {
+      fail('permission-denied', 'Calls are unavailable for this conversation.');
+    }
+    if (!calleeSnapshot.exists || !isActive(calleeSnapshot.data())) {
+      fail('failed-precondition', 'This user cannot take calls right now.');
+    }
+
+    const nowMs = Date.now();
+    if (await isUserBusy(tx, db, caller.uid, nowMs)) {
+      fail('failed-precondition', 'You are already in a call.');
+    }
+    if (await isUserBusy(tx, db, calleeId, nowMs)) {
+      fail('failed-precondition', 'This person is on another call. Try again shortly.');
+    }
+
+    const callee = calleeSnapshot.data();
+    const names = conversation?.participantNames || {};
+    const created = {
+      id: sessionId,
+      requestId,
+      callerId: caller.uid,
+      calleeId,
+      donorId,
+      participantIds: [caller.uid, calleeId],
+      callerName: names[caller.uid] || caller.name || 'Blood Connect user',
+      calleeName: names[calleeId] || callee.name || 'Blood Connect user',
+      requestBloodGroup: typeof request.bloodGroup === 'string' ? request.bloodGroup : '',
+      channel: channelFor(sessionId),
+      status: 'ringing',
+      createdAt: FirestoreTimestamp.fromMillis(nowMs),
+      expiresAt: FirestoreTimestamp.fromMillis(nowMs + CALL_RING_MS),
+      acceptedAt: null,
+      endedAt: null,
+      endedBy: null,
+      durationSec: 0,
+    };
+    tx.create(sessionRef, created);
+    const payload = {
+      title: 'Incoming voice call',
+      body: `${created.callerName} is calling you.`,
+      type: 'incoming_call',
+      relatedId: sessionId,
+      data: {
+        callId: sessionId,
+        callerId: caller.uid,
+        callerName: created.callerName,
+        requestId,
+        requestBloodGroup: created.requestBloodGroup,
+        expiresAt: String(created.expiresAt.toMillis()),
+      },
+    };
+    const noticeId = `call_incoming_${sessionId}`;
+    await notify(db, env, calleeId, payload, {
+      id: noticeId,
+      transaction: tx,
+    });
+    return { session: created, payload, noticeId };
+  });
+
+  await notifyAfterCommit(db, env, calleeId, created.payload, created.noticeId);
+  return callToken(created.session, await agoraUidFor(caller.uid), env);
+}
+
+export async function getVoiceCallToken(db, env, identity, data) {
+  const user = await actor(db, identity);
+  assertPayloadFields(data, ['sessionId']);
+  const sessionId = validateId(data?.sessionId, 'call ID');
+  const session = (await db.doc(`callSessions/${sessionId}`).get()).data();
+  if (!session) fail('not-found', 'This call no longer exists.');
+  if (session.callerId !== user.uid && session.calleeId !== user.uid) {
+    fail('permission-denied', 'You are not part of this call.');
+  }
+  if (!LIVE_CALL_STATUSES.includes(session.status)
+      || (session.status === 'ringing' && isRingExpired(session, Date.now()))) {
+    fail('failed-precondition', 'This call has ended.');
+  }
+  return callToken({ ...session, id: sessionId }, await agoraUidFor(user.uid), env);
+}
+
+export async function updateVoiceCallSession(db, env, identity, data) {
+  const user = await actor(db, identity);
+  assertPayloadFields(data, ['sessionId', 'action']);
+  const sessionId = validateId(data?.sessionId, 'call ID');
+  const action = data?.action;
+  if (!['accept', 'reject', 'end'].includes(action)) {
+    fail('invalid-argument', 'Action must be accept, reject, or end.');
+  }
+  const sessionRef = db.doc(`callSessions/${sessionId}`);
+  const result = await db.runTransaction(async (tx) => {
+    const snapshot = await tx.get(sessionRef);
+    const call = snapshot.data();
+    if (!snapshot.exists) fail('not-found', 'This call no longer exists.');
+    const nowMs = Date.now();
+    const transition = callTransition(call, user.uid, action, nowMs);
+    if (transition.error) fail(...transition.error);
+    if (transition.noop) return { status: transition.status, notices: [] };
+
+    const update = { status: transition.status };
+    const notices = [];
+    if (transition.status === 'accepted') {
+      update.acceptedAt = FirestoreTimestamp.fromMillis(nowMs);
+    } else {
+      update.endedAt = FirestoreTimestamp.fromMillis(nowMs);
+      update.endedBy = user.uid;
+      update.durationSec = callDurationSec(call, nowMs);
+    }
+    tx.update(sessionRef, update);
+    if (transition.notifyCallee) {
+      notices.push(await stageCallNotice(db, env, tx, { ...call, id: sessionId }, call.calleeId));
+    }
+    return { status: transition.status, notices };
+  });
+  for (const notice of result.notices) {
+    await notifyAfterCommit(db, env, notice.userId, notice.payload, notice.id);
+  }
+  return { status: result.status };
+}
+
+export async function expireVoiceCalls(db, env, nowMs = Date.now()) {
+  const nowStamp = FirestoreTimestamp.fromMillis(nowMs);
+  const [ringing, stale] = await Promise.all([
+    db.collection('callSessions')
+      .where('status', '==', 'ringing')
+      .where('expiresAt', '<=', nowStamp)
+      .limit(100)
+      .get(),
+    db.collection('callSessions')
+      .where('status', '==', 'accepted')
+      .where('acceptedAt', '<=', FirestoreTimestamp.fromMillis(nowMs - CALL_MAX_AGE_MS))
+      .limit(100)
+      .get(),
+  ]);
+  let missed = 0;
+  let ended = 0;
+  for (const sessionSnapshot of [...ringing.docs, ...stale.docs]) {
+    const outcome = await db.runTransaction(async (tx) => {
+      const currentSnapshot = await tx.get(sessionSnapshot.ref);
+      const call = currentSnapshot.data();
+      if (!currentSnapshot.exists) return null;
+      const expiredRinging = isRingExpired(call, nowMs);
+      const staleAccepted = isStaleCall(call, nowMs);
+      if (!expiredRinging && !staleAccepted) return null;
+      const update = {
+        status: expiredRinging ? 'missed' : 'ended',
+        endedAt: nowStamp,
+        endedBy: null,
+        durationSec: expiredRinging ? 0 : callDurationSec(call, nowMs),
+      };
+      tx.update(sessionSnapshot.ref, update);
+      if (expiredRinging) {
+        const notices = [];
+        for (const userId of [call.calleeId, call.callerId]) {
+          notices.push(await stageCallNotice(
+            db,
+            env,
+            tx,
+            { ...call, id: sessionSnapshot.id },
+            userId,
+          ));
+        }
+        return { status: 'missed', notices };
+      }
+      return { status: 'ended', notices: [] };
+    });
+    if (!outcome) continue;
+    if (outcome.status === 'missed') missed++;
+    else ended++;
+    for (const notice of outcome.notices) {
+      await notifyAfterCommit(db, env, notice.userId, notice.payload, notice.id);
+    }
+  }
+  return { missed, ended };
+}
+
 async function submitDonationDispute(db, identity, data) {
   const user = await actor(db, identity);
   const donationId = typeof data?.donationId === 'string' ? data.donationId : '';
@@ -2276,6 +2606,12 @@ export async function callWorkflow(name, identity, data, env) {
       return redeemReward(db, identity, data);
     case 'adminUpdateRedemption':
       return adminUpdateRedemption(db, identity, data, env);
+    case 'createVoiceCallSession':
+      return createVoiceCallSession(db, env, identity, data);
+    case 'getVoiceCallToken':
+      return getVoiceCallToken(db, env, identity, data);
+    case 'updateVoiceCallSession':
+      return updateVoiceCallSession(db, env, identity, data);
     case 'acknowledgeDonation':
       return acknowledgeDonation(db, identity, data);
     case 'disputeDonation':

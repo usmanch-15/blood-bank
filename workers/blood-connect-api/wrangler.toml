@@ -1,6 +1,7 @@
 name = "blood-connect-api"
 main = "src/index.js"
 compatibility_date = "2025-11-18"
+compatibility_flags = ["nodejs_compat"]
 
 [vars]
 ALLOWED_ORIGINS = "http://localhost:5000,http://127.0.0.1:5000"
@@ -8,4 +9,4 @@ FIREBASE_PROJECT_ID = "blood-bank-98037"
 ENVIRONMENT = "production"
 
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["*/15 * * * *", "* * * * *"]

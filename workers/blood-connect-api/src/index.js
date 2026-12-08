@@ -2,6 +2,7 @@ import { bearerToken, verifyFirebaseIdToken, verifyLocalEmulatorToken } from './
 import { FirestoreRestClient } from './firestore_rest.js';
 import {
   expireOpenRequestsForWorker,
+  expireVoiceCalls,
   runAppointmentReminders,
   callWorkflow,
 } from './workflows.js';
@@ -104,7 +105,14 @@ export default {
     }
   },
 
-  async scheduled(_event, env, ctx) {
+  async scheduled(event, env, ctx) {
+    if (event.cron === '* * * * *') {
+      ctx.waitUntil(expireVoiceCalls(new FirestoreRestClient(env)).catch((error) => {
+        console.error('Blood Connect voice-call expiry job failed:', error.message);
+        throw error;
+      }));
+      return;
+    }
     ctx.waitUntil(Promise.all([
       expireOpenRequestsForWorker(env).catch((error) => {
         console.error('Blood Connect request expiry job failed:', error.message);

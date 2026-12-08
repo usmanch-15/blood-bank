@@ -1,5 +1,6 @@
 import 'package:bloodbank/services/workflow_service.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class VoiceCallSession {
   final String sessionId;
@@ -29,35 +30,52 @@ class VoiceCallSession {
 }
 
 class VoiceCallService {
-  static final _functions = WorkflowService.functions;
-
   static Future<VoiceCallSession> create({
     required String requestId,
     required String calleeId,
   }) async {
-    final result = await _functions
-        .httpsCallable('createVoiceCallSession')
-        .call({'requestId': requestId, 'calleeId': calleeId});
-    return VoiceCallSession.fromMap(
-      Map<String, dynamic>.from(result.data as Map),
-    );
+    final result = await WorkflowService.call('createVoiceCallSession', {
+      'requestId': requestId,
+      'calleeId': calleeId,
+    });
+    return VoiceCallSession.fromMap(result);
   }
 
   static Future<VoiceCallSession> token(String sessionId) async {
-    final result = await _functions.httpsCallable('getVoiceCallToken').call({
+    final result = await WorkflowService.call('getVoiceCallToken', {
       'sessionId': sessionId,
     });
-    return VoiceCallSession.fromMap(
-      Map<String, dynamic>.from(result.data as Map),
-    );
+    return VoiceCallSession.fromMap(result);
   }
 
   static Future<void> update(String sessionId, String status) async {
-    await _functions.httpsCallable('updateVoiceCallSession').call({
+    final action = switch (status) {
+      'accepted' => 'accept',
+      'rejected' => 'reject',
+      _ => 'end',
+    };
+    await WorkflowService.call('updateVoiceCallSession', {
       'sessionId': sessionId,
-      'status': status,
+      'action': action,
     });
   }
+
+  static Stream<String?> watchStatus(String sessionId) => FirebaseFirestore
+      .instance
+      .collection('callSessions')
+      .doc(sessionId)
+      .snapshots()
+      .map((snapshot) => snapshot.data()?['status'] as String?);
+
+  static Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> history(
+    String uid,
+  ) => FirebaseFirestore.instance
+      .collection('callSessions')
+      .where('participantIds', arrayContains: uid)
+      .orderBy('createdAt', descending: true)
+      .limit(100)
+      .snapshots()
+      .map((snapshot) => snapshot.docs);
 }
 
 class AgoraVoiceController {

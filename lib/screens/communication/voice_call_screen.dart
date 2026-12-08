@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import '../../l10n/app_localizations.dart';
 import '../../services/voice_call_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../widgets/premium_states.dart';
-import 'dart:async';
 
 class VoiceCallScreen extends StatefulWidget {
   final String requestId;
@@ -29,6 +29,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
   bool _answering = false;
   bool _muted = false, _speaker = false;
   Timer? _ringTimer;
+  StreamSubscription<String?>? _callStatusSubscription;
   bool get _incoming => widget.incomingSessionId != null;
 
   @override
@@ -50,15 +51,50 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
               : await VoiceCallService.token(widget.incomingSessionId!);
       _session = session;
       if (!mounted) return;
+      _callStatusSubscription = VoiceCallService.watchStatus(
+        session.sessionId,
+      ).listen(
+        _onCallStatus,
+        onError: (Object error) {
+          if (mounted) setState(() => _error = error.toString());
+        },
+      );
       if (_incoming && session.status == 'ringing') {
-        if (mounted) setState(() => _state = 'ringing');
-        _ringTimer = Timer(const Duration(seconds: 45), () { _end(); });
+        setState(() => _state = 'ringing');
+        _ringTimer = Timer(
+          const Duration(seconds: 45),
+          _incomingRingExpired,
+        );
         return;
+      }
+      if (!_incoming && session.status == 'ringing') {
+        _ringTimer = Timer(const Duration(seconds: 45), _end);
       }
       await _join(session);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
+  }
+
+  void _onCallStatus(String? status) {
+    if (!mounted || _ending || status == null) return;
+    if (['rejected', 'missed', 'cancelled', 'ended'].contains(status)) {
+      _ringTimer?.cancel();
+      unawaited(_rtc.leave());
+      setState(() => _state = status);
+      return;
+    }
+    if (status == 'accepted') _ringTimer?.cancel();
+    if (status == 'accepted' && _state == 'ringing') {
+      setState(() => _state = 'connecting');
+    }
+  }
+
+  Future<void> _incomingRingExpired() async {
+    if (_ending) return;
+    _ending = true;
+    await _rtc.leave();
+    if (mounted) Navigator.pop(context, false);
   }
 
   Future<void> _join(VoiceCallSession session) async {
@@ -120,11 +156,13 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
     if (session != null) {
       final status =
           session.status == 'ringing' && !_answered && _state != 'connected'
-              ? (_incoming ? 'rejected' : 'missed')
+              ? 'missed'
               : 'ended';
       try {
         await VoiceCallService.update(session.sessionId, status);
-      } catch (_) {}
+      } catch (error) {
+        if (mounted) setState(() => _error = 'Could not update call: $error');
+      }
     }
     await _rtc.leave();
     if (mounted) Navigator.pop(context, _state == 'connected');
@@ -134,6 +172,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ringTimer?.cancel();
+    _callStatusSubscription?.cancel();
     _rtc.leave();
     super.dispose();
   }
@@ -161,6 +200,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
               const SizedBox(height: 20),
               Text(
                 _error ?? (_state == 'failed' ? l.callConnectionLost :
+                    ['rejected', 'missed', 'cancelled', 'ended'].contains(_state)
+                        ? l.callEnded :
                     (_state == 'ringing'
                         ? l.callRinging
                         : _state == 'connected'

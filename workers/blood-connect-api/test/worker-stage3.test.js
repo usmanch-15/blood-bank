@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SOS_RADIUS_STEPS_KM, donationTimelineLabel } from '../src/workflows.js';
 
-test('Worker schedules request expiry every 15 minutes', () => {
+test('Worker schedules request expiry and voice-call expiry independently', () => {
   const config = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
-  assert.match(config, /^\s*crons\s*=\s*\["\*\/15 \* \* \* \*"\]\s*$/m);
+  assert.match(config, /^\s*crons\s*=\s*\["\*\/15 \* \* \* \*", "\* \* \* \* \*"\]\s*$/m);
 });
 
 test('SOS matching tries only the configured radii in order', () => {

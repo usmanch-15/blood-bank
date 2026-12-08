@@ -18,6 +18,10 @@ class WorkflowService {
     'CLOUDFLARE_STAGE3_ENABLED',
     defaultValue: false,
   );
+  static const cloudflareVoiceCallsEnabled = bool.fromEnvironment(
+    'CLOUDFLARE_VOICE_CALLS_ENABLED',
+    defaultValue: false,
+  );
   static const _stage1Workflows = {
     'createBloodRequest',
     'acceptDonation',
@@ -58,6 +62,11 @@ class WorkflowService {
     'redeemReward',
     'adminUpdateRedemption',
   };
+  static const _voiceCallWorkflows = {
+    'createVoiceCallSession',
+    'getVoiceCallToken',
+    'updateVoiceCallSession',
+  };
 
   static const region = String.fromEnvironment(
     'FUNCTIONS_REGION',
@@ -75,7 +84,8 @@ class WorkflowService {
       return ApiClient.instance.call(name, data);
     }
     if ((cloudflareStage2Enabled && _stage2Workflows.contains(name)) ||
-        (cloudflareStage3Enabled && _stage3Workflows.contains(name))) {
+        (cloudflareStage3Enabled && _stage3Workflows.contains(name)) ||
+        (cloudflareVoiceCallsEnabled && _voiceCallWorkflows.contains(name))) {
       return _callCloudflare(name, data);
     }
     try {

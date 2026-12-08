@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test:location": "node location.rules.test.mjs",
-    "test:rewards": "node rewards.rules.test.mjs"
+    "test:rewards": "node rewards.rules.test.mjs",
+    "test:calls": "node calls.rules.test.mjs"
   },
   "dependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

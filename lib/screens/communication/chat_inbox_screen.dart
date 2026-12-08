@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/chat_conversation.dart';
 import '../../services/chat_service.dart';
+import 'call_history_screen.dart';
 import 'chat_screen.dart';
 
 class ChatInboxScreen extends StatefulWidget {
@@ -46,7 +47,21 @@ class _ChatInboxScreenState extends State<ChatInboxScreen> {
     final uid = _uid;
     final l10n = AppLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(_text(context, 'Chats', 'گفتگوئیں'))),
+      appBar: AppBar(
+        title: Text(_text(context, 'Chats', 'گفتگوئیں')),
+        actions: [
+          IconButton(
+            tooltip: _text(context, 'Call history', 'کال کی تاریخ'),
+            onPressed:
+                () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CallHistoryScreen(),
+                  ),
+                ),
+            icon: const Icon(Icons.call),
+          ),
+        ],
+      ),
       body:
           uid == null
               ? Center(

@@ -150,6 +150,26 @@ flutter run --dart-define=CLOUDFLARE_STAGE3_ENABLED=true --dart-define=CLOUDFLAR
 
 Roll back by omitting `CLOUDFLARE_STAGE3_ENABLED` or setting it to `false`. The real FCM service, Firebase staging project, and physical-device flow must be tested separately; emulator tests do not establish their behavior.
 
+### Stage 4 authenticated voice calls
+
+Stage 4 routes `createVoiceCallSession`, `getVoiceCallToken`, and `updateVoiceCallSession` through the Worker. Only the requester and a donor with an active commitment (or an open pre-accept chat) may call; the Worker enforces participant authorization, busy-call checks, 45-second ringing expiry, and short-lived Agora RTC tokens. The Agora App ID and App Certificate stay in Worker secrets. Call-session Firestore reads are restricted to participants and all client writes are denied. A one-minute cron expires missed or stale calls; the existing 15-minute request/appointment jobs remain separate.
+
+Configure both Agora credentials as Worker secrets from `workers/blood-connect-api`; each must be the 32-character value from the Agora project settings. Do not put either value in source control or Flutter build arguments:
+
+```powershell
+npx wrangler secret put AGORA_APP_ID
+npx wrangler secret put AGORA_APP_CERTIFICATE
+npx wrangler deploy
+```
+
+Enable the calls only in a staging build after deploying the Worker, Firestore rules, and indexes:
+
+```powershell
+flutter run --dart-define=CLOUDFLARE_VOICE_CALLS_ENABLED=true --dart-define=CLOUDFLARE_API_URL=https://blood-connect-api.<your-subdomain>.workers.dev
+```
+
+The voice-call flag defaults to `false`. Incoming-call notifications use the existing FCM notification flow; the recipient opens the notification to answer. Verify microphone permission, both-device audio, answer/reject/end, missed calls, busy-call rejection, and notification behavior on physical devices before enabling for users. Run `npm --prefix firebase_tests ci` followed by `firebase emulators:exec --only firestore --project demo-bloodbank "npm --prefix firebase_tests run test:calls"` for the call-session access rules.
+
 ## Firebase rollout
 
 Use a staging Firebase project first. Review and deploy `firestore.rules`, `storage.rules`, and `firestore.indexes.json` together, then deploy Functions on a Blaze project:

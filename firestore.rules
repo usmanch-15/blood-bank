@@ -238,6 +238,11 @@ service cloud.firestore {
       allow read: if admin() || (active() && resource.data.userId == request.auth.uid);
       allow write: if false;
     }
+    match /callSessions/{id} {
+      allow read: if active()
+        && request.auth.uid in resource.data.participantIds;
+      allow write: if false;
+    }
     match /blood_drives/{id} { allow read: if active(); allow write: if admin(); }
     match /audit_logs/{id} { allow read: if admin(); allow write: if false; }
     match /rate_limits/{id} { allow read: if admin(); allow write: if false; }
