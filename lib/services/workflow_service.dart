@@ -54,6 +54,9 @@ class WorkflowService {
     'suggestHospital',
     'manageBloodDrive',
     'verifyCertificate',
+    'manageRewardItem',
+    'redeemReward',
+    'adminUpdateRedemption',
   };
 
   static const region = String.fromEnvironment(

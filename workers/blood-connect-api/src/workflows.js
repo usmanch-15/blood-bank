@@ -9,6 +9,12 @@ import {
 } from './appointment_policy.js';
 import { chatMessageBlocked, chatMessagePreview } from './chat_policy.js';
 import { certificateResult, parseCertificateCode } from './certificate_policy.js';
+import {
+  lifetimeOf,
+  redeemBlocker,
+  spendableOf,
+  validateRewardItem,
+} from './reward_policy.js';
 import { canTravel, travelTransition } from './travel_policy.js';
 import {
   validateBloodDrive,
@@ -1813,6 +1819,7 @@ async function confirmDonation(db, env, identity, data) {
       nextEligibleDate,
       isEligible: false,
       rewardPoints: FieldValue.increment(DONATION_POINTS),
+      lifetimePoints: lifetimeOf(donor) + DONATION_POINTS,
       activeRequestId: FieldValue.delete(),
     });
     tx.update(requestRef, {
@@ -1902,6 +1909,195 @@ export async function verifyCertificate(db, identity, data) {
     ? new Date(donationDateMillis).toISOString()
     : null;
   return certificateResult(donation, donationDateIso);
+}
+
+export async function manageRewardItem(db, identity, data) {
+  const admin = await adminActor(db, identity);
+  assertPayloadFields(data, ['action', 'itemId', 'item']);
+  const action = data?.action;
+  if (!['create', 'update', 'delete'].includes(action)) {
+    fail('invalid-argument', 'Action must be create, update, or delete.');
+  }
+  const itemId = action === 'create'
+    ? null
+    : validateId(data?.itemId, 'reward item ID');
+  let item = null;
+  if (action !== 'delete') {
+    item = validateRewardItem(data?.item);
+    if (typeof item === 'string') fail('invalid-argument', item);
+  }
+  const ref = itemId
+    ? db.doc(`reward_items/${itemId}`)
+    : db.collection('reward_items').doc();
+  return db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+    if (action !== 'create' && !existing.exists) {
+      fail('not-found', 'Reward not found.');
+    }
+    const stamp = now();
+    if (action === 'create') {
+      tx.create(ref, {
+        ...item,
+        createdAt: stamp,
+        createdBy: admin.uid,
+        updatedAt: stamp,
+        updatedBy: admin.uid,
+      });
+    } else if (action === 'update') {
+      tx.update(ref, { ...item, updatedAt: stamp, updatedBy: admin.uid });
+    } else {
+      tx.delete(ref);
+    }
+    auditInTransaction(db, tx, admin.uid, {
+      action: `${action}_reward_item`,
+      targetType: 'reward_item',
+      targetId: ref.id,
+      title: item?.title ?? existing.data()?.title ?? null,
+    });
+    return { itemId: ref.id };
+  });
+}
+
+export async function redeemReward(db, identity, data) {
+  const user = await actor(db, identity);
+  assertPayloadFields(data, ['itemId']);
+  const itemId = validateId(data?.itemId, 'reward item ID');
+  const userRef = db.doc(`users/${user.uid}`);
+  const itemRef = db.doc(`reward_items/${itemId}`);
+  const redemptionRef = db.collection('redemptions').doc();
+  return db.runTransaction(async (tx) => {
+    const [userSnapshot, itemSnapshot] = await Promise.all([
+      tx.get(userRef),
+      tx.get(itemRef),
+    ]);
+    const currentUser = userSnapshot.data();
+    const item = itemSnapshot.data();
+    if (!userSnapshot.exists || !isActive(currentUser)) {
+      fail('permission-denied', 'Active account required.');
+    }
+    const blocker = redeemBlocker(item, currentUser);
+    if (blocker) fail('failed-precondition', blocker);
+
+    const cost = item.costPoints;
+    const balance = spendableOf(currentUser) - cost;
+    const stamp = now();
+    tx.update(userRef, {
+      rewardPoints: balance,
+      lifetimePoints: lifetimeOf(currentUser),
+    });
+    if (item.stock !== null && item.stock !== undefined) {
+      tx.update(itemRef, { stock: item.stock - 1, updatedAt: stamp });
+    }
+    tx.create(redemptionRef, {
+      userId: user.uid,
+      userName: currentUser.name ?? '',
+      itemId,
+      title: item.title,
+      costPoints: cost,
+      status: 'pending',
+      createdAt: stamp,
+      updatedAt: stamp,
+    });
+    return { redemptionId: redemptionRef.id, rewardPoints: balance };
+  });
+}
+
+export async function adminUpdateRedemption(db, identity, data, env = {}) {
+  const admin = await adminActor(db, identity);
+  assertPayloadFields(data, ['redemptionId', 'status', 'note']);
+  const redemptionId = validateId(data?.redemptionId, 'redemption ID');
+  const status = data?.status;
+  if (!['fulfilled', 'cancelled'].includes(status)) {
+    fail('invalid-argument', 'Status must be fulfilled or cancelled.');
+  }
+  if (data?.note != null && typeof data.note !== 'string') {
+    fail('invalid-argument', 'Note must be text.');
+  }
+  const note = typeof data?.note === 'string' ? data.note.trim() : '';
+  if (note.length > 1000) fail('invalid-argument', 'Note must be at most 1000 characters.');
+  const redemptionRef = db.doc(`redemptions/${redemptionId}`);
+  const result = await db.runTransaction(async (tx) => {
+    const redemptionSnapshot = await tx.get(redemptionRef);
+    const redemption = redemptionSnapshot.data();
+    if (!redemption) fail('not-found', 'Redemption not found.');
+    if (redemption.status !== 'pending') {
+      fail('failed-precondition', `This redemption is already ${redemption.status}.`);
+    }
+
+    let refunded = 0;
+    let userSnapshot;
+    let itemSnapshot;
+    if (status === 'cancelled') {
+      const userRef = db.doc(`users/${redemption.userId}`);
+      const itemRef = db.doc(`reward_items/${redemption.itemId}`);
+      [userSnapshot, itemSnapshot] = await Promise.all([
+        tx.get(userRef),
+        tx.get(itemRef),
+      ]);
+      if (!userSnapshot.exists) {
+        fail('failed-precondition', 'The donor account is unavailable for refund.');
+      }
+      if (redemption.refunded !== true) {
+        if (!Number.isInteger(redemption.costPoints) || redemption.costPoints < 1) {
+          fail('failed-precondition', 'The redemption has an invalid point cost.');
+        }
+        refunded = redemption.costPoints;
+        const currentUser = userSnapshot.data();
+        tx.update(userRef, {
+          rewardPoints: spendableOf(currentUser) + refunded,
+        });
+        const item = itemSnapshot.data();
+        if (itemSnapshot.exists && Number.isInteger(item.stock)) {
+          tx.update(itemRef, { stock: item.stock + 1 });
+        }
+      }
+    }
+    const stamp = now();
+    tx.update(redemptionRef, {
+      status,
+      adminNote: note,
+      handledBy: admin.uid,
+      handledAt: stamp,
+      updatedAt: stamp,
+      ...(refunded > 0 ? { refunded: true } : {}),
+    });
+    const notification = {
+      title: status === 'fulfilled'
+        ? 'Your reward is ready'
+        : 'Reward redemption cancelled',
+      body: status === 'fulfilled'
+        ? `Your "${redemption.title}" redemption has been fulfilled.${note ? ` ${note}` : ''}`
+        : `Your "${redemption.title}" redemption was cancelled and ${refunded} points were returned.${note ? ` ${note}` : ''}`,
+      type: 'redemption_update',
+      relatedId: redemptionId,
+      data: { redemptionId },
+    };
+    await notify(db, env, redemption.userId, notification, {
+      id: `redemption_${redemptionId}_${status}`,
+      transaction: tx,
+    });
+    auditInTransaction(db, tx, admin.uid, {
+      action: `redemption_${status}`,
+      targetType: 'redemption',
+      targetId: redemptionId,
+      refunded,
+      note,
+    });
+    return {
+      status,
+      refunded,
+      userId: redemption.userId,
+      notification,
+    };
+  });
+  await notifyAfterCommit(
+    db,
+    env,
+    result.userId,
+    result.notification,
+    `redemption_${redemptionId}_${status}`,
+  );
+  return { status: result.status, refunded: result.refunded };
 }
 
 async function submitDonationDispute(db, identity, data) {
@@ -2074,6 +2270,12 @@ export async function callWorkflow(name, identity, data, env) {
       return donationHistory(db, identity, data);
     case 'verifyCertificate':
       return verifyCertificate(db, identity, data);
+    case 'manageRewardItem':
+      return manageRewardItem(db, identity, data);
+    case 'redeemReward':
+      return redeemReward(db, identity, data);
+    case 'adminUpdateRedemption':
+      return adminUpdateRedemption(db, identity, data, env);
     case 'acknowledgeDonation':
       return acknowledgeDonation(db, identity, data);
     case 'disputeDonation':

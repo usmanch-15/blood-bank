@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../controllers/reward_controller.dart';
 import '../../models/reward_model.dart';
+import 'reward_catalog_section.dart';
 import '../../constants/app_colors.dart';
 import '../../utils/reward_tiers.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -95,6 +96,7 @@ class _RewardsScreenState extends State<RewardsScreen> {
             );
           }
           final points = controller.totalPoints;
+          final lifetimePoints = controller.reward?.lifetimePoints ?? points;
           final tier = controller.tier;
           final config = _tiers[tier] ?? _tiers['bronze']!;
 
@@ -112,11 +114,20 @@ class _RewardsScreenState extends State<RewardsScreen> {
                 const SizedBox(height: 16),
 
                 // ── Tier Progress ──
-                _TierProgressCard(points: points, config: config),
+                _TierProgressCard(points: lifetimePoints, config: config),
                 const SizedBox(height: 16),
 
                 // ── How to Earn ──
                 _HowToEarnCard(),
+                const SizedBox(height: 16),
+
+                RewardCatalogSection(
+                  points: points,
+                  onBalanceChanged: () async {
+                    final uid = FirebaseAuth.instance.currentUser?.uid;
+                    if (uid != null) await controller.loadReward(uid);
+                  },
+                ),
                 const SizedBox(height: 16),
 
                 // ── Certificates ──

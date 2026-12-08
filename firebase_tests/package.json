@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:location": "node location.rules.test.mjs"
+    "test:location": "node location.rules.test.mjs",
+    "test:rewards": "node rewards.rules.test.mjs"
   },
   "dependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

@@ -10,7 +10,7 @@ Blood Connect is a Flutter + Firebase application that helps receivers find comp
 - Server-side donor matching using compatibility, recorded eligibility, availability, consent, radius, urgency, and distance ranking. Returned locations are privacy-rounded.
 - Donor request discovery with map/list views, cursor paging, response actions, My Responses, and request status updates.
 - Donor map cards with cached avatars, blood-group fallback markers, approximate distance, safe call/invitation actions, and per-request not-ready handling.
-- Donation commitments and history, acknowledgement/dispute workflows, rewards, certificates, reminders, and admin review queues.
+- Donation commitments and history, acknowledgement/dispute workflows, points-based rewards catalog/redemptions, certificates, reminders, and admin review queues.
 - Participant chat with pagination, unread counters, block/report controls, read-only closed-request states, and explicit phone sharing through typed system messages.
 - Authenticated Agora voice-call flow with server-issued tokens, busy-call checks, invitations, readiness prompts, and FCM notification routing.
 - FCM notification inbox, device-token refresh, user preferences, request/response/chat notifications, and notification tap routing.
@@ -127,7 +127,7 @@ To roll back Stage 2 immediately, omit `CLOUDFLARE_STAGE2_ENABLED` or set it to 
 
 ### Stage 3A SOS and donation pilot
 
-Stage 3A adds `createSosAlert`, `getSos`, `resolveSos`, inline SOS donor matching, `confirmDonation`, `donationHistory`, `acknowledgeDonation`, `disputeDonation`, `submitDonationDispute`, and the existing-denial behavior of `getDonorContact`. Stage 3B adds Worker-backed `createAppointment` and `cancelAppointment`; appointments enforce donor status, self-check bounds, the 30-minute lead/60-day window, 90-day donation interval, one active booking, and owner/admin cancellation. The existing 15-minute Worker cron also sends 24-hour/2-hour reminders and closes overdue appointments as completed or missed. Stage 3C adds `manageHospital`, `suggestHospital`, and `manageBloodDrive`, including admin auditing, suggestion rate limiting, and validated directory/drive data. SOS matching tries radii of 5, 10, 25, then 50 km. Worker-created SOS and linked request documents carry `source: cloudflare`, so the Firebase SOS and emergency-alert triggers skip them. The app flag `CLOUDFLARE_STAGE3_ENABLED` defaults to `false`; Stage 1 and Stage 2 flags are independent. Enable Stage 3 routing for a staging build where the Worker endpoints are deployed.
+Stage 3A adds `createSosAlert`, `getSos`, `resolveSos`, inline SOS donor matching, `confirmDonation`, `donationHistory`, `acknowledgeDonation`, `disputeDonation`, `submitDonationDispute`, and the existing-denial behavior of `getDonorContact`. Stage 3B adds Worker-backed `createAppointment` and `cancelAppointment`; appointments enforce donor status, self-check bounds, the 30-minute lead/60-day window, 90-day donation interval, one active booking, and owner/admin cancellation. The existing 15-minute Worker cron also sends 24-hour/2-hour reminders and closes overdue appointments as completed or missed. Stage 3C adds `manageHospital`, `suggestHospital`, and `manageBloodDrive`, including admin auditing, suggestion rate limiting, and validated directory/drive data. Stage 3D adds certificate verification and reward catalog administration, redemption, and fulfillment/cancellation workflows. Redemption atomically spends the donor's spendable points and finite inventory; lifetime points preserve the tier, and cancellation refunds points and restores inventory. SOS matching tries radii of 5, 10, 25, then 50 km. Worker-created SOS and linked request documents carry `source: cloudflare`, so the Firebase SOS and emergency-alert triggers skip them. The app flag `CLOUDFLARE_STAGE3_ENABLED` defaults to `false`; Stage 1 and Stage 2 flags are independent. Enable Stage 3 routing for a staging build where the Worker endpoints are deployed.
 
 The donation record now stores `status: completed` and `completedAt` when the receiver confirms a donation. These fields are required by the existing acknowledgement and history-label workflows; the Firebase fallback writes the same fields.
 
@@ -138,6 +138,8 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 npm.cmd --prefix workers/blood-connect-api test
 firebase.cmd emulators:exec --only firestore --project demo-bloodbank "npm.cmd --prefix workers/blood-connect-api run test:emulator"
+npm.cmd ci --prefix firebase_tests
+firebase.cmd emulators:exec --only firestore --project demo-bloodbank "npm.cmd --prefix firebase_tests run test:rewards"
 ```
 
 Enable the Stage 3A routing only for a staging build after verifying the emulator and real Firebase staging project:

@@ -65,13 +65,16 @@ class RewardController extends ChangeNotifier {
         );
       }
       final points = (user.data()?['rewardPoints'] as num?)?.toInt() ?? 0;
+      final lifetimePoints =
+          (user.data()?['lifetimePoints'] as num?)?.toInt() ?? points;
       _reward = RewardModel(
         id: donorId,
         donorId: donorId,
         totalPoints: points,
         certificates: certificates.values.toList(),
         lastUpdated: DateTime.now(),
-        tier: RewardModel.getTierFromPoints(points),
+        lifetimePoints: lifetimePoints,
+        tier: RewardModel.getTierFromPoints(lifetimePoints),
       );
     } catch (_) {
       _error = 'Unable to load rewards. Please try again.';
@@ -120,6 +123,7 @@ class RewardController extends ChangeNotifier {
         id: uid,
         donorId: uid,
         totalPoints: totalPoints,
+        lifetimePoints: _reward!.lifetimePoints,
         certificates: certificates,
         lastUpdated: DateTime.now(),
         tier: tier,

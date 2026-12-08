@@ -4,6 +4,7 @@ class RewardModel {
   final String id;
   final String donorId;
   final int totalPoints;
+  final int lifetimePoints;
   final List<Certificate> certificates;
   final DateTime lastUpdated;
   final String tier;
@@ -14,8 +15,9 @@ class RewardModel {
     required this.totalPoints,
     required this.certificates,
     required this.lastUpdated,
+    int? lifetimePoints,
     this.tier = 'bronze',
-  });
+  }) : lifetimePoints = lifetimePoints ?? totalPoints;
 
   static String getTierFromPoints(int points) {
     return RewardTier.forPoints(points).value;
@@ -32,6 +34,7 @@ class RewardModel {
               .toList() ??
           [],
       lastUpdated: json['lastUpdated']?.toDate() ?? DateTime.now(),
+      lifetimePoints: (json['lifetimePoints'] as num?)?.toInt(),
       tier: json['tier'] ?? 'bronze',
     );
   }
@@ -40,6 +43,7 @@ class RewardModel {
     return {
       'donorId': donorId,
       'totalPoints': totalPoints,
+      'lifetimePoints': lifetimePoints,
       'certificates': certificates.map((cert) => cert.toMap()).toList(),
       'lastUpdated': lastUpdated,
       'tier': tier,
