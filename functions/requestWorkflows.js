@@ -151,7 +151,17 @@ async function acceptDonation(request) {
     commitments[caller]={status:'accepted',name:d.name || 'Donor',acceptedAt:now(),units:1};
     tx.update(ref,{commitments,acceptedDonorIds:[...accepted,caller],participantIds:[...new Set([...participants(r),caller])],status:r.donatedUnits ? 'partially_fulfilled':'accepted'});
     const conversationId = `${requestId}_${caller}`;
-    tx.set(db.doc(`conversations/${conversationId}`), {requestId, participantIds:[r.requesterId, caller], updatedAt:now()}, {merge:true});
+    tx.set(db.doc(`conversations/${conversationId}`), {
+      requestId,
+      participantIds:[r.requesterId, caller],
+      participantNames:{
+        [r.requesterId]:r.requesterName || owner.name || 'Requester',
+        [caller]:d.name || 'Donor',
+      },
+      bloodGroup:r.bloodGroup || '',
+      hospitalName:r.hospitalName || '',
+      updatedAt:now(),
+    }, {merge:true});
     tx.update(donorSnap.ref,{activeRequestId:requestId});
     tx.set(db.doc(`blood_requests/${requestId}/invites/${caller}`),{status:'confirmed',updatedAt:now()},{merge:true});
     notification(tx,`accepted_${requestId}_${caller}`,r.requesterId,requestId,'Donor accepted',`${d.name || 'A donor'} committed one unit. Open request tracking.`);

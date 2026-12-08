@@ -1,5 +1,6 @@
 import '../../../constants/app_theme.dart';
 import 'admin_awareness_banners.dart';
+import 'admin_web_hospitals.dart';
 import 'admin_audit_screen.dart';
 import '../../settings/my_reports_screen.dart';
 import 'package:flutter/material.dart';
@@ -91,6 +92,7 @@ class _AdminWebDashboardState extends State<AdminWebDashboard>
     ('Support', Icons.support_agent),
     ('Audit & Export', Icons.history),
     ('Awareness Banners', Icons.campaign_outlined),
+    ('Hospitals & Drives', Icons.local_hospital_outlined),
   ];
 
   @override
@@ -114,6 +116,7 @@ class _AdminWebDashboardState extends State<AdminWebDashboard>
       const MyReportsScreen(admin: true),
       const AdminAuditScreen(),
       const AdminAwarenessBanners(),
+      const AdminWebHospitals(),
     ];
   }
 

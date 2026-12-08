@@ -19,21 +19,24 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _body = TextEditingController();
   bool _sending = false, _readOnly = false, _blocked = false;
+  bool _blockedByMe = false, _blockedByOther = false;
   CollectionReference<Map<String, dynamic>> get _messages => FirebaseFirestore
       .instance
       .collection('conversations/${widget.conversationId}/messages');
-  Future<void> _call(String name, Map<String, dynamic> data) async {
+  Future<bool> _call(String name, Map<String, dynamic> data) async {
     try {
       await WorkflowService.call(name, {
         'conversationId': widget.conversationId,
         ...data,
       });
+      return true;
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(AppLocalizations.of(context).operationFailed)),
         );
       }
+      return false;
     }
   }
 
@@ -65,9 +68,10 @@ class _ChatScreenState extends State<ChatScreen> {
               'accepted',
               'partially_fulfilled',
             ].contains(r['status']);
-        _blocked = (c['blockedUserIds'] as List? ?? []).contains(
-          FirebaseAuth.instance.currentUser?.uid,
-        );
+        final uid = FirebaseAuth.instance.currentUser?.uid;
+        _blockedByOther = (c['blockedUserIds'] as List? ?? []).contains(uid);
+        _blockedByMe = (c['blocks'] as Map? ?? {}).containsKey(uid);
+        _blocked = _blockedByMe || _blockedByOther;
       });
     }
     await _call('markConversationRead', {});
@@ -202,10 +206,21 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
     );
     if (ok == true) {
-      await _call('blockUser', {});
-      if (mounted) {
-        setState(() => _blocked = true);
+      if (await _call('blockUser', {}) && mounted) {
+        setState(() {
+          _blockedByMe = true;
+          _blocked = true;
+        });
       }
+    }
+  }
+
+  Future<void> _unblock() async {
+    if (await _call('unblockUser', {}) && mounted) {
+      setState(() {
+        _blockedByMe = false;
+        _blocked = _blockedByOther;
+      });
     }
   }
 
@@ -242,6 +257,9 @@ class _ChatScreenState extends State<ChatScreen> {
               if (v == 'block') {
                 _block();
               }
+              if (v == 'unblock') {
+                _unblock();
+              }
             },
             itemBuilder:
                 (_) => [
@@ -250,7 +268,17 @@ class _ChatScreenState extends State<ChatScreen> {
                     enabled: !_readOnly && !_blocked,
                     child: const Text('Share my phone number'),
                   ),
-                  const PopupMenuItem(value: 'block', child: Text('Block')),
+                  if (_blockedByMe)
+                    const PopupMenuItem(
+                      value: 'unblock',
+                      child: Text('Unblock'),
+                    )
+                  else
+                    PopupMenuItem(
+                      value: 'block',
+                      enabled: !_blockedByOther,
+                      child: const Text('Block'),
+                    ),
                   const PopupMenuItem(value: 'report', child: Text('Report')),
                 ],
           ),

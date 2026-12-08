@@ -16,6 +16,8 @@ import 'donor_profile_screen.dart';
 import 'donation_history_screen.dart';
 import 'rewards_screen.dart';
 import 'eligibility_status_screen.dart';
+import 'appointments_screen.dart';
+import '../communication/chat_inbox_screen.dart';
 
 class DonorDashboardScreen extends StatefulWidget {
   const DonorDashboardScreen({super.key});
@@ -214,6 +216,10 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
         ),
         title: Text(dashboardText(context, 'Donor home', 'عطیہ دہندہ ہوم')),
         actions: [
+          ChatInboxButton(
+            uid: FirebaseAuth.instance.currentUser?.uid,
+            onPressed: () => _go(const ChatInboxScreen()),
+          ),
           IconButton(
             tooltip: dashboardText(context, 'Notifications', 'اطلاعات'),
             onPressed: () => _go(const NotificationHistoryScreen()),
@@ -458,6 +464,17 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
                     context,
                     'Recorded eligibility & next date',
                     'ریکارڈ شدہ اہلیت اور اگلی تاریخ',
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _go(const AppointmentsScreen()),
+                icon: const Icon(Icons.event_available_outlined),
+                label: Text(
+                  dashboardText(
+                    context,
+                    'Schedule donation appointment',
+                    'عطیہ دینے کا وقت طے کریں',
                   ),
                 ),
               ),

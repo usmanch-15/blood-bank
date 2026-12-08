@@ -723,6 +723,9 @@ test('notifyChatMessage verifies caller and message, increments unread once, and
 
   const updated = (await db.doc('conversations/stage2-conversation').get()).data();
   assert.equal(updated.unread[receiver.uid], 1);
+  assert.equal(updated.lastMessage, 'Available to help.');
+  assert.equal(updated.lastMessageSenderId, donor.uid);
+  assert.ok(updated.lastMessageAt);
   const notification = (await db.doc('notifications/chat_stage2-conversation_valid-message').get()).data();
   assert.equal(notification.userId, receiver.uid);
   assert.equal(notification.pushSentDirectly, true);

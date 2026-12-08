@@ -13,7 +13,8 @@ async function notifyChatMessage(event) {
     const ids = conversation?.participantIds;
     if (!Array.isArray(ids) || ids.length !== 2 || new Set(ids).size !== 2 || !ids.includes(message.senderId)) return;
     const recipient = ids.find(id => id !== message.senderId);
-    if (Array.isArray(conversation.blockedUserIds) && conversation.blockedUserIds.includes(message.senderId)) return;
+    if ((Array.isArray(conversation.blockedUserIds) && conversation.blockedUserIds.includes(message.senderId))
+      || Object.prototype.hasOwnProperty.call(conversation.blocks || {}, message.senderId)) return;
     const [sender, receiver, request] = await Promise.all([
       tx.get(db.doc(`users/${message.senderId}`)), tx.get(db.doc(`users/${recipient}`)),
       tx.get(db.doc(`blood_requests/${conversation.requestId}`)),
@@ -24,7 +25,13 @@ async function notifyChatMessage(event) {
     const ref = db.doc(`notifications/chat_${conversationId}_${messageId}`);
     const existing = await tx.get(ref);
     if (existing.exists) return;
-    tx.set(unreadRef,{unread:{[recipient]:admin.firestore.FieldValue.increment(1)}},{merge:true});
+    tx.set(unreadRef, {
+      unread: {[recipient]:admin.firestore.FieldValue.increment(1)},
+      lastMessage: typeof message.body === 'string' ? message.body.trim().slice(0, 160) : '',
+      lastMessageAt: admin.firestore.FieldValue.serverTimestamp(),
+      lastMessageSenderId: message.senderId,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, {merge:true});
     tx.create(ref, {userId:recipient, type:'chat_message', relatedId:conversationId,
       title:'New message', body:'Open the app to view your message.',
       isRead:false, createdAt:admin.firestore.Timestamp.now()});

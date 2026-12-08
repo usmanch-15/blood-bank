@@ -1,10 +1,24 @@
 import { sendPush } from './fcm.js';
 import { FieldValue, FirestoreRestClient, FirestoreTimestamp } from './firestore_rest.js';
+import {
+  appointmentAction,
+  closeAppointmentOutcome,
+  isActiveAppointment,
+  scheduleTimeError,
+  selfCheckError,
+} from './appointment_policy.js';
+import { chatMessageBlocked, chatMessagePreview } from './chat_policy.js';
+import {
+  validateBloodDrive,
+  validateHospital,
+  validateSuggestion,
+} from './hospital_policy.js';
 
 const OPEN_STATUSES = ['pending', 'accepted', 'partially_fulfilled'];
 const ASSIGNMENT_STATUSES = ['accepted', 'agreed', 'awaiting_confirmation'];
 export const SOS_RADIUS_STEPS_KM = [5, 10, 25, 50];
 const ELIGIBILITY_MS = 90 * 86_400_000;
+const DAY_MS = 86_400_000;
 const DONATION_POINTS = 50;
 const GROUPS = {
   'A+': ['A+', 'A-', 'O+', 'O-'],
@@ -70,6 +84,373 @@ async function actor(db, identity) {
   const user = (await db.doc(`users/${uid}`).get()).data();
   if (!isActive(user)) fail('permission-denied', 'Active account required.');
   return { ...user, uid };
+}
+
+async function adminActor(db, identity) {
+  const user = await actor(db, identity);
+  if (user.role !== 'admin') fail('permission-denied', 'Only administrators can do this.');
+  return user;
+}
+
+function assertPayloadFields(data, allowed) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    fail('invalid-argument', 'Invalid request payload.');
+  }
+  const extra = Object.keys(data).find((key) => !allowed.includes(key));
+  if (extra) fail('invalid-argument', `Unexpected field: ${extra}.`);
+}
+
+function validateInput(validation, value, ...args) {
+  try {
+    return validation(value, ...args);
+  } catch (error) {
+    if (error?.code !== 'invalid-argument') throw error;
+    fail('invalid-argument', error.message);
+  }
+}
+
+function auditInTransaction(db, tx, actorId, event) {
+  tx.create(db.collection('audit_logs').doc(), {
+    ...event,
+    actorId,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+
+export async function manageHospital(db, identity, data) {
+  const admin = await adminActor(db, identity);
+  assertPayloadFields(data, ['action', 'hospitalId', 'hospital', 'verified', 'suggestionId']);
+  const actions = ['create', 'update', 'delete', 'set_verified', 'dismiss_suggestion'];
+  if (!actions.includes(data.action)) fail('invalid-argument', 'Invalid hospital action.');
+  const hospitalId = data.hospitalId == null || data.hospitalId === ''
+    ? null
+    : validateId(data.hospitalId, 'hospital ID');
+  const suggestionId = data.suggestionId == null || data.suggestionId === ''
+    ? null
+    : validateId(data.suggestionId, 'suggestion ID');
+  if (data.action === 'dismiss_suggestion') {
+    if (!suggestionId) fail('invalid-argument', 'A suggestion ID is required.');
+    await db.runTransaction(async (tx) => {
+      const suggestionRef = db.doc(`hospital_suggestions/${suggestionId}`);
+      const suggestionSnapshot = await tx.get(suggestionRef);
+      const suggestion = suggestionSnapshot.data();
+      if (!suggestion) fail('not-found', 'Suggestion not found.');
+      if (suggestion.status !== 'pending') {
+        fail('failed-precondition', 'This suggestion has already been reviewed.');
+      }
+      const timestamp = FieldValue.serverTimestamp();
+      tx.update(suggestionRef, {
+        status: 'dismissed',
+        reviewedBy: admin.uid,
+        reviewedAt: timestamp,
+      });
+      auditInTransaction(db, tx, admin.uid, {
+        action: 'dismiss_hospital_suggestion',
+        targetType: 'hospital_suggestion',
+        targetId: suggestionId,
+        title: suggestion.name || null,
+      });
+    });
+    return {};
+  }
+  if (data.action !== 'create' && !hospitalId) {
+    fail('invalid-argument', 'A hospital ID is required.');
+  }
+  const hospital = data.action === 'create' || data.action === 'update'
+    ? validateInput(validateHospital, data.hospital)
+    : null;
+  if (data.action === 'set_verified' && typeof data.verified !== 'boolean') {
+    fail('invalid-argument', 'verified must be true or false.');
+  }
+  const hospitalRef = data.action === 'create'
+    ? db.collection('hospitals').doc()
+    : db.doc(`hospitals/${hospitalId}`);
+  const resultId = hospitalRef.id;
+  await db.runTransaction(async (tx) => {
+    const snapshot = data.action === 'create' ? null : await tx.get(hospitalRef);
+    const suggestionRef = data.action === 'create' && suggestionId
+      ? db.doc(`hospital_suggestions/${suggestionId}`)
+      : null;
+    const suggestionSnapshot = suggestionRef ? await tx.get(suggestionRef) : null;
+    const current = snapshot?.data();
+    if (data.action !== 'create' && !current) fail('not-found', 'Hospital not found.');
+    if (suggestionSnapshot && suggestionSnapshot.data()?.status !== 'pending') {
+      fail('failed-precondition', 'This suggestion has already been reviewed.');
+    }
+
+    const timestamp = FieldValue.serverTimestamp();
+    if (data.action === 'create') {
+      tx.create(hospitalRef, {
+        ...hospital,
+        createdAt: timestamp,
+        createdBy: admin.uid,
+        updatedAt: timestamp,
+        updatedBy: admin.uid,
+      });
+      if (suggestionRef) {
+        tx.update(suggestionRef, {
+          status: 'accepted',
+          hospitalId: resultId,
+          reviewedBy: admin.uid,
+          reviewedAt: timestamp,
+        });
+      }
+    } else if (data.action === 'update') {
+      tx.update(hospitalRef, {
+        ...hospital,
+        updatedAt: timestamp,
+        updatedBy: admin.uid,
+      });
+    } else if (data.action === 'set_verified') {
+      tx.update(hospitalRef, {
+        verified: data.verified,
+        updatedAt: timestamp,
+        updatedBy: admin.uid,
+      });
+    } else {
+      tx.delete(hospitalRef);
+    }
+    auditInTransaction(db, tx, admin.uid, {
+      action: `${data.action}_hospital`,
+      targetType: 'hospital',
+      targetId: resultId,
+      title: hospital?.name ?? current?.name ?? null,
+      ...(data.action === 'set_verified' ? { verified: data.verified } : {}),
+      ...(suggestionId ? { suggestionId } : {}),
+    });
+  });
+  return { hospitalId: resultId };
+}
+
+export async function suggestHospital(db, identity, data) {
+  const user = await actor(db, identity);
+  assertPayloadFields(data, ['name', 'address', 'city', 'lat', 'lng']);
+  const suggestion = validateInput(validateSuggestion, data);
+  const suggestionRef = db.collection('hospital_suggestions').doc();
+  const rateLimitRef = db.doc(`rate_limits/hospital_suggestion_${user.uid}`);
+  const currentTime = Date.now();
+  await db.runTransaction(async (tx) => {
+    const rateLimitSnapshot = await tx.get(rateLimitRef);
+    const timestamps = (rateLimitSnapshot.data()?.timestamps || [])
+      .filter((timestamp) => timestamp > currentTime - DAY_MS);
+    if (timestamps.length >= 10) {
+      fail('resource-exhausted', 'You have sent many suggestions today. Try again tomorrow.');
+    }
+    tx.set(rateLimitRef, {
+      uid: user.uid,
+      action: 'hospital_suggestion',
+      timestamps: [...timestamps, currentTime],
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.create(suggestionRef, {
+      ...suggestion,
+      suggestedBy: user.uid,
+      status: 'pending',
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return { suggestionId: suggestionRef.id };
+}
+
+export async function manageBloodDrive(db, identity, data) {
+  const admin = await adminActor(db, identity);
+  assertPayloadFields(data, ['action', 'driveId', 'drive']);
+  if (!['create', 'update', 'delete'].includes(data.action)) {
+    fail('invalid-argument', 'Invalid blood drive action.');
+  }
+  const driveId = data.driveId == null || data.driveId === ''
+    ? null
+    : validateId(data.driveId, 'blood drive ID');
+  if (data.action !== 'create' && !driveId) {
+    fail('invalid-argument', 'A blood drive ID is required.');
+  }
+  const fields = data.action === 'delete'
+    ? null
+    : validateInput(validateBloodDrive, data.drive, Date.now());
+  const driveRef = data.action === 'create'
+    ? db.collection('blood_drives').doc()
+    : db.doc(`blood_drives/${driveId}`);
+  const resultId = driveRef.id;
+  await db.runTransaction(async (tx) => {
+    const snapshot = data.action === 'create' ? null : await tx.get(driveRef);
+    const current = snapshot?.data();
+    const hospitalRef = fields?.hospitalId
+      ? db.doc(`hospitals/${fields.hospitalId}`)
+      : null;
+    const hospitalSnapshot = hospitalRef ? await tx.get(hospitalRef) : null;
+    if (data.action !== 'create' && !current) fail('not-found', 'Blood drive not found.');
+    if (hospitalSnapshot && !hospitalSnapshot.data()) fail('not-found', 'Hospital not found.');
+
+    const timestamp = FieldValue.serverTimestamp();
+    if (data.action === 'create') {
+      tx.create(driveRef, {
+        ...fields,
+        createdAt: timestamp,
+        createdBy: admin.uid,
+        updatedAt: timestamp,
+        updatedBy: admin.uid,
+      });
+    } else if (data.action === 'update') {
+      tx.update(driveRef, {
+        ...fields,
+        updatedAt: timestamp,
+        updatedBy: admin.uid,
+      });
+    } else {
+      tx.delete(driveRef);
+    }
+    auditInTransaction(db, tx, admin.uid, {
+      action: `${data.action}_blood_drive`,
+      targetType: 'blood_drive',
+      targetId: resultId,
+      title: fields?.title ?? current?.title ?? null,
+    });
+  });
+  return { driveId: resultId };
+}
+
+export async function createAppointment(db, identity, data) {
+  const user = await actor(db, identity);
+  if (user.isDonor !== true) {
+    fail('failed-precondition', 'Only donors can schedule a donation.');
+  }
+  const hospitalId = data?.hospitalId == null || data.hospitalId === ''
+    ? null
+    : validateId(data.hospitalId, 'hospital ID');
+  const requestId = data?.requestId == null || data.requestId === ''
+    ? null
+    : validateId(data.requestId, 'request ID');
+  const scheduledAtMs = typeof data?.scheduledAt === 'string'
+    ? Date.parse(data.scheduledAt)
+    : NaN;
+  if (!Number.isFinite(scheduledAtMs)) fail('invalid-argument', 'Choose a date and time.');
+  const checkError = selfCheckError(data?.age, data?.weightKg);
+  if (checkError) fail('invalid-argument', checkError);
+
+  const customHospital = hospitalId
+    ? null
+    : {
+      name: text(data?.hospitalName, 120, true),
+      latitude: data?.lat,
+      longitude: data?.lng,
+    };
+  if (customHospital && (
+    customHospital.name.trim().length < 2
+    || !Number.isFinite(customHospital.latitude)
+    || customHospital.latitude < 23.5
+    || customHospital.latitude > 37.1
+    || !Number.isFinite(customHospital.longitude)
+    || customHospital.longitude < 60.8
+    || customHospital.longitude > 77.9
+  )) {
+    fail('invalid-argument', 'Choose a hospital inside Pakistan.');
+  }
+
+  const appointmentRef = db.collection('donation_appointments').doc();
+  await db.runTransaction(async (tx) => {
+    const userSnapshot = await tx.get(db.doc(`users/${user.uid}`));
+    const currentUser = userSnapshot.data();
+    if (currentUser?.status !== 'approved' || currentUser.isDonor !== true) {
+      fail('failed-precondition', 'An active donor account is required.');
+    }
+    let hospital = customHospital;
+    if (hospitalId) {
+      const hospitalSnapshot = await tx.get(db.doc(`hospitals/${hospitalId}`));
+      const hospitalData = hospitalSnapshot.data();
+      if (!hospitalData) fail('not-found', 'Hospital not found.');
+      hospital = {
+        name: typeof hospitalData.name === 'string' ? hospitalData.name : '',
+        latitude: hospitalData.latitude ?? hospitalData.lat,
+        longitude: hospitalData.longitude ?? hospitalData.lng,
+      };
+    }
+    if (hospital.name.trim().length < 2
+        || !Number.isFinite(hospital.latitude) || hospital.latitude < 23.5
+        || hospital.latitude > 37.1 || !Number.isFinite(hospital.longitude)
+        || hospital.longitude < 60.8 || hospital.longitude > 77.9) {
+      fail('invalid-argument', 'Choose a hospital inside Pakistan.');
+    }
+    if (requestId) {
+      const requestSnapshot = await tx.get(db.doc(`blood_requests/${requestId}`));
+      const request = requestSnapshot.data();
+      if (!request) fail('not-found', 'Request not found.');
+      assertOpen(request);
+    }
+    const currentTime = Date.now();
+    const timeError = scheduleTimeError(
+      scheduledAtMs,
+      currentUser.lastDonationDate,
+      currentTime,
+    );
+    if (timeError) fail('failed-precondition', timeError);
+
+    const existing = await tx.get(
+      db.collection('donation_appointments').where('donorId', '==', user.uid),
+    );
+    if (existing.docs.some((doc) =>
+      isActiveAppointment(doc.data().status, doc.data().scheduledAt, currentTime))) {
+      fail(
+        'failed-precondition',
+        'You already have an upcoming appointment. Cancel it to book another.',
+      );
+    }
+
+    const timestamp = now();
+    tx.update(userSnapshot.ref, { activeAppointmentId: appointmentRef.id });
+    tx.create(appointmentRef, {
+      donorId: user.uid,
+      hospitalId,
+      hospitalName: hospital.name.trim(),
+      lat: hospital.latitude,
+      lng: hospital.longitude,
+      scheduledAt: FirestoreTimestamp.fromMillis(scheduledAtMs),
+      requestId,
+      status: 'scheduled',
+      selfCheck: {
+        age: data.age,
+        weightKg: Math.round(data.weightKg * 10) / 10,
+        declared: true,
+      },
+      reminder24SentAt: null,
+      reminder2SentAt: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+  });
+  return { appointmentId: appointmentRef.id };
+}
+
+export async function cancelAppointment(db, identity, data) {
+  const user = await actor(db, identity);
+  const appointmentId = validateId(data?.appointmentId, 'appointment ID');
+  const appointmentRef = db.doc(`donation_appointments/${appointmentId}`);
+  await db.runTransaction(async (tx) => {
+    const snapshot = await tx.get(appointmentRef);
+    const appointment = snapshot.data();
+    if (!appointment) fail('not-found', 'Appointment not found.');
+    if (appointment.donorId !== user.uid && user.role !== 'admin') {
+      fail('permission-denied', 'You can only cancel your own appointments.');
+    }
+    if (appointment.status !== 'scheduled') {
+      fail('failed-precondition', 'Only scheduled appointments can be cancelled.');
+    }
+    const donorRef = db.doc(`users/${appointment.donorId}`);
+    const donorSnapshot = await tx.get(donorRef);
+    if (donorSnapshot.data()?.status !== 'approved') {
+      fail('permission-denied', 'Active account required.');
+    }
+    const timestamp = now();
+    tx.update(appointmentRef, {
+      status: 'cancelled',
+      cancelledAt: timestamp,
+      cancelledBy: user.uid,
+      updatedAt: timestamp,
+    });
+    if (donorSnapshot.data()?.activeAppointmentId === appointmentId) {
+      tx.update(donorRef, { activeAppointmentId: FieldValue.delete() });
+    }
+  });
+  return {};
 }
 
 function assignments(request) {
@@ -352,7 +733,7 @@ async function notifyChatMessage(db, env, identity, data) {
       fail('permission-denied', 'Conversation or message unavailable.');
     }
     if (message.senderId !== senderId) fail('permission-denied', 'Only the message sender can notify this conversation.');
-    if ((conversation.blockedUserIds || []).includes(senderId)) return null;
+    if (chatMessageBlocked(conversation, senderId)) return null;
     const recipient = ids.find((id) => id !== senderId);
     const [senderSnapshot, recipientSnapshot, requestSnapshot, existing] = await Promise.all([
       tx.get(db.doc(`users/${senderId}`)),
@@ -363,7 +744,13 @@ async function notifyChatMessage(db, env, identity, data) {
     if (!isActive(senderSnapshot.data()) || !isActive(recipientSnapshot.data())
         || !liveChat(conversation, requestSnapshot.data(), senderId)) return null;
     if (existing.exists) return null;
-    tx.update(conversationRef, { [`unread.${recipient}`]: FieldValue.increment(1) });
+    tx.update(conversationRef, {
+      [`unread.${recipient}`]: FieldValue.increment(1),
+      lastMessage: chatMessagePreview(message),
+      lastMessageAt: now(),
+      lastMessageSenderId: senderId,
+      updatedAt: now(),
+    });
     await notify(db, env, recipient, {
       type: 'chat_message',
       relatedId: conversationId,
@@ -879,6 +1266,12 @@ async function acceptDonation(db, identity, data) {
     tx.set(db.doc(`conversations/${requestId}_${caller}`), {
       requestId,
       participantIds: [request.requesterId, caller],
+      participantNames: {
+        [request.requesterId]: request.requesterName || 'Requester',
+        [caller]: donor.name || 'Donor',
+      },
+      bloodGroup: request.bloodGroup || '',
+      hospitalName: request.hospitalName || '',
       updatedAt: now(),
     }, { merge: true });
     tx.update(donorSnapshot.ref, { activeRequestId: requestId });
@@ -1546,6 +1939,16 @@ async function expireOpenRequests(db) {
 export async function callWorkflow(name, identity, data, env) {
   const db = new FirestoreRestClient(env);
   switch (name) {
+    case 'manageHospital':
+      return manageHospital(db, identity, data);
+    case 'suggestHospital':
+      return suggestHospital(db, identity, data);
+    case 'manageBloodDrive':
+      return manageBloodDrive(db, identity, data);
+    case 'createAppointment':
+      return createAppointment(db, identity, data);
+    case 'cancelAppointment':
+      return cancelAppointment(db, identity, data);
     case 'notifyChatMessage':
       return notifyChatMessage(db, env, identity, data);
     case 'markConversationRead':
@@ -1601,4 +2004,59 @@ export async function callWorkflow(name, identity, data, env) {
 
 export async function expireOpenRequestsForWorker(env) {
   await expireOpenRequests(new FirestoreRestClient(env));
+}
+
+export async function runAppointmentReminders(db, env, currentTime = Date.now()) {
+  const snapshot = await db.collection('donation_appointments')
+    .where('status', '==', 'scheduled')
+    .where(
+      'scheduledAt',
+      '<=',
+      FirestoreTimestamp.fromMillis(currentTime + 24 * 60 * 60_000),
+    )
+    .orderBy('scheduledAt')
+    .limit(500)
+    .get();
+  let reminded = 0;
+  let closed = 0;
+  for (const document of snapshot.docs) {
+    const appointment = document.data();
+    const action = appointmentAction(appointment, currentTime);
+    if (!action) continue;
+    if (action === 'close') {
+      const donor = (await db.doc(`users/${appointment.donorId}`).get()).data();
+      const outcome = closeAppointmentOutcome(
+        millis(appointment.scheduledAt),
+        donor?.lastDonationDate,
+      );
+      await document.ref.update({
+        status: outcome,
+        closedAt: now(),
+        updatedAt: now(),
+      });
+      closed++;
+      continue;
+    }
+
+    const is24Hour = action === 'remind24';
+    const reminderField = is24Hour ? 'reminder24SentAt' : 'reminder2SentAt';
+    await document.ref.update({ [reminderField]: now() });
+    const formattedTime = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Karachi',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(new Date(millis(appointment.scheduledAt)));
+    await notify(db, env, appointment.donorId, {
+      title: is24Hour ? 'Donation appointment tomorrow' : 'Donation appointment soon',
+      body: `Your donation at ${appointment.hospitalName || 'the hospital'} is on ${formattedTime}. Eat well, drink water and bring your CNIC.`,
+      type: 'appointment_reminder',
+      data: { appointmentId: document.id },
+    }, { id: `appointment_${document.id}_${action}` });
+    reminded++;
+  }
+  return { reminded, closed };
 }

@@ -226,6 +226,17 @@ test('blocked chat sender produces no notification and unread increments atomica
   await notifyChatMessage({params:{conversationId:'request_donor',messageId:'blocked'},data:{data:()=>({senderId:'donor',body:'x'})}});
   assert.equal((await admin.firestore().doc('notifications/chat_request_donor_blocked').get()).exists,false);
 });
+test('chat notification updates inbox preview metadata',async()=>{
+  await admin.firestore().doc('blood_requests/request').update({status:'accepted',participantIds:['receiver','donor'],acceptedDonorIds:['donor'],commitments:{donor:{status:'accepted'}}});
+  await admin.firestore().doc('conversations/request_donor').set({requestId:'request',participantIds:['receiver','donor'],unread:{receiver:0}});
+  const {notifyChatMessage}=require('../chatNotifications');
+  await notifyChatMessage({params:{conversationId:'request_donor',messageId:'preview'},data:{data:()=>({senderId:'donor',body:'I am on my way.'})}});
+  const conversation=(await admin.firestore().doc('conversations/request_donor').get()).data();
+  assert.equal(conversation.lastMessage,'I am on my way.');
+  assert.equal(conversation.lastMessageSenderId,'donor');
+  assert.ok(conversation.lastMessageAt);
+  assert.equal(conversation.unread.receiver,1);
+});
 test('findDonors exposes profile image but no phone or exact coordinates',async()=>{
   await admin.firestore().doc('users/donor').update({locationSharingEnabled:true,latitude:31.123456,longitude:74.654321,profileImageUrl:'https://cdn.example/avatar.jpg',phone:'+923001234567'});
   const result=await workflows.findDonors({auth:auth('receiver'),data:{latitude:31.12,longitude:74.65,radiusKm:100}});

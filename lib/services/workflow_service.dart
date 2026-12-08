@@ -47,6 +47,11 @@ class WorkflowService {
     'disputeDonation',
     'submitDonationDispute',
     'getDonorContact',
+    'createAppointment',
+    'cancelAppointment',
+    'manageHospital',
+    'suggestHospital',
+    'manageBloodDrive',
   };
 
   static const region = String.fromEnvironment(

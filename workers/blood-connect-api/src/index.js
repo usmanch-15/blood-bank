@@ -1,5 +1,10 @@
 import { bearerToken, verifyFirebaseIdToken, verifyLocalEmulatorToken } from './firebase_auth.js';
-import { expireOpenRequestsForWorker, callWorkflow } from './workflows.js';
+import { FirestoreRestClient } from './firestore_rest.js';
+import {
+  expireOpenRequestsForWorker,
+  runAppointmentReminders,
+  callWorkflow,
+} from './workflows.js';
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status,
@@ -100,9 +105,15 @@ export default {
   },
 
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(expireOpenRequestsForWorker(env).catch((error) => {
-      console.error('Blood Connect request expiry job failed:', error.message);
-      throw error;
-    }));
+    ctx.waitUntil(Promise.all([
+      expireOpenRequestsForWorker(env).catch((error) => {
+        console.error('Blood Connect request expiry job failed:', error.message);
+        throw error;
+      }),
+      runAppointmentReminders(new FirestoreRestClient(env), env).catch((error) => {
+        console.error('Blood Connect appointment reminder job failed:', error.message);
+        throw error;
+      }),
+    ]));
   },
 };

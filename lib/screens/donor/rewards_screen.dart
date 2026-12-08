@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../controllers/reward_controller.dart';
 import '../../models/reward_model.dart';
 import '../../constants/app_colors.dart';
+import '../../utils/reward_tiers.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class RewardsScreen extends StatefulWidget {
@@ -33,29 +34,21 @@ class _RewardsScreenState extends State<RewardsScreen> {
       label: 'Bronze',
       icon: Icons.military_tech,
       color: Color(0xFFCD7F32),
-      minPoints: 0,
-      nextPoints: 1000,
     ),
     'silver': _TierConfig(
       label: 'Silver',
       icon: Icons.military_tech,
       color: Color(0xFF9E9E9E),
-      minPoints: 1000,
-      nextPoints: 3000,
     ),
     'gold': _TierConfig(
       label: 'Gold',
       icon: Icons.military_tech,
       color: Color(0xFFFFD700),
-      minPoints: 3000,
-      nextPoints: 5000,
     ),
     'platinum': _TierConfig(
       label: 'Platinum',
       icon: Icons.workspace_premium,
       color: Color(0xFF00BCD4),
-      minPoints: 5000,
-      nextPoints: 5000,
     ),
   };
 
@@ -119,7 +112,7 @@ class _RewardsScreenState extends State<RewardsScreen> {
                 const SizedBox(height: 16),
 
                 // ── Tier Progress ──
-                _TierProgressCard(points: points, tier: tier, config: config),
+                _TierProgressCard(points: points, config: config),
                 const SizedBox(height: 16),
 
                 // ── How to Earn ──
@@ -274,25 +267,14 @@ class _PointsCard extends StatelessWidget {
 // ── Tier Progress Card ────────────────────────────────────────
 class _TierProgressCard extends StatelessWidget {
   final int points;
-  final String tier;
   final _TierConfig config;
 
-  const _TierProgressCard({
-    required this.points,
-    required this.tier,
-    required this.config,
-  });
+  const _TierProgressCard({required this.points, required this.config});
 
   @override
   Widget build(BuildContext context) {
-    final isPlatinum = tier == 'platinum';
-    final progress =
-        isPlatinum
-            ? 1.0
-            : ((points - config.minPoints) /
-                    (config.nextPoints - config.minPoints))
-                .clamp(0.0, 1.0);
-    final remaining = isPlatinum ? 0 : config.nextPoints - points;
+    final tierProgress = TierProgress.forPoints(points);
+    final currentTier = tierProgress.tier.value;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -334,10 +316,11 @@ class _TierProgressCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children:
-                ['bronze', 'silver', 'gold', 'platinum'].map((t) {
+                RewardTier.values.map((rewardTier) {
+                  final t = rewardTier.value;
                   final tc = _RewardsScreen._tiers[t]!;
-                  final isActive = _tierIndex(tier) >= _tierIndex(t);
-                  final isCurrent = tier == t;
+                  final isActive = tierProgress.tier.index >= rewardTier.index;
+                  final isCurrent = currentTier == t;
                   return Column(
                     children: [
                       Container(
@@ -383,7 +366,7 @@ class _TierProgressCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: LinearProgressIndicator(
-              value: progress,
+              value: tierProgress.fraction,
               minHeight: 10,
               backgroundColor: Colors.grey[200],
               valueColor: AlwaysStoppedAnimation<Color>(config.color),
@@ -395,9 +378,9 @@ class _TierProgressCard extends StatelessWidget {
               Icon(Icons.flag_rounded, size: 14, color: Colors.grey[500]),
               const SizedBox(width: 6),
               Text(
-                isPlatinum
+                tierProgress.nextTier == null
                     ? 'You have reached the highest tier!'
-                    : '$remaining more points to ${_nextTierLabel(tier)}',
+                    : '${tierProgress.pointsToNext} more points to ${tierProgress.nextTier!.label}',
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w500,
@@ -409,21 +392,6 @@ class _TierProgressCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  int _tierIndex(String t) {
-    const order = ['bronze', 'silver', 'gold', 'platinum'];
-    return order.indexOf(t);
-  }
-
-  String _nextTierLabel(String t) {
-    const next = {
-      'bronze': 'Silver',
-      'silver': 'Gold',
-      'gold': 'Platinum',
-      'platinum': 'Platinum',
-    };
-    return next[t] ?? '';
   }
 }
 
@@ -715,14 +683,10 @@ class _TierConfig {
   final String label;
   final IconData icon;
   final Color color;
-  final int minPoints;
-  final int nextPoints;
   const _TierConfig({
     required this.label,
     required this.icon,
     required this.color,
-    required this.minPoints,
-    required this.nextPoints,
   });
 }
 

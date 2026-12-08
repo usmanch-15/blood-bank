@@ -1,3 +1,5 @@
+import '../utils/reward_tiers.dart';
+
 class RewardModel {
   final String id;
   final String donorId;
@@ -16,10 +18,7 @@ class RewardModel {
   });
 
   static String getTierFromPoints(int points) {
-    if (points >= 5000) return 'platinum';
-    if (points >= 3000) return 'gold';
-    if (points >= 1000) return 'silver';
-    return 'bronze';
+    return RewardTier.forPoints(points).value;
   }
 
   factory RewardModel.fromFirestore(Map<String, dynamic> json, String id) {

@@ -87,6 +87,10 @@ service cloud.firestore {
         && request.resource.data.longitude >= 60.8 && request.resource.data.longitude <= 77.9;
       allow delete: if admin();
     }
+    match /hospital_suggestions/{suggestionId} {
+      allow read: if admin();
+      allow write: if false;
+    }
     function participant(d) {
       return active() && (d.requesterId == request.auth.uid || request.auth.uid in d.get('participantIds', []) || request.auth.uid in d.get('acceptedDonorIds', []) || d.get('acceptedDonorId','') == request.auth.uid);
     }
@@ -137,6 +141,7 @@ service cloud.firestore {
         allow create: if active()
           && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds
           && !(request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('blockedUserIds', []))
+          && !get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('blocks', {}).keys().hasAny([request.auth.uid])
           && liveChat(conversationId)
           && request.resource.data.keys().hasOnly(['senderId','body','createdAt'])
           && request.resource.data.senderId == request.auth.uid
@@ -156,6 +161,10 @@ service cloud.firestore {
       allow create, delete: if false;
       allow update: if active() && resource.data.donorId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['certificateUrl']);
+    }
+    match /donation_appointments/{id} {
+      allow read: if admin() || (active() && resource.data.donorId == request.auth.uid);
+      allow write: if false;
     }
     match /notifications/{id} {
       allow read: if active() && resource.data.userId == request.auth.uid;

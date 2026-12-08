@@ -12,6 +12,7 @@ import '../settings/settings_screen.dart';
 import '../maps/nearby_donors_map_screen.dart';
 import 'blood_request_form_screen.dart';
 import 'sos_emergency_screen.dart';
+import '../communication/chat_inbox_screen.dart';
 
 class ReceiverDashboardScreen extends StatefulWidget {
   const ReceiverDashboardScreen({super.key});
@@ -42,6 +43,10 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
         ),
         title: Text(dashboardText(context, 'Receiver home', 'وصول کنندہ ہوم')),
         actions: [
+          ChatInboxButton(
+            uid: uid,
+            onPressed: () => _open(const ChatInboxScreen()),
+          ),
           IconButton(
             tooltip: dashboardText(context, 'Notifications', 'اطلاعات'),
             onPressed: () => _open(const NotificationHistoryScreen()),

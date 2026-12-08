@@ -1,3 +1,5 @@
+import '../utils/blood_compatibility.dart';
+
 /// Application-wide constants
 class AppConstants {
   // App Information
@@ -10,16 +12,7 @@ class AppConstants {
   static const String roleAdmin = 'admin';
 
   // Blood Groups
-  static const List<String> bloodGroups = [
-    'A+',
-    'A-',
-    'B+',
-    'B-',
-    'AB+',
-    'AB-',
-    'O+',
-    'O-',
-  ];
+  static const List<String> bloodGroups = BloodCompatibility.bloodGroups;
 
   // Donation Eligibility
   static const int minDaysBetweenDonations = 90; // 90 days minimum
