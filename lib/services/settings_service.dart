@@ -130,9 +130,11 @@ class SettingsService {
   }
 
   Future<void> deleteAccount() async {
-    await WorkflowService.functions.httpsCallable('deleteAccount').call();
-    await NotificationService().clearDeviceToken();
-    await _auth.signOut();
+    throw UnsupportedError(
+      'Permanent account deletion is unavailable because the Firebase Cloud '
+      'Functions backend is not enabled on the current Spark plan. Please '
+      'contact an administrator to deactivate your account.',
+    );
   }
 
   Future<void> changePassword({

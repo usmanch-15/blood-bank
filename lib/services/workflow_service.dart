@@ -16,7 +16,7 @@ class WorkflowService {
   );
   static const cloudflareStage3Enabled = bool.fromEnvironment(
     'CLOUDFLARE_STAGE3_ENABLED',
-    defaultValue: false,
+    defaultValue: true,
   );
   static const cloudflareVoiceCallsEnabled = bool.fromEnvironment(
     'CLOUDFLARE_VOICE_CALLS_ENABLED',
@@ -33,6 +33,20 @@ class WorkflowService {
     'findDonors',
     'notifyRequest',
     'updateTravelStatus',
+    'inviteDonor',
+    'markDonorNotReady',
+    'submitReport',
+    'exportPage',
+    'adminAction',
+    'adminRequestAction',
+    'participantRequests',
+    'donorInvitations',
+    'donorAwarenessBanners',
+    'recordBannerEvent',
+    'adminAnalytics',
+    'reviewEmergencyRequest',
+    'reviewVerification',
+    'manageAwarenessBanner',
   };
   static const _stage2Workflows = {
     'markConversationRead',

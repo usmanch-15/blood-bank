@@ -1,3 +1,5 @@
+import 'user_model.dart';
+
 class SosRequestModel {
   final String id;
   final String receiverId;
@@ -24,8 +26,8 @@ class SosRequestModel {
       id: id,
       receiverId: json['receiverId'] ?? '',
       bloodGroup: json['bloodGroup'] ?? '',
-      latitude: json['latitude']?.toDouble() ?? 0.0,
-      longitude: json['longitude']?.toDouble() ?? 0.0,
+      latitude: UserModel.parseCoordinate(json['latitude']) ?? 0.0,
+      longitude: UserModel.parseCoordinate(json['longitude']) ?? 0.0,
       triggerTime: json['triggerTime']?.toDate() ?? DateTime.now(),
       isResolved: json['isResolved'] ?? false,
       notifiedDonors: List<String>.from(json['notifiedDonors'] ?? []),

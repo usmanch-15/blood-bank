@@ -1,3 +1,5 @@
+import 'user_model.dart';
+
 /// Blood request model
 class BloodRequestModel {
   final String id;
@@ -74,8 +76,8 @@ class BloodRequestModel {
       hospitalId: json['hospitalId'],
       hospitalAddress: json['hospitalAddress'],
       location: json['location'] ?? '',
-      latitude: json['latitude']?.toDouble(),
-      longitude: json['longitude']?.toDouble(),
+      latitude: UserModel.parseCoordinate(json['latitude']),
+      longitude: UserModel.parseCoordinate(json['longitude']),
       urgency: json['urgency'] ?? 'normal',
       reason: json['reason'],
       contactNumber: json['contactNumber'],

@@ -93,8 +93,9 @@ class AdminController extends ChangeNotifier {
   /// which verifies the caller is an approved admin, deletes the Firestore
   /// doc + private/contact subdoc, AND deletes the real Auth account.
   Future<void> deleteUser(String uid) async {
-    final callable = WorkflowService.functions.httpsCallable('adminDeleteUser');
-    await callable.call({'uid': uid});
-    await loadAllUsers();
+    throw UnsupportedError(
+      'Permanent account deletion requires Firebase Cloud Functions (Blaze '
+      'plan). Use Suspend/Reject to revoke account access instead.',
+    );
   }
 }

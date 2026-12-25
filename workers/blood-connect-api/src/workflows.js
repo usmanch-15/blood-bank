@@ -2566,9 +2566,612 @@ async function expireOpenRequests(db) {
   } while (cursor);
 }
 
+async function submitReport(db, identity, data) {
+  const user = await actor(db, identity);
+  const title = text(data?.title, 100, true);
+  const description = text(data?.description, 2000, true);
+  await rateLimit(db, `reports_${user.uid}`, 10);
+  const collection = data?.feedback === true ? 'feedback' : 'misuse_reports';
+  const ref = db.collection(collection).doc();
+  await ref.create({
+    reporterId: user.uid,
+    title,
+    description,
+    reportType: 'other',
+    reportedUserId: typeof data?.reportedUserId === 'string' && data.reportedUserId.length <= 128 ? data.reportedUserId : null,
+    targetRequestId: typeof data?.targetRequestId === 'string' && data.targetRequestId.length <= 128 ? data.targetRequestId : null,
+    status: 'pending',
+    reportedAt: now(),
+  });
+  return { id: ref.id };
+}
+
+async function exportPage(db, identity, data) {
+  const user = await actor(db, identity);
+  const allowed = ['users', 'blood_requests', 'donations', 'sosRequests', 'misuse_reports', 'feedback', 'notifications', 'audit_logs'];
+  if (!allowed.includes(data?.collection)) fail('invalid-argument', 'Invalid export collection.');
+  let query = db.collection(data.collection);
+  if (data.admin === true) {
+    if (user.role !== 'admin') fail('permission-denied', 'Administrator required.');
+  } else {
+    const fields = {
+      users: 'uid',
+      blood_requests: 'requesterId',
+      donations: 'donorId',
+      sosRequests: 'receiverId',
+      misuse_reports: 'reporterId',
+      feedback: 'reporterId',
+      notifications: 'userId',
+    };
+    if (!fields[data.collection]) fail('permission-denied', 'Private export unavailable.');
+    query = query.where(fields[data.collection], '==', user.uid);
+  }
+  query = query.orderBy('__name__').limit(100);
+  if (data.cursor) {
+    query = query.startAfter(validateId(data.cursor, 'cursor'));
+  }
+  const snap = await query.get();
+  const items = snap.docs.map((doc) => {
+    const item = { id: doc.id, ...serialize(doc.data()) };
+    if (data.admin !== true) {
+      delete item.adminNotes;
+      delete item.adminReviewedBy;
+    }
+    return item;
+  });
+  if (data.admin === true && !data.cursor) {
+    await db.collection('audit_logs').doc().create({
+      action: 'admin_export',
+      actorId: user.uid,
+      collection: data.collection,
+      createdAt: now(),
+    });
+  }
+  return { items, cursor: snap.size === 100 ? snap.docs.at(-1).id : null };
+}
+
+async function adminAction(db, identity, data) {
+  const admin = await adminActor(db, identity);
+  const collection = data?.collection;
+  const id = validateId(data?.id, 'record ID');
+  const updates = data?.updates;
+  const fields = {
+    users: ['name', 'bloodGroup', 'status'],
+    misuse_reports: ['status', 'adminNotes'],
+    feedback: ['status', 'adminNotes'],
+  };
+  if (!fields[collection] || !updates || typeof updates !== 'object' || Array.isArray(updates)
+      || Object.keys(updates).some((k) => !fields[collection].includes(k))) {
+    fail('invalid-argument', 'Invalid administrative update.');
+  }
+  if (collection === 'users' && (id === admin.uid
+      || (updates.status !== undefined && !['approved', 'rejected', 'suspended'].includes(updates.status)))) {
+    fail('failed-precondition', 'Invalid account status change.');
+  }
+  if (updates.name !== undefined && (typeof updates.name !== 'string' || updates.name.trim().length < 2 || updates.name.length > 100)) {
+    fail('invalid-argument', 'Invalid name.');
+  }
+  if (updates.bloodGroup !== undefined && !['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].includes(updates.bloodGroup)) {
+    fail('invalid-argument', 'Invalid blood group.');
+  }
+  if (collection !== 'users' && updates.status !== undefined && !['pending', 'investigating', 'resolved', 'dismissed'].includes(updates.status)) {
+    fail('invalid-argument', 'Invalid report status.');
+  }
+  if (updates.adminNotes !== undefined && (typeof updates.adminNotes !== 'string' || updates.adminNotes.length > 2000)) {
+    fail('invalid-argument', 'Notes are too long.');
+  }
+  await db.runTransaction(async (tx) => {
+    const ref = db.doc(`${collection}/${id}`);
+    const before = await tx.get(ref);
+    if (!before.exists) fail('not-found', 'Record unavailable.');
+    tx.update(ref, {
+      ...updates,
+      ...(collection !== 'users' ? { adminReviewedBy: admin.uid, reviewedAt: now() } : {}),
+    });
+    tx.create(db.collection('audit_logs').doc(), {
+      action: 'admin_update',
+      actorId: admin.uid,
+      collection,
+      recordId: id,
+      fields: Object.keys(updates),
+      createdAt: now(),
+    });
+    if (collection !== 'users' && updates.status && before.data()?.reporterId) {
+      tx.create(db.collection('notifications').doc(), {
+        userId: before.data().reporterId,
+        title: 'Report status updated',
+        body: `Your report is ${updates.status}.`,
+        type: 'report_update',
+        relatedId: id,
+        isRead: false,
+        createdAt: now(),
+      });
+    }
+  });
+  return { updated: true };
+}
+
+async function adminRequestAction(db, identity, data) {
+  const admin = await adminActor(db, identity);
+  const id = validateId(data?.id, 'record ID');
+  const action = data?.action;
+  if (!['close', 'archive'].includes(action)) fail('invalid-argument', 'Invalid action.');
+  if (data?.sos === true) await resolveSos(db, identity, { sosId: id });
+  else await closeRequest(db, identity, { requestId: id });
+  const collection = data?.sos === true ? 'sosRequests' : 'blood_requests';
+  if (action === 'archive') {
+    await db.doc(`${collection}/${id}`).update({ archived: true });
+  }
+  await db.collection('audit_logs').doc().create({
+    action: `admin_${action}`,
+    actorId: admin.uid,
+    collection,
+    recordId: id,
+    createdAt: now(),
+  });
+  return { updated: true };
+}
+
+async function inviteDonor(db, env, identity, data) {
+  const user = await actor(db, identity);
+  const requestId = validateId(data?.requestId, 'request ID');
+  const donorId = validateId(data?.donorId, 'donor ID');
+  const reqRef = db.doc(`blood_requests/${requestId}`);
+  const request = (await reqRef.get()).data();
+  if (!request || (request.requesterId !== user.uid && user.role !== 'admin')) {
+    fail('permission-denied', 'Only the requester or administrator can invite donors.');
+  }
+  assertOpen(request);
+  const donor = (await db.doc(`users/${donorId}`).get()).data();
+  if (!isActive(donor) || donor.isDonor !== true || donor.isAvailable !== true) {
+    fail('failed-precondition', 'Donor is not currently available.');
+  }
+  await reqRef.collection('invites').doc(donorId).set({
+    donorId,
+    requestId,
+    status: 'invited',
+    invitedBy: user.uid,
+    updatedAt: now(),
+    createdAt: now(),
+  }, { merge: true });
+  await notify(db, env, donorId, {
+    title: 'Donation invitation',
+    body: `You were invited to donate ${request.bloodGroup || ''} blood at ${request.hospitalName || 'a hospital'}.`,
+    type: 'blood_request',
+    relatedId: requestId,
+    data: { requestId, type: 'blood_request' },
+  }, { id: `invite_${requestId}_${donorId}` });
+  return { invited: true };
+}
+
+async function markDonorNotReady(db, identity, data) {
+  const user = await actor(db, identity);
+  const requestId = validateId(data?.requestId, 'request ID');
+  const donorId = validateId(data?.donorId, 'donor ID');
+  const reqRef = db.doc(`blood_requests/${requestId}`);
+  const request = (await reqRef.get()).data();
+  if (!request || (request.requesterId !== user.uid && user.role !== 'admin')) {
+    fail('permission-denied', 'Only the requester or administrator can update this.');
+  }
+  await reqRef.collection('notReadyDonors').doc(donorId).set({
+    donorId,
+    markedBy: user.uid,
+    updatedAt: now(),
+  }, { merge: true });
+  return { updated: true };
+}
+
+async function participantRequests(db, identity, data) {
+  const user = await actor(db, identity);
+  const mode = data?.mode === 'active' ? 'active' : 'responses';
+  const query = db.collection('blood_requests')
+    .where('participantIds', 'array-contains', user.uid)
+    .orderBy('__name__')
+    .limit(50);
+  const cursor = data?.cursor ? validateId(data.cursor, 'cursor') : null;
+  const page = await (cursor ? query.startAfter(cursor) : query).get();
+  const items = [];
+  for (const doc of page.docs) {
+    const request = doc.data();
+    const own = assignments(request)[user.uid];
+    if (request.requesterId === user.uid) continue;
+    const isActiveAssignment = own && ASSIGNMENT_STATUSES.includes(own.status) && actionable(request);
+    if (mode === 'active' && !isActiveAssignment) continue;
+    items.push({
+      ...requestSummary(request, doc.id, user),
+      responseStatus: own?.status || (isActiveAssignment ? 'accepted' : 'unknown'),
+    });
+  }
+  return {
+    items,
+    cursor: page.size === 50 ? page.docs.at(-1).id : null,
+  };
+}
+
+async function donorInvitations(db, identity, data) {
+  const user = await actor(db, identity);
+  if (user.isDonor !== true) fail('permission-denied', 'Donor account required.');
+  const cursor = data?.cursor ? validateId(data.cursor, 'cursor') : null;
+  let query = db.collection('blood_requests')
+    .where('status', 'in', OPEN_STATUSES)
+    .orderBy('__name__')
+    .limit(40);
+  if (cursor) query = query.startAfter(cursor);
+  const page = await query.get();
+  const items = [];
+  for (const doc of page.docs) {
+    const request = doc.data();
+    if (request.requesterId === user.uid || !actionable(request)) continue;
+    const invite = (await doc.ref.collection('invites').doc(user.uid).get()).data();
+    if (invite?.status !== 'invited') continue;
+    items.push(requestSummary(request, doc.id, user));
+  }
+  return {
+    items,
+    cursor: page.size === 40 ? page.docs.at(-1).id : null,
+  };
+}
+
+async function donorAwarenessBanners(db, identity) {
+  const user = await actor(db, identity);
+  if (user.role !== 'donor' || user.isDonor !== true) return { items: [] };
+  const currentTime = Date.now();
+  const snap = await db.collection('awareness_banners')
+    .where('active', '==', true)
+    .limit(50)
+    .get();
+  const items = snap.docs
+    .map((doc) => ({ id: doc.id, ...serialize(doc.data()) }))
+    .filter((b) => (Number(b.startAt) || 0) <= currentTime && (!b.endAt || Number(b.endAt) > currentTime))
+    .sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0));
+  return { items };
+}
+
+async function recordBannerEvent(db, identity, data) {
+  const user = await actor(db, identity);
+  if (user.role !== 'donor' || user.isDonor !== true) {
+    fail('permission-denied', 'Donor mode required.');
+  }
+  const bannerId = validateId(data?.id, 'banner ID');
+  const event = data?.event;
+  if (!['view', 'click'].includes(event)) fail('invalid-argument', 'Invalid event.');
+  const revision = Number.isInteger(data?.revision) ? data.revision : 1;
+  const eventRef = db.doc(`awareness_banners/${bannerId}/events/${user.uid}_${revision}_${event}`);
+  const created = await db.runTransaction(async (tx) => {
+    if ((await tx.get(eventRef)).exists) return false;
+    tx.create(eventRef, {
+      userId: user.uid,
+      revision,
+      event,
+      createdAt: now(),
+    });
+    tx.update(db.doc(`awareness_banners/${bannerId}`), {
+      [event === 'view' ? 'views' : 'clicks']: FieldValue.increment(1),
+    });
+    return true;
+  });
+  return { recorded: created };
+}
+
+async function adminAnalytics(db, env, identity, data) {
+  await adminActor(db, identity);
+  const d = data || {};
+  const group = typeof d.bloodGroup === 'string' && d.bloodGroup.trim() ? d.bloodGroup.trim() : null;
+  const start = Number(d.startMs) || Date.now() - 90 * DAY_MS;
+  const end = Number(d.endMs) || Date.now();
+  const cacheSeconds = Number(env?.ADMIN_ANALYTICS_CACHE_SECONDS || 300);
+  const key = `${start}_${end}_${group || 'all'}`.replace(/[^A-Za-z0-9_-]/g, '_');
+  const cacheRef = db.doc(`admin_cache/analytics_v2_${key}`);
+  if (!d.forceRefresh) {
+    const cached = await cacheRef.get();
+    if (cached.exists && Date.now() - Number(cached.data()?.generatedAt || 0) < cacheSeconds * 1000) {
+      return { ...serialize(cached.data()), cacheHit: true };
+    }
+  }
+  const lo = FirestoreTimestamp.fromMillis(start);
+  const hi = FirestoreTimestamp.fromMillis(end);
+  const CAP = 1000;
+  let approximate = false;
+  const countQuery = async (q) => {
+    const snap = await q.limit(CAP).get();
+    if (snap.size >= CAP) approximate = true;
+    return snap.size;
+  };
+  let reqQuery = db.collection('blood_requests').where('createdAt', '>=', lo).where('createdAt', '<=', hi);
+  if (group) reqQuery = reqQuery.where('bloodGroup', '==', group);
+
+  const [reqSnap, donorSnap, verificationCount, reportCount, disputeSnap] = await Promise.all([
+    reqQuery.limit(CAP).get(),
+    db.collection('users').where('isDonor', '==', true).limit(CAP).get(),
+    countQuery(db.collection('verification_requests').where('status', '==', 'pending')),
+    countQuery(db.collection('misuse_reports').where('status', '==', 'pending')),
+    db.collection('misuse_reports').where('status', '==', 'pending').limit(CAP).get(),
+  ]);
+  if (reqSnap.size >= CAP || donorSnap.size >= CAP || disputeSnap.size >= CAP) approximate = true;
+
+  const statuses = ['pending', 'accepted', 'fulfilled', 'partially_fulfilled', 'cancelled', 'expired'];
+  const groups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+  const counts = Object.fromEntries(statuses.map((s) => [s, 0]));
+  const byBloodGroup = Object.fromEntries(groups.map((g) => [g, 0]));
+  counts.urgent = 0;
+  counts.pending_review = 0;
+  for (const doc of reqSnap.docs) {
+    const r = doc.data();
+    if (r.status in counts) counts[r.status]++;
+    if (r.bloodGroup in byBloodGroup) byBloodGroup[r.bloodGroup]++;
+    if (['urgent', 'critical', 'life_threatening'].includes(String(r.urgency || '').toLowerCase())) counts.urgent++;
+    if (r.reviewStatus === 'pending_review') counts.pending_review++;
+  }
+  counts.open = counts.pending + counts.accepted + counts.partially_fulfilled;
+
+  const activeDays = Number(env?.ACTIVE_DONOR_DAYS || 90);
+  const activeCutoff = Date.now() - activeDays * DAY_MS;
+  const nowMs = Date.now();
+  let available = 0;
+  let activeDonors = 0;
+  let verifiedDonors = 0;
+  for (const doc of donorSnap.docs) {
+    const u = doc.data();
+    if (u.isAvailable === true) {
+      available++;
+      if (millis(u.lastActiveAt) >= activeCutoff) activeDonors++;
+    }
+    if (u.profileVerified === true && millis(u.profileVerifiedUntil) > nowMs) verifiedDonors++;
+  }
+  const disputes = disputeSnap.docs.filter((doc) => typeof doc.data()?.targetDonationId === 'string' && doc.data().targetDonationId.length > 0).length;
+  const totalRequests = reqSnap.size;
+  const result = {
+    startMs: start,
+    endMs: end,
+    generatedAt: nowMs,
+    cacheSeconds,
+    cacheHit: false,
+    activeDonorDays: activeDays,
+    counts,
+    byBloodGroup,
+    donors: {
+      total: donorSnap.size,
+      available,
+      active: activeDonors,
+      verified: verifiedDonors,
+    },
+    responseRate: { numerator: 0, denominator: totalRequests },
+    fulfilmentRate: { numerator: counts.fulfilled + counts.partially_fulfilled, denominator: totalRequests },
+    timings: {
+      firstResponse: { sampleSize: 0, notEnoughData: true },
+      fulfilment: { sampleSize: 0, notEnoughData: true },
+    },
+    dailyRequests: [],
+    pendingVerifications: verificationCount,
+    openReports: reportCount,
+    openDonationDisputes: disputes,
+    approximate,
+  };
+  await cacheRef.set(result);
+  return result;
+}
+
+async function reviewEmergencyRequest(db, identity, data) {
+  const admin = await adminActor(db, identity);
+  const d = data || {};
+  if (!['approved', 'rejected', 'flagged', 'clarification'].includes(d.decision)
+      || typeof d.note !== 'string' || !d.note.trim() || d.note.length > 1000) {
+    fail('invalid-argument', 'Decision and note are required.');
+  }
+  const targetId = validateId(d.id, 'review identifier');
+  const collection = d.sos === true ? 'sosRequests' : 'blood_requests';
+  const ref = db.doc(`${collection}/${targetId}`);
+  const stamp = now();
+  await db.runTransaction(async (tx) => {
+    const targetSnap = await tx.get(ref);
+    const target = targetSnap.data();
+    if (!target) fail('not-found', 'Request unavailable.');
+    const rootRef = d.sos === true && target.requestId
+      ? db.doc(`blood_requests/${target.requestId}`)
+      : d.sos === true ? null : ref;
+    const root = rootRef ? (rootRef.path === ref.path ? target : (await tx.get(rootRef)).data()) : null;
+    if (d.sos === true && target.requestId && (!root || root.sosId !== targetId)) {
+      fail('failed-precondition', 'Linked request unavailable.');
+    }
+    const sosRef = d.sos !== true && root?.sosId ? db.doc(`sosRequests/${root.sosId}`) : null;
+    const linked = sosRef ? (await tx.get(sosRef)).data() : null;
+    if (sosRef && (!linked || linked.requestId !== ref.id)) {
+      fail('failed-precondition', 'Linked SOS unavailable.');
+    }
+    const commitments = assignments(root || {});
+    const release = d.decision === 'rejected' && root && OPEN_STATUSES.includes(root.status);
+    const ids = release ? Object.keys(commitments).filter((uid) => ASSIGNMENT_STATUSES.includes(commitments[uid]?.status)) : [];
+    const donors = await Promise.all(ids.map((uid) => tx.get(db.doc(`users/${uid}`))));
+    const review = {
+      reviewStatus: d.decision,
+      reviewerId: admin.uid,
+      reviewNote: d.note.trim(),
+      reviewedAt: stamp,
+    };
+    tx.update(ref, review);
+    if (rootRef && rootRef.path !== ref.path) tx.update(rootRef, review);
+    if (sosRef) tx.update(sosRef, review);
+    if (release) {
+      for (const donor of donors) {
+        commitments[donor.id] = { ...commitments[donor.id], status: 'released' };
+        if (donor.data()?.activeRequestId === rootRef.id) {
+          tx.update(donor.ref, { activeRequestId: FieldValue.delete() });
+        }
+      }
+      tx.update(rootRef, {
+        status: 'cancelled',
+        commitments,
+        acceptedDonorIds: [],
+        acceptedDonorId: FieldValue.delete(),
+        closedAt: stamp,
+      });
+    }
+    const closingSos = d.sos === true ? ref : sosRef;
+    if (d.decision === 'rejected' && closingSos) {
+      tx.update(closingSos, { status: 'cancelled', isResolved: true, resolvedAt: stamp });
+    }
+    tx.create(db.collection('audit_logs').doc(), {
+      action: `emergency_${d.decision}`,
+      actorId: admin.uid,
+      collection,
+      recordId: targetId,
+      createdAt: stamp,
+      note: d.note.trim(),
+    });
+    const recipient = target.requesterId || target.receiverId;
+    if (recipient) {
+      tx.set(db.doc(`notifications/emergency_${targetId}_${d.decision}`), {
+        userId: recipient,
+        type: 'request_review',
+        relatedId: targetId,
+        title: 'Request review updated',
+        body: 'Your emergency request review status changed. Open request tracking.',
+        isRead: false,
+        createdAt: stamp,
+      });
+    }
+  });
+  return { updated: true };
+}
+
+async function reviewVerification(db, env, identity, data) {
+  const admin = await adminActor(db, identity);
+  const d = data || {};
+  const userId = validateId(d.userId, 'user ID');
+  if (!['approved', 'rejected', 'more_info_needed'].includes(d.decision)
+      || typeof d.note !== 'string' || !d.note.trim() || d.note.length > 2000) {
+    fail('invalid-argument', 'Decision and review note are required.');
+  }
+  const expiryDays = Number(env?.VERIFIED_PROFILE_EXPIRY_DAYS || 365);
+  const ref = db.doc(`verification_requests/${userId}`);
+  const stamp = now();
+  const updates = {
+    status: d.decision,
+    reviewerId: admin.uid,
+    reviewNote: d.note.trim(),
+    reviewedAt: stamp,
+  };
+  if (d.decision === 'approved') {
+    updates.expiresAt = FirestoreTimestamp.fromMillis(Date.now() + expiryDays * DAY_MS);
+  }
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+    if (!existing.exists) fail('not-found', 'Verification request not found.');
+    tx.update(ref, updates);
+    tx.update(db.doc(`users/${userId}`), {
+      profileVerificationStatus: d.decision,
+      profileVerified: d.decision === 'approved',
+      profileVerifiedUntil: updates.expiresAt || null,
+    });
+    tx.create(db.collection('audit_logs').doc(), {
+      action: `verification_${d.decision}`,
+      actorId: admin.uid,
+      recordId: userId,
+      createdAt: stamp,
+      note: d.note.trim(),
+    });
+    tx.create(db.doc(`notifications/verification_${userId}_${stamp.toMillis()}`), {
+      userId,
+      type: 'verification_decision',
+      relatedId: userId,
+      title: 'Profile verification updated',
+      body: 'Your profile verification status was updated. Open the app for details.',
+      isRead: false,
+      createdAt: stamp,
+    });
+  });
+  return { updated: true };
+}
+
+function validateBannerPayload(d) {
+  const validText = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= max;
+  for (const locale of ['en', 'ur']) {
+    if (!validText(d[locale]?.title, 80) || !validText(d[locale]?.description, 240) || !validText(d[locale]?.button, 40)) {
+      fail('invalid-argument', 'Both languages need a title, description and button label.');
+    }
+  }
+  if (!['requests', 'profile', 'history'].includes(d.action)
+      || typeof d.active !== 'boolean'
+      || !Number.isInteger(d.priority) || d.priority < 0 || d.priority > 100) {
+    fail('invalid-argument', 'Invalid action, status or priority.');
+  }
+  if (!Number.isFinite(d.startAt) || !Number.isFinite(d.endAt) || d.endAt <= d.startAt) {
+    fail('invalid-argument', 'End date must be after the start date.');
+  }
+  if (d.imageUrl && (typeof d.imageUrl !== 'string' || d.imageUrl.length > 2048 || !/^https:\/\//.test(d.imageUrl))) {
+    fail('invalid-argument', 'Use an HTTPS image URL.');
+  }
+  return {
+    en: d.en,
+    ur: d.ur,
+    action: d.action,
+    active: d.active,
+    priority: d.priority,
+    startAt: d.startAt,
+    endAt: d.endAt,
+    imageUrl: d.imageUrl || '',
+    audience: 'donor',
+  };
+}
+
+async function manageAwarenessBanner(db, identity, data) {
+  const admin = await adminActor(db, identity);
+  const d = data || {};
+  if (d.id != null && (typeof d.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(d.id))) {
+    fail('invalid-argument', 'Invalid banner.');
+  }
+  const banner = validateBannerPayload(d);
+  const ref = d.id ? db.doc(`awareness_banners/${d.id}`) : db.collection('awareness_banners').doc();
+  const stamp = now();
+  await db.runTransaction(async (tx) => {
+    const previous = await tx.get(ref);
+    tx.set(ref, {
+      ...banner,
+      revision: (previous.data()?.revision || 0) + 1,
+      updatedAt: stamp,
+      updatedBy: admin.uid,
+    }, { merge: true });
+    tx.create(db.collection('audit_logs').doc(), {
+      actorId: admin.uid,
+      action: 'awareness_banner_saved',
+      targetId: ref.id,
+      createdAt: stamp,
+    });
+  });
+  return { id: ref.id };
+}
+
 export async function callWorkflow(name, identity, data, env) {
   const db = new FirestoreRestClient(env);
   switch (name) {
+    case 'adminAnalytics':
+      return adminAnalytics(db, env, identity, data);
+    case 'reviewEmergencyRequest':
+      return reviewEmergencyRequest(db, identity, data);
+    case 'reviewVerification':
+      return reviewVerification(db, env, identity, data);
+    case 'manageAwarenessBanner':
+      return manageAwarenessBanner(db, identity, data);
+    case 'participantRequests':
+      return participantRequests(db, identity, data);
+    case 'donorInvitations':
+      return donorInvitations(db, identity, data);
+    case 'donorAwarenessBanners':
+      return donorAwarenessBanners(db, identity);
+    case 'recordBannerEvent':
+      return recordBannerEvent(db, identity, data);
+    case 'submitReport':
+      return submitReport(db, identity, data);
+    case 'exportPage':
+      return exportPage(db, identity, data);
+    case 'adminAction':
+      return adminAction(db, identity, data);
+    case 'adminRequestAction':
+      return adminRequestAction(db, identity, data);
+    case 'inviteDonor':
+      return inviteDonor(db, env, identity, data);
+    case 'markDonorNotReady':
+      return markDonorNotReady(db, identity, data);
     case 'manageHospital':
       return manageHospital(db, identity, data);
     case 'suggestHospital':

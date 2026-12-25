@@ -1,3 +1,5 @@
+import 'user_model.dart';
+
 /// Notification model for push notifications and blood drive alerts
 class NotificationModel {
   final String id;
@@ -123,8 +125,8 @@ class BloodDriveModel {
       organizerName: json['organizerName'],
       organizerPhone: json['organizerPhone'],
       location: json['location'] ?? '',
-      latitude: json['latitude']?.toDouble() ?? 0.0,
-      longitude: json['longitude']?.toDouble() ?? 0.0,
+      latitude: UserModel.parseCoordinate(json['latitude']) ?? 0.0,
+      longitude: UserModel.parseCoordinate(json['longitude']) ?? 0.0,
       startDate: json['startDate']?.toDate() ?? DateTime.now(),
       endDate: json['endDate']?.toDate() ?? DateTime.now(),
       imageUrl: json['imageUrl'],

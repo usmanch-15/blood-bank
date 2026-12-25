@@ -2,6 +2,7 @@ import '../../utils/feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import '../../models/user_model.dart';
 import '../../services/workflow_service.dart';
 import '../requests/request_tracking_screen.dart';
 import '../../l10n/app_localizations.dart';
@@ -37,9 +38,22 @@ class _BloodRequestsMapScreenState extends State<BloodRequestsMapScreen> {
         if (more) 'cursor': _cursor,
       });
       final items =
-          (page['items'] as List)
+          (page['items'] as List? ?? const [])
+              .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
-              .where((e) => e['latitude'] is num && e['longitude'] is num)
+              .where((e) {
+                final lat = UserModel.parseCoordinate(e['latitude']);
+                final lng = UserModel.parseCoordinate(e['longitude']);
+                if (lat == null ||
+                    lng == null ||
+                    lat.abs() > 90 ||
+                    lng.abs() > 180) {
+                  return false;
+                }
+                e['latitude'] = lat;
+                e['longitude'] = lng;
+                return true;
+              })
               .toList();
       if (mounted) {
         setState(() {

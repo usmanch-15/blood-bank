@@ -664,10 +664,14 @@ class _AccountSecurityTile extends StatelessWidget {
           ),
           const Divider(height: 1),
           ListTile(
-            leading: const Icon(Icons.delete_forever, color: Colors.red),
+            enabled: false,
+            leading: const Icon(Icons.delete_forever, color: Colors.grey),
             title: const Text(
-              'Delete Account',
-              style: TextStyle(color: Colors.red),
+              'Delete Account (Unavailable)',
+              style: TextStyle(color: Colors.grey),
+            ),
+            subtitle: const Text(
+              'Requires Firebase Functions backend. Contact support to deactivate.',
             ),
             onTap: () => _confirmDelete(context),
           ),
@@ -738,47 +742,11 @@ class _AccountSecurityTile extends StatelessWidget {
   }
 
   void _confirmDelete(BuildContext context) {
-    showDialog(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('Delete Account?'),
-            content: const Text(
-              'This will permanently disable your account. This action cannot '
-              'be undone. Are you sure?',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () async {
-                  Navigator.pop(dialogContext);
-                  try {
-                    await settingsService.deleteAccount();
-                    if (context.mounted) {
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(builder: (_) => const LoginScreen()),
-                        (route) => false,
-                      );
-                    }
-                  } catch (e) {
-                    onSnack(
-                      'Could not delete account: please logout and login '
-                      'again, then retry. ($e)',
-                      isError: true,
-                    );
-                  }
-                },
-                child: const Text(
-                  'Delete',
-                  style: TextStyle(color: Colors.red),
-                ),
-              ),
-            ],
-          ),
+    onSnack(
+      'Permanent account deletion requires the Firebase Cloud Functions '
+      'backend (disabled on Spark plan). Please contact an administrator to '
+      'deactivate your account.',
+      isError: true,
     );
   }
 

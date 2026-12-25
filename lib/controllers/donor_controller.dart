@@ -3,7 +3,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../utils/validators.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart'; // ✅ NEW — confirmDonation Cloud Function
 import '../models/donor_model.dart';
 import '../models/donation_model.dart';
 import '../utils/date_utils.dart';
@@ -166,21 +165,12 @@ class DonorController extends ChangeNotifier {
     required String bloodGroup,
     String? requestId,
   }) async {
-    try {
-      final callable = WorkflowService.functions.httpsCallable(
-        'confirmDonation',
-      );
-      await callable.call({
-        'donorId': donorId,
-        'bloodGroup': bloodGroup,
-        if (requestId != null) 'requestId': requestId,
-      });
-      notifyListeners();
-    } on FirebaseFunctionsException catch (e) {
-      throw Exception(e.message ?? 'Failed to confirm donation');
-    } catch (e) {
-      throw Exception('Failed to confirm donation: $e');
-    }
+    await WorkflowService.call('confirmDonation', {
+      'donorId': donorId,
+      'bloodGroup': bloodGroup,
+      if (requestId != null) 'requestId': requestId,
+    });
+    notifyListeners();
   }
 
   /// ✅ NEW — lets a donor decline an incoming blood request from their
@@ -196,12 +186,6 @@ class DonorController extends ChangeNotifier {
     required String requestId,
   }) async {
     await WorkflowService.call('declineRequest', {'requestId': requestId});
-    await FirebaseFirestore.instance
-        .collection(AppConstants.usersCollection)
-        .doc(donorId)
-        .update({
-          'declinedRequestIds': FieldValue.arrayUnion([requestId]),
-        });
     notifyListeners();
   }
 }

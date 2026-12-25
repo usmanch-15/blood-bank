@@ -20,6 +20,12 @@ class _AdminWebUsersState extends State<AdminWebUsers>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _roleFilter = 'All';
+  static const int _pageSize = 50;
+  final Map<String, int> _statusLimits = {
+    'pending': _pageSize,
+    'approved': _pageSize,
+    'rejected': _pageSize,
+  };
 
   final List<String> _roles = ['All', 'donor', 'receiver', 'admin'];
 
@@ -300,8 +306,9 @@ class _AdminWebUsersState extends State<AdminWebUsers>
 
   // ── Main user table ──────────────────────────────────────────
   Widget _buildUserTable(String status) {
+    final limit = _statusLimits[status] ?? _pageSize;
     return StreamBuilder<List<UserModel>>(
-      stream: _firestoreService.getUsersByStatus(status),
+      stream: _firestoreService.getUsersByStatus(status, limit: limit),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
@@ -324,6 +331,8 @@ class _AdminWebUsersState extends State<AdminWebUsers>
           );
         }
 
+        final rawCount = snapshot.data?.length ?? 0;
+        final hasMore = rawCount >= limit;
         var users = snapshot.data ?? [];
 
         // Apply search filter
@@ -380,13 +389,28 @@ class _AdminWebUsersState extends State<AdminWebUsers>
               // Row count
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  '${users.length} user${users.length == 1 ? '' : 's'} found',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey.shade600,
-                    fontWeight: FontWeight.w500,
-                  ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '${users.length} user${users.length == 1 ? '' : 's'} shown',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.grey.shade600,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    if (hasMore)
+                      TextButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _statusLimits[status] = limit + _pageSize;
+                          });
+                        },
+                        icon: const Icon(Icons.expand_more, size: 18),
+                        label: const Text('Load more'),
+                      ),
+                  ],
                 ),
               ),
 
@@ -1044,51 +1068,13 @@ class _AdminWebUsersState extends State<AdminWebUsers>
                           },
                           child: const Text('Edit profile'),
                         ),
-                        TextButton(
-                          onPressed: () async {
-                            final confirmed = await showDialog<bool>(
-                              context: context,
-                              builder:
-                                  (ctx) => AlertDialog(
-                                    title: const Text(
-                                      'Delete account permanently?',
-                                    ),
-                                    content: Text(
-                                      'Delete ${user.name}, their login, records and uploaded files?',
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed:
-                                            () => Navigator.pop(ctx, false),
-                                        child: const Text('Cancel'),
-                                      ),
-                                      TextButton(
-                                        onPressed:
-                                            () => Navigator.pop(ctx, true),
-                                        child: const Text('Delete'),
-                                      ),
-                                    ],
-                                  ),
-                            );
-                            if (confirmed != true) return;
-                            try {
-                              await WorkflowService.functions
-                                  .httpsCallable('adminDeleteUser')
-                                  .call({'uid': user.uid});
-                              if (mounted) Navigator.pop(context);
-                            } catch (e) {
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Could not delete account: $e',
-                                    ),
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                          child: const Text('Delete account'),
+                        Tooltip(
+                          message:
+                              'Permanent deletion requires Firebase Cloud Functions (Blaze plan). Use Suspend/Reject instead.',
+                          child: const TextButton(
+                            onPressed: null,
+                            child: Text('Delete account (unavailable)'),
+                          ),
                         ),
                       ],
                     ),

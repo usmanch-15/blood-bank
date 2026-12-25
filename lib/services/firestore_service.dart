@@ -55,10 +55,11 @@ class FirestoreService {
   // page). Rather than making you create/deploy an index in the Firebase
   // console, we drop the server-side orderBy and sort the already-small
   // per-status admin list client-side instead — same result, zero setup.
-  Stream<List<UserModel>> getUsersByStatus(String status) {
+  Stream<List<UserModel>> getUsersByStatus(String status, {int limit = 50}) {
     return _firestore
         .collection(AppConstants.usersCollection)
         .where('status', isEqualTo: status)
+        .limit(limit)
         .snapshots()
         .map((snap) {
           final users =
