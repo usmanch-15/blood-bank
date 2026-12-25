@@ -78,8 +78,10 @@ const millis = (value) => value?.toMillis ? value.toMillis() : typeof value === 
 const isActive = (user) => user?.status === 'approved';
 export const isEligible = (donor, time = Date.now()) =>
   !donor?.lastDonationDate || time - millis(donor.lastDonationDate) >= ELIGIBILITY_MS;
+const normalizeBloodGroup = (value) =>
+  typeof value === 'string' ? value.trim().toUpperCase().replace(/\s+/g, '') : '';
 export const isCompatible = (donorGroup, recipientGroup) =>
-  (GROUPS[recipientGroup] || []).includes(donorGroup);
+  (GROUPS[normalizeBloodGroup(recipientGroup)] || []).includes(normalizeBloodGroup(donorGroup));
 const inPakistan = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
   && lat >= 23.5 && lat <= 37.1 && lng >= 60.8 && lng <= 77.9;
 
@@ -1091,7 +1093,7 @@ export async function matchingDonors(
         && Number.isFinite(donor.latitude) && Number.isFinite(donor.longitude);
       if (inPakistan(donor.latitude, donor.longitude) && complete
           && (!bloodGroup || isCompatible(donor.bloodGroup, bloodGroup))
-          && isEligible(donor) && donor.isEligible !== false
+          && isEligible(donor) && (donor.lastDonationDate != null || donor.isEligible !== false)
           && (!donor.activeRequestId || stale)
           && distanceKm(latitude, longitude, donor.latitude, donor.longitude) <= radius) {
         matches.push({
@@ -1602,8 +1604,11 @@ async function findDonors(db, identity, data) {
   validateCoordinates(data || {});
   const radius = radiusKm(data?.radiusKm);
   const resultLimit = Math.min(100, Number(data?.limit) || 100);
+  const bloodGroup = typeof data?.bloodGroup === 'string' && data.bloodGroup.trim()
+    ? data.bloodGroup.trim()
+    : null;
   const page = await matchingDonors(
-    db, data.latitude, data.longitude, data.bloodGroup || null, radius, resultLimit, data.cursor,
+    db, data.latitude, data.longitude, bloodGroup, radius, resultLimit, data.cursor,
   );
   const donors = page.matches
     .filter((entry) => entry.uid !== user.uid)

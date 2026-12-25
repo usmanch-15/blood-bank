@@ -3,8 +3,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../controllers/auth_controller.dart';
+import '../../services/settings_service.dart';
 import '../../services/workflow_service.dart';
 import '../../utils/feedback.dart';
+import '../../utils/location_helper.dart';
 import '../../widgets/dashboard_components.dart';
 import '../../widgets/donor_awareness.dart';
 import '../../widgets/premium_states.dart';
@@ -114,6 +116,45 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
   }
 
   void _requests([int tab = 0]) => _go(BloodRequestsHub(initialIndex: tab));
+  Future<void> _enableLocationSharing() async {
+    setState(() => _saving = true);
+    try {
+      await SettingsService().setLocationSharing(true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            dashboardText(
+              context,
+              'Location sharing enabled. You can now appear on nearby donor searches.',
+              'مقام کی اشتراک فعال ہو گئی۔ اب آپ قریبی عطیہ دہندگان کی تلاش میں نظر آ سکتے ہیں۔',
+            ),
+          ),
+        ),
+      );
+      _refresh();
+    } catch (e) {
+      if (!mounted) return;
+      if (e is LocationOutsidePakistan) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              dashboardText(
+                context,
+                'Location sharing currently supports locations inside Pakistan.',
+                'مقام کی اشتراک فی الحال صرف پاکستان کے اندر دستیاب ہے۔',
+              ),
+            ),
+          ),
+        );
+      } else {
+        AppFeedback.error(context, e);
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _availability(bool value) async {
     setState(() => _saving = true);
     try {
@@ -290,6 +331,50 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
                       value: user?.isAvailable ?? false,
                       onChanged: _saving || user == null ? null : _availability,
                     ),
+                    if (user != null &&
+                        user.isAvailable &&
+                        (!user.locationSharingEnabled ||
+                            user.latitude == null ||
+                            user.longitude == null))
+                      Container(
+                        margin: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: c.outline.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.location_off_outlined,
+                              color: c.primary,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                dashboardText(
+                                  context,
+                                  'Share your approximate location to appear on the nearby donor map.',
+                                  'قریبی عطیہ دہندگان کے نقشے پر نظر آنے کے لیے اپنا تقریبی مقام شیئر کریں۔',
+                                ),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            TextButton(
+                              onPressed:
+                                  _saving ? null : _enableLocationSharing,
+                              child: Text(
+                                dashboardText(context, 'Enable', 'فعال کریں'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     const Divider(height: 24),
                     Row(
                       children: [

@@ -221,8 +221,10 @@ test('matching uses 90-day eligibility, blood compatibility, and Haversine dista
 
   const donors = [
     { id: 'eligible', data: () => ({ name: 'Eligible Donor', bloodGroup: 'O-', latitude: 30, longitude: 72, isAvailable: true, status: 'approved', isEligible: true }) },
+    { id: 'cooldown-complete', data: () => ({ name: 'Returning Donor', bloodGroup: ' o+ ', latitude: 30, longitude: 72, isAvailable: true, status: 'approved', isEligible: false, lastDonationDate: FirestoreTimestamp.fromMillis(Date.now() - 91 * 86_400_000) }) },
     { id: 'blocked-by-range', data: () => ({ name: 'Far Donor', bloodGroup: 'O-', latitude: 30, longitude: 73, isAvailable: true, status: 'approved' }) },
     { id: 'ineligible', data: () => ({ name: 'Recent Donor', bloodGroup: 'O-', latitude: 30, longitude: 72, isAvailable: true, status: 'approved', lastDonationDate: FirestoreTimestamp.fromMillis(Date.now() - 1) }) },
+    { id: 'manual-ineligible', data: () => ({ name: 'Manual Flag Donor', bloodGroup: 'O-', latitude: 30, longitude: 72, isAvailable: true, status: 'approved', isEligible: false, lastDonationDate: null }) },
   ];
   const query = {
     where() { return this; },
@@ -231,7 +233,7 @@ test('matching uses 90-day eligibility, blood compatibility, and Haversine dista
     async get() { return { docs: donors, size: donors.length }; },
   };
   const result = await matchingDonors({ collection: () => query }, 30, 72, 'AB+', 15, 10);
-  assert.deepEqual(result.matches.map((donor) => donor.uid), ['eligible']);
+  assert.deepEqual(result.matches.map((donor) => donor.uid), ['eligible', 'cooldown-complete']);
 });
 
 test('request validation requires hospital name and address and preserves the current request policy', () => {

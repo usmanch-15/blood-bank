@@ -22,6 +22,7 @@ class UserModel {
   final bool isReceiver;
 
   final bool isAvailable;
+  final bool locationSharingEnabled;
 
   final DateTime? nextEligibleDate;
 
@@ -48,10 +49,24 @@ class UserModel {
     this.isDonor = false,
     this.isReceiver = false,
     this.isAvailable = true,
+    this.locationSharingEnabled = false,
     this.nextEligibleDate,
     this.phoneVerified = false,
     this.lastLoginAt,
   });
+
+  /// Safely parses Firestore/JSON numeric coordinates without throwing on
+  /// null, string, NaN, or infinite values.
+  static double? parseCoordinate(dynamic value) {
+    double? parsed;
+    if (value is num) {
+      parsed = value.toDouble();
+    } else if (value is String) {
+      parsed = double.tryParse(value.trim());
+    }
+    if (parsed == null || !parsed.isFinite) return null;
+    return parsed;
+  }
 
   factory UserModel.fromFirestore(Map<String, dynamic> json, String uid) {
     return UserModel(
@@ -62,8 +77,8 @@ class UserModel {
       role: json['role'] ?? 'donor',
       bloodGroup: json['bloodGroup'],
       location: json['location'],
-      latitude: json['latitude']?.toDouble(),
-      longitude: json['longitude']?.toDouble(),
+      latitude: parseCoordinate(json['latitude']),
+      longitude: parseCoordinate(json['longitude']),
       profileImageUrl: json['profileImageUrl'],
       rewardPoints: json['rewardPoints'] ?? 0,
       createdAt: json['createdAt']?.toDate() ?? DateTime.now(),
@@ -73,6 +88,7 @@ class UserModel {
       isDonor: json['isDonor'] ?? (json['role'] == 'donor'),
       isReceiver: json['isReceiver'] ?? (json['role'] == 'receiver'),
       isAvailable: json['isAvailable'] ?? true,
+      locationSharingEnabled: json['locationSharingEnabled'] == true,
       nextEligibleDate: (json['nextEligibleDate'] as Timestamp?)?.toDate(),
       phoneVerified: json['phoneVerified'] ?? false,
       lastLoginAt: (json['lastLoginAt'] as Timestamp?)?.toDate(),
@@ -127,6 +143,7 @@ class UserModel {
     bool? isDonor,
     bool? isReceiver,
     bool? isAvailable,
+    bool? locationSharingEnabled,
     DateTime? nextEligibleDate,
     bool? phoneVerified,
     DateTime? lastLoginAt,
@@ -150,6 +167,8 @@ class UserModel {
       isDonor: isDonor ?? this.isDonor,
       isReceiver: isReceiver ?? this.isReceiver,
       isAvailable: isAvailable ?? this.isAvailable,
+      locationSharingEnabled:
+          locationSharingEnabled ?? this.locationSharingEnabled,
       nextEligibleDate: nextEligibleDate ?? this.nextEligibleDate,
       phoneVerified: phoneVerified ?? this.phoneVerified,
       lastLoginAt: lastLoginAt ?? this.lastLoginAt,

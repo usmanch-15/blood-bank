@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../controllers/donor_controller.dart';
 import '../../services/geo_location_service.dart';
+import '../../services/settings_service.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -635,7 +636,38 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
       final data =
           (await FirebaseFirestore.instance.doc('users/$uid').get()).data();
       if (data?['locationSharingEnabled'] != true) {
-        throw StateError('Enable location sharing in Settings first.');
+        if (!mounted) return;
+        final enable = await showDialog<bool>(
+          context: context,
+          builder:
+              (ctx) => AlertDialog(
+                title: const Text('Enable location sharing?'),
+                content: const Text(
+                  'Your approximate location is used only so nearby receivers '
+                  'can find compatible donors on the map.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Enable & update'),
+                  ),
+                ],
+              ),
+        );
+        if (enable != true || !mounted) return;
+        await SettingsService().setLocationSharing(true);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Location sharing enabled and location updated.'),
+            ),
+          );
+        }
+        return;
       }
       final position = await GeoLocationService().getCurrentLocation();
       if (!mounted) return;
@@ -656,7 +688,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
           content: Text(
             e is LocationOutsidePakistan
                 ? AppLocalizations.of(context).locationInsidePakistan
-                : e.toString(),
+                : AppFeedback.message(e),
           ),
           action: SnackBarAction(
             label: 'App settings',

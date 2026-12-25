@@ -50,21 +50,45 @@ class GeoLocationService {
     double maxRadiusKm = 5,
     String? cursor,
   }) async {
+    final normalizedGroup = bloodGroup?.trim();
     final result = await WorkflowService.call('findDonors', {
       'latitude': receiverLat,
       'longitude': receiverLng,
-      'bloodGroup': bloodGroup,
+      'bloodGroup':
+          (normalizedGroup == null || normalizedGroup.isEmpty)
+              ? null
+              : normalizedGroup,
       'radiusKm': maxRadiusKm,
       if (cursor != null) 'cursor': cursor,
     });
-    final donors =
-        (result['donors'] as List).map((raw) {
-          final d = Map<String, dynamic>.from(raw);
-          return DonorWithDistance(
-            donor: DonorModel.fromFirestore(d, d['uid']),
-            distanceKm: (d['distanceKm'] as num).toDouble(),
-          );
-        }).toList();
+    final rawDonors = result['donors'];
+    final donors = <DonorWithDistance>[];
+    if (rawDonors is List) {
+      for (final raw in rawDonors) {
+        if (raw is! Map) continue;
+        final d = Map<String, dynamic>.from(raw);
+        final uid = d['uid']?.toString().trim();
+        final rawDistance = d['distanceKm'];
+        final distanceKm =
+            rawDistance is num
+                ? rawDistance.toDouble()
+                : rawDistance is String
+                ? double.tryParse(rawDistance.trim())
+                : null;
+        if (uid == null ||
+            uid.isEmpty ||
+            distanceKm == null ||
+            !distanceKm.isFinite) {
+          continue;
+        }
+        donors.add(
+          DonorWithDistance(
+            donor: DonorModel.fromFirestore(d, uid),
+            distanceKm: distanceKm,
+          ),
+        );
+      }
+    }
     return DonorSearchPage(
       donors: donors,
       cursor: result['cursor']?.toString(),

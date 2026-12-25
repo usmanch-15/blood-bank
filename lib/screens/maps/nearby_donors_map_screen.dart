@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import '../../models/user_model.dart';
 import '../../services/geo_location_service.dart';
 import '../../services/workflow_service.dart';
 import '../../widgets/report_misuse_button.dart';
@@ -38,20 +39,37 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
   final _map = MapController();
   static const _radii = [5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0];
 
+  bool _hasValidCoordinates(DonorWithDistance d) {
+    final lat = d.donor.latitude;
+    final lng = d.donor.longitude;
+    return lat != null &&
+        lng != null &&
+        lat.isFinite &&
+        lng.isFinite &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180;
+  }
+
   void _fitRange() {
     if (_center == null || _list || _loading) return;
-    const distance = Distance();
-    _map.fitCamera(
-      CameraFit.bounds(
-        bounds: LatLngBounds.fromPoints([
-          distance.offset(_center!, _radius * 1000, 0),
-          distance.offset(_center!, _radius * 1000, 90),
-          distance.offset(_center!, _radius * 1000, 180),
-          distance.offset(_center!, _radius * 1000, 270),
-        ]),
-        padding: const EdgeInsets.all(24),
-      ),
-    );
+    try {
+      const distance = Distance();
+      _map.fitCamera(
+        CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints([
+            distance.offset(_center!, _radius * 1000, 0),
+            distance.offset(_center!, _radius * 1000, 90),
+            distance.offset(_center!, _radius * 1000, 180),
+            distance.offset(_center!, _radius * 1000, 270),
+          ]),
+          padding: const EdgeInsets.all(24),
+        ),
+      );
+    } catch (_) {
+      // Map camera controller may not be ready or bounds may be degenerate.
+    }
   }
 
   @override
@@ -94,17 +112,19 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
       LatLng center;
       if (widget.requestId != null) {
         final r = await WorkflowService.request(widget.requestId!);
-        if (r['latitude'] == null) {
+        final lat = UserModel.parseCoordinate(r['latitude']);
+        final lng = UserModel.parseCoordinate(r['longitude']);
+        if (lat == null || lng == null) {
           throw StateError(
-            'The meeting point is private. Open request tracking after acceptance.',
+            'The meeting point is private or missing. Open request tracking after acceptance.',
           );
         }
-        center = LatLng(
-          (r['latitude'] as num).toDouble(),
-          (r['longitude'] as num).toDouble(),
-        );
+        center = LatLng(lat, lng);
       } else {
         final p = await GeoLocationService().getCurrentLocation();
+        if (!p.latitude.isFinite || !p.longitude.isFinite) {
+          throw StateError('Unable to determine a valid device location.');
+        }
         center = LatLng(p.latitude, p.longitude);
       }
       final page = await GeoLocationService().findCompatibleDonorsPage(
@@ -263,6 +283,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                   d.donor.name.toLowerCase().contains(_search.toLowerCase()),
             )
             .toList();
+    final mapMarkers = visible.where(_hasValidCoordinates).toList();
     return Scaffold(
       appBar: AppBar(
         title: Text(AppLocalizations.of(context).findNearbyDonors),
@@ -326,11 +347,31 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                               _load();
                             },
                           ),
+                        if (widget.bloodGroup != null &&
+                            widget.bloodGroup!.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6, bottom: 2),
+                            child: Text(
+                              AppLocalizations.of(
+                                context,
+                              ).compatibleWith(widget.bloodGroup!.trim()),
+                              style: Theme.of(context).textTheme.labelMedium,
+                            ),
+                          ),
                         Text(
                           AppLocalizations.of(
                             context,
                           ).donorCountWithin(visible.length, _radius.round()),
                         ),
+                        if (visible.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              'Only available, eligible donors who enabled location sharing in Pakistan appear here.',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
                         Text(
                           AppLocalizations.of(context).matchingMedicalNote,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -398,6 +439,8 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                                   ),
                               ],
                             )
+                            : _center == null
+                            ? const Center(child: Text('Location unavailable.'))
                             : FlutterMap(
                               mapController: _map,
                               options: MapOptions(
@@ -431,22 +474,28 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                                   markers: [
                                     Marker(
                                       point: _center!,
+                                      width: 40,
+                                      height: 40,
                                       child: const Icon(
                                         Icons.local_hospital,
                                         color: Colors.red,
+                                        size: 32,
                                       ),
                                     ),
-                                    ...visible.map(
+                                    ...mapMarkers.map(
                                       (d) => Marker(
                                         point: LatLng(
                                           d.donor.latitude!,
                                           d.donor.longitude!,
                                         ),
+                                        width: 48,
+                                        height: 48,
                                         child: IconButton(
                                           tooltip: d.donor.name,
                                           icon: const Icon(
                                             Icons.person_pin_circle,
                                             color: Colors.red,
+                                            size: 32,
                                           ),
                                           onPressed:
                                               () => showModalBottomSheet(
