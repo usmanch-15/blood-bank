@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/workflow_service.dart';
+import '../../utils/feedback.dart';
 
 class ChatScreen extends StatefulWidget {
   final String conversationId;
@@ -23,18 +24,22 @@ class _ChatScreenState extends State<ChatScreen> {
   CollectionReference<Map<String, dynamic>> get _messages => FirebaseFirestore
       .instance
       .collection('conversations/${widget.conversationId}/messages');
-  Future<bool> _call(String name, Map<String, dynamic> data) async {
+  Future<bool> _call(
+    String name,
+    Map<String, dynamic> data, {
+    bool silent = false,
+  }) async {
     try {
       await WorkflowService.call(name, {
         'conversationId': widget.conversationId,
         ...data,
       });
       return true;
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context).operationFailed)),
-        );
+    } catch (e) {
+      if (mounted && !silent) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(AppFeedback.message(e))));
       }
       return false;
     }
@@ -74,7 +79,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _blocked = _blockedByMe || _blockedByOther;
       });
     }
-    await _call('markConversationRead', {});
+    await _call('markConversationRead', {}, silent: true);
   }
 
   @override
@@ -107,20 +112,16 @@ class _ChatScreenState extends State<ChatScreen> {
           conversationId: widget.conversationId,
           messageId: message.id,
         );
-      } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(AppLocalizations.of(context).operationFailed),
-            ),
-          );
-        }
+      } catch (e) {
+        // Message is already saved in Firestore; notification failure should
+        // not block the sender.
+        debugPrint('Chat notification failed: $e');
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context).operationFailed)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(AppFeedback.message(e))));
       }
     } finally {
       if (mounted) {

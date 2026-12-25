@@ -262,51 +262,53 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                       'Hospital address: ${hospitalAddress.isEmpty ? 'Not provided' : hospitalAddress}',
                     ),
                   ],
+                  if (!owner && assigned && mine?['status'] != 'withdrawn') ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed:
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder:
+                                      (_) => VoiceCallScreen(
+                                        requestId: widget.requestId,
+                                        calleeId: d['requesterId'] as String,
+                                      ),
+                                ),
+                              ),
+                          icon: const Icon(Icons.phone_in_talk),
+                          label: Text(AppLocalizations.of(context).callInApp),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed:
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder:
+                                      (_) => ChatScreen(
+                                        conversationId:
+                                            '${widget.requestId}_${FirebaseAuth.instance.currentUser?.uid}',
+                                        title:
+                                            d['requesterName']?.toString() ??
+                                            'Private chat',
+                                      ),
+                                ),
+                              ),
+                          icon: const Icon(Icons.chat_bubble_outline),
+                          label: Text(AppLocalizations.of(context).chat),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (d['canViewPrivate'] == true) ...[
                     if ((d['patientName'] ?? '').toString().isNotEmpty)
                       Text('Patient: ${d['patientName']}'),
                     if ((d['reason'] ?? '').toString().isNotEmpty)
                       Text('Notes: ${d['reason']}'),
-                    if (!owner)
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed:
-                                () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder:
-                                        (_) => VoiceCallScreen(
-                                          requestId: widget.requestId,
-                                          calleeId: d['requesterId'] as String,
-                                        ),
-                                  ),
-                                ),
-                            icon: const Icon(Icons.phone_in_talk),
-                            label: Text(AppLocalizations.of(context).callInApp),
-                          ),
-                        ],
-                      ),
-                    if (!owner && assigned && mine?['status'] != 'withdrawn')
-                      TextButton.icon(
-                        onPressed:
-                            () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder:
-                                    (_) => ChatScreen(
-                                      conversationId:
-                                          '${widget.requestId}_${FirebaseAuth.instance.currentUser?.uid}',
-                                      title:
-                                          d['requesterName']?.toString() ??
-                                          'Private chat',
-                                    ),
-                              ),
-                            ),
-                        icon: const Icon(Icons.chat_bubble_outline),
-                        label: Text(AppLocalizations.of(context).chat),
-                      ),
                     if (d['latitude'] != null && d['longitude'] != null)
                       OutlinedButton.icon(
                         onPressed: () async {

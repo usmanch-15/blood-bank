@@ -12,7 +12,7 @@ class WorkflowService {
   );
   static const cloudflareStage2Enabled = bool.fromEnvironment(
     'CLOUDFLARE_STAGE2_ENABLED',
-    defaultValue: false,
+    defaultValue: true,
   );
   static const cloudflareStage3Enabled = bool.fromEnvironment(
     'CLOUDFLARE_STAGE3_ENABLED',
@@ -20,7 +20,7 @@ class WorkflowService {
   );
   static const cloudflareVoiceCallsEnabled = bool.fromEnvironment(
     'CLOUDFLARE_VOICE_CALLS_ENABLED',
-    defaultValue: false,
+    defaultValue: true,
   );
   static const _stage1Workflows = {
     'createBloodRequest',
