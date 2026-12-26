@@ -273,24 +273,28 @@ class OpportunityCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color:
-                      urgent
-                          ? c.errorContainer
-                          : c.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-                ),
-                child: Text(
-                  urgencyLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: urgent ? c.onErrorContainer : c.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color:
+                        urgent
+                            ? c.errorContainer
+                            : c.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                  ),
+                  child: Text(
+                    urgencyLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: urgent ? c.onErrorContainer : c.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -326,13 +330,15 @@ class OpportunityCard extends StatelessWidget {
                     color: c.onSurfaceVariant,
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    dashboardText(
-                      context,
-                      '$units unit(s) remaining',
-                      '$units یونٹ باقی',
+                  Flexible(
+                    child: Text(
+                      dashboardText(
+                        context,
+                        '$units unit(s) remaining',
+                        '$units یونٹ باقی',
+                      ),
+                      style: TextStyle(color: c.onSurfaceVariant),
                     ),
-                    style: TextStyle(color: c.onSurfaceVariant),
                   ),
                 ],
               ),
@@ -346,13 +352,15 @@ class OpportunityCard extends StatelessWidget {
                       color: c.onSurfaceVariant,
                     ),
                     const SizedBox(width: 4),
-                    Text(
-                      dashboardText(
-                        context,
-                        'Approx. ${distance.toStringAsFixed(0)} km',
-                        'تقریباً ${distance.toStringAsFixed(0)} کلومیٹر',
+                    Flexible(
+                      child: Text(
+                        dashboardText(
+                          context,
+                          'Approx. ${distance.toStringAsFixed(0)} km',
+                          'تقریباً ${distance.toStringAsFixed(0)} کلومیٹر',
+                        ),
+                        style: TextStyle(color: c.onSurfaceVariant),
                       ),
-                      style: TextStyle(color: c.onSurfaceVariant),
                     ),
                   ],
                 ),
