@@ -1,11 +1,12 @@
-import 'dart:math';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+
+import '../constants/app_colors.dart';
+import '../constants/app_spacing.dart';
 import '../services/auth_service.dart';
 import '../services/push_navigation_service.dart';
 import '../utils/account_policy.dart';
-import '../constants/app_spacing.dart'; // ✅ light-touch polish
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -16,16 +17,9 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _rotateAnimation;
-  late Animation<double> _floatAnimation;
-  late Animation<Color?> _colorAnimation;
-  late Animation<double> _particleAnimation;
-
-  final List<Particle> _particles = [];
-  final Random _random = Random();
+  late final AnimationController _controller;
+  late final Animation<double> _fadeAnimation;
+  late final Animation<double> _scaleAnimation;
 
   @override
   void initState() {
@@ -35,678 +29,150 @@ class _SplashScreenState extends State<SplashScreen>
       const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: Color(0xFF8B0000),
+        systemNavigationBarColor: AppColors.primaryDarkRed,
+        systemNavigationBarIconBrightness: Brightness.light,
       ),
     );
 
-    _initializeParticles();
-
-    _animationController = AnimationController(
+    _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2500),
+      duration: const Duration(milliseconds: 700),
     );
 
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: const Interval(0.0, 0.6, curve: Curves.easeInOutCubic),
-      ),
+    _fadeAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
     );
 
-    _scaleAnimation = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 0.0, end: 1.2),
-        weight: 1.0,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.2, end: 1.0),
-        weight: 1.0,
-      ),
-    ]).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
+    _scaleAnimation = Tween<double>(begin: 0.92, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
     );
 
-    _rotateAnimation = Tween<double>(begin: 0.0, end: 2 * pi).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: const Interval(0.0, 1.0, curve: Curves.linear),
-      ),
-    );
+    _controller.forward();
+    _bootstrap();
+  }
 
-    _floatAnimation = Tween<double>(begin: 0.0, end: 20.0).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: const Interval(0.0, 1.0, curve: Curves.easeInOut),
-      ),
-    );
+  Future<void> _bootstrap() async {
+    await Future.delayed(const Duration(milliseconds: 1400));
+    if (!mounted) return;
 
-    _colorAnimation = ColorTween(
-      begin: const Color(0xFF8B0000),
-      end: const Color(0xFFFF0000),
-    ).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: const Interval(0.0, 1.0, curve: Curves.easeInOut),
-      ),
-    );
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      Navigator.pushReplacementNamed(context, '/login');
+      return;
+    }
 
-    _particleAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
-    );
-
-    _animationController.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _animationController.repeat(reverse: true);
-      }
-    });
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _animationController.forward();
-      }
-    });
-
-    // ✅ FIXED: Firebase auth check
-    Future.delayed(const Duration(seconds: 3), () async {
+    try {
+      final data = await AuthService().initializeSession();
       if (!mounted) return;
-
-      final user = FirebaseAuth.instance.currentUser;
-
-      if (user != null) {
-        try {
-          final data = await AuthService().initializeSession();
-          if (!mounted) return;
-          Navigator.pushReplacementNamed(context, AccountPolicy.route(data));
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => PushNavigationService.instance.sessionLanded(),
-          );
-        } catch (e) {
-          if (mounted) {
-            Navigator.pushReplacementNamed(context, '/login');
-          }
-        }
-      } else {
+      Navigator.pushReplacementNamed(context, AccountPolicy.route(data));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => PushNavigationService.instance.sessionLanded(),
+      );
+    } catch (_) {
+      if (mounted) {
         Navigator.pushReplacementNamed(context, '/login');
       }
-    });
-  }
-
-  void _initializeParticles() {
-    for (int i = 0; i < 50; i++) {
-      _particles.add(
-        Particle(
-          x: _random.nextDouble(),
-          y: _random.nextDouble(),
-          speed: 0.3 + _random.nextDouble() * 0.7,
-          size: 2 + _random.nextDouble() * 6,
-          opacity: 0.1 + _random.nextDouble() * 0.4,
-        ),
-      );
-    }
-  }
-
-  void _updateParticles() {
-    for (final particle in _particles) {
-      particle.y -= 0.005 * particle.speed;
-      if (particle.y < -0.1) {
-        particle.y = 1.1;
-        particle.x = _random.nextDouble();
-      }
-      particle.x += sin(particle.y * pi) * 0.003;
     }
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final screenSize = MediaQuery.of(context).size;
-
     return Scaffold(
-      body: AnimatedBuilder(
-        animation: Listenable.merge([
-          _animationController,
-          _fadeAnimation,
-          _scaleAnimation,
-          _rotateAnimation,
-          _floatAnimation,
-          _colorAnimation,
-          _particleAnimation,
-        ]),
-        builder: (context, child) {
-          _updateParticles();
-
-          return Container(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment.topCenter,
-                radius: 1.5,
-                colors: [
-                  _colorAnimation.value ?? const Color(0xFF8B0000),
-                  const Color(0xFF8B0000),
-                  const Color(0xFF5A0000),
-                ],
-                stops: const [0.0, 0.7, 1.0],
+      backgroundColor: AppColors.primaryDarkRed,
+      body: Container(
+        width: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              AppColors.primaryDarkRed,
+              AppColors.primaryRedDeep,
+              Color(0xFF5A0000),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: FadeTransition(
+            opacity: _fadeAnimation,
+            child: ScaleTransition(
+              scale: _scaleAnimation,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                child: Column(
+                  children: [
+                    const Spacer(flex: 2),
+                    Container(
+                      width: 136,
+                      height: 136,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(32),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            blurRadius: 28,
+                            offset: const Offset(0, 12),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: Image.asset(
+                          'assets/icons/app_icon.png',
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
+                    const Text(
+                      'Smart Blood Bank',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Donate Blood, Save Lives',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                    const Spacer(flex: 2),
+                    SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          Colors.white.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xxl),
+                  ],
+                ),
               ),
             ),
-            child: Stack(
-              children: [
-                for (final particle in _particles)
-                  Positioned(
-                    left: particle.x * screenSize.width,
-                    top: particle.y * screenSize.height,
-                    child: Opacity(
-                      opacity: particle.opacity,
-                      child: Transform.translate(
-                        offset: Offset(
-                          0,
-                          sin(
-                                (_particleAnimation.value + particle.x) *
-                                    pi *
-                                    2,
-                              ) *
-                              10,
-                        ),
-                        child: Container(
-                          width: particle.size,
-                          height: particle.size,
-                          decoration: BoxDecoration(
-                            color: Colors.red[100],
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.redAccent.withValues(alpha: 0.5),
-                                blurRadius: particle.size,
-                                spreadRadius: particle.size / 2,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                Positioned(
-                  top: -screenSize.height * 0.3,
-                  right: -screenSize.width * 0.3,
-                  child: Transform.rotate(
-                    angle: _rotateAnimation.value,
-                    child: Container(
-                      width: screenSize.width * 0.8,
-                      height: screenSize.width * 0.8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          colors: [
-                            Colors.redAccent.withValues(alpha: 0.3),
-                            Colors.red.withValues(alpha: 0.1),
-                            Colors.transparent,
-                          ],
-                          stops: const [0.1, 0.5, 1.0],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-                Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Transform.translate(
-                        offset: Offset(0, -_floatAnimation.value),
-                        child: Transform.scale(
-                          scale: _scaleAnimation.value.clamp(0.0, 2.0),
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Container(
-                                width: 180,
-                                height: 180,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: RadialGradient(
-                                    colors: [
-                                      Colors.white.withValues(alpha: 0.8),
-                                      Colors.white.withValues(alpha: 0.1),
-                                      Colors.transparent,
-                                    ],
-                                    stops: const [0.1, 0.5, 1.0],
-                                  ),
-                                ),
-                              ),
-                              Container(
-                                width: 160,
-                                height: 160,
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [Colors.white, Colors.red[50]!],
-                                  ),
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.red[900]!.withValues(
-                                        alpha: 0.6,
-                                      ),
-                                      blurRadius: 40,
-                                      spreadRadius: 10,
-                                      offset: const Offset(0, 20),
-                                    ),
-                                    BoxShadow(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                      blurRadius: 20,
-                                      spreadRadius: -10,
-                                      offset: const Offset(-10, -10),
-                                    ),
-                                  ],
-                                ),
-                                child: Center(
-                                  child: ShaderMask(
-                                    shaderCallback: (bounds) {
-                                      return const LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [
-                                          Color(0xFF8B0000),
-                                          Color(0xFFFF0000),
-                                          Color(0xFFFF4444),
-                                        ],
-                                        stops: [0.2, 0.5, 0.8],
-                                      ).createShader(bounds);
-                                    },
-                                    child: const Icon(
-                                      Icons.favorite,
-                                      size: 100,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              ...List.generate(8, (index) {
-                                final angle = (index / 8) * 2 * pi;
-                                final radius = 100;
-                                final animValue =
-                                    _animationController.value % 1.0;
-                                final x =
-                                    radius * cos(angle + animValue * pi / 2);
-                                final y =
-                                    radius * sin(angle + animValue * pi / 2);
-
-                                return Positioned(
-                                  left: 80 + x,
-                                  top: 80 + y,
-                                  child: Transform.scale(
-                                    scale: (0.5 +
-                                            0.5 *
-                                                sin(
-                                                  (animValue + index / 8) *
-                                                      pi *
-                                                      2,
-                                                ))
-                                        .clamp(0.0, 1.5),
-                                    child: Container(
-                                      width: 16,
-                                      height: 24,
-                                      decoration: const BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Color(0xFFFF0000),
-                                            Color(0xFF8B0000),
-                                          ],
-                                          begin: Alignment.topCenter,
-                                          end: Alignment.bottomCenter,
-                                        ),
-                                        borderRadius: BorderRadius.vertical(
-                                          top: Radius.circular(8),
-                                          bottom: Radius.circular(16),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 50),
-
-                      FadeTransition(
-                        opacity: _fadeAnimation,
-                        child: Column(
-                          children: [
-                            ShaderMask(
-                              shaderCallback: (bounds) {
-                                return LinearGradient(
-                                  colors: [Colors.white, Colors.red[100]!],
-                                  stops: const [0.3, 1.0],
-                                ).createShader(bounds);
-                              },
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  'BLOOD HERO',
-                                  style: TextStyle(
-                                    fontSize: 48,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 2.5,
-                                    height: 1,
-                                    shadows: [
-                                      Shadow(
-                                        color: Colors.red[900]!.withValues(
-                                          alpha: 0.5,
-                                        ),
-                                        blurRadius: 20,
-                                        offset: const Offset(0, 5),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            SizedBox(
-                              height: 20,
-                              child: Stack(
-                                children: [
-                                  Text(
-                                    'LIFE SAVING NETWORK',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 5,
-                                      color: Colors.white.withValues(
-                                        alpha: 0.8,
-                                      ),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    bottom: 0,
-                                    left: 0,
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 500,
-                                      ),
-                                      width:
-                                          200 *
-                                          (_animationController.value *
-                                              1.5 %
-                                              1),
-                                      height: 2,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Colors.white,
-                                            Colors.transparent,
-                                          ],
-                                        ),
-                                        borderRadius: BorderRadius.circular(1),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 60),
-
-                      SizedBox(
-                        width: 200,
-                        child: Column(
-                          children: [
-                            Stack(
-                              children: [
-                                Container(
-                                  height: 4,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
-                                ),
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 100),
-                                  height: 4,
-                                  width:
-                                      200 * (_animationController.value % 1.0),
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [Colors.white, Colors.red[100]!],
-                                    ),
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: AppSpacing.lg),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'INITIALIZING SYSTEM',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 2,
-                                    color: Colors.white.withValues(alpha: 0.9),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                ...List.generate(3, (index) {
-                                  final dotOpacity =
-                                      (_animationController.value * 3 % 1) >
-                                              index / 3
-                                          ? 1.0
-                                          : 0.3;
-                                  return Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 2,
-                                    ),
-                                    child: Opacity(
-                                      opacity: dotOpacity,
-                                      child: Container(
-                                        width: 6,
-                                        height: 6,
-                                        decoration: const BoxDecoration(
-                                          color: Colors.white,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 40),
-
-                      FadeTransition(
-                        opacity: _fadeAnimation,
-                        child: Wrap(
-                          alignment: WrapAlignment.center,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 30,
-                          runSpacing: 12,
-                          children: [
-                            _buildStatCounter('DONATE', 'Blood'),
-                            _buildStatCounter('CONNECT', 'Donors'),
-                            _buildStatCounter('REQUEST', 'Help'),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: Transform.translate(
-                    offset: Offset(
-                      0,
-                      sin((_animationController.value % 1.0) * pi * 2) * 10,
-                    ),
-                    child: Container(
-                      height: 80,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.white.withValues(alpha: 0.1),
-                          ],
-                        ),
-                      ),
-                      child: CustomPaint(
-                        painter: _WavePainter(
-                          animationValue: _animationController.value % 1.0,
-                        ),
-                        size: Size(screenSize.width, 80),
-                      ),
-                    ),
-                  ),
-                ),
-
-                Positioned(
-                  top: 60,
-                  right: 30,
-                  child: FadeTransition(
-                    opacity: _fadeAnimation,
-                    child: Transform.rotate(
-                      angle: pi / 4,
-                      child: Container(
-                        width: 80,
-                        height: 80,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Colors.redAccent, Colors.red[900]!],
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.redAccent.withValues(alpha: 0.5),
-                              blurRadius: 20,
-                              spreadRadius: 5,
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Transform.rotate(
-                            angle: -pi / 4,
-                            child: const Icon(
-                              Icons.verified,
-                              color: Colors.white,
-                              size: 32,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
-
-  Widget _buildStatCounter(String title, String value) {
-    return Column(
-      children: [
-        ShaderMask(
-          shaderCallback: (bounds) {
-            return LinearGradient(
-              colors: [Colors.white, Colors.red[100]!],
-            ).createShader(bounds);
-          },
-          child: Text(
-            value,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w900,
-              height: 1,
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1,
-            color: Colors.white.withValues(alpha: 0.7),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class Particle {
-  double x;
-  double y;
-  double speed;
-  double size;
-  double opacity;
-
-  Particle({
-    required this.x,
-    required this.y,
-    required this.speed,
-    required this.size,
-    required this.opacity,
-  });
-}
-
-class _WavePainter extends CustomPainter {
-  final double animationValue;
-
-  _WavePainter({required this.animationValue});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint =
-        Paint()
-          ..color = Colors.white.withValues(alpha: 0.3)
-          ..style = PaintingStyle.fill;
-
-    final path = Path();
-    path.moveTo(0, size.height * 0.5);
-
-    for (double i = 0; i < size.width; i++) {
-      final x = i;
-      final y =
-          size.height * 0.5 +
-          sin((i / size.width * 4 * pi) + (animationValue * 2 * pi)) * 15;
-      path.lineTo(x, y);
-    }
-
-    path.lineTo(size.width, size.height);
-    path.lineTo(0, size.height);
-    path.close();
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
 }

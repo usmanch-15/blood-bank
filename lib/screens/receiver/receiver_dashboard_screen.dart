@@ -181,12 +181,16 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
                         'قریبی عطیہ دہندگان کو فوری اطلاع بھیجیں اور جوابات دیکھیں۔',
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
+                      spacing: 10,
+                      runSpacing: 8,
                       children: [
-                        OutlinedButton.icon(
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.errorContainer,
+                            foregroundColor: c.onErrorContainer,
+                          ),
                           onPressed: () => _open(const SosEmergencyScreen()),
                           icon: const Icon(Icons.sos),
                           label: Text(
@@ -197,7 +201,7 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
                             ),
                           ),
                         ),
-                        TextButton(
+                        OutlinedButton(
                           onPressed:
                               () => _open(const RequestListScreen(mode: 'sos')),
                           child: Text(

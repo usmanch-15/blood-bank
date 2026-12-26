@@ -89,6 +89,8 @@ class FirestoreService {
         'requestId': id,
       });
       return result['id'] as String;
+    } on AppException {
+      rethrow;
     } catch (e) {
       throw FirestoreException('Error creating blood request: $e');
     }
@@ -107,6 +109,8 @@ class FirestoreService {
         'requestId': id,
         'status': status,
       });
+    } on AppException {
+      rethrow;
     } catch (e) {
       throw FirestoreException('Error updating request: $e');
     }

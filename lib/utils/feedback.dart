@@ -2,10 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 
+import '../core/errors/app_exceptions.dart';
+
 class AppFeedback {
   static String message(Object error) {
     if (error is TimeoutException) {
       return 'The request timed out. Check your connection and try again.';
+    }
+    if (error is AppException) {
+      return error.message;
     }
     if (error is FirebaseException) {
       switch (error.code) {

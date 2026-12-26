@@ -78,14 +78,15 @@ class _PagedRecordsState extends State<PagedRecords> {
               ? const NeverScrollableScrollPhysics()
               : const AlwaysScrollableScrollPhysics(),
       children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: _loading ? null : () => _load(refresh: true),
-            icon: const Icon(Icons.refresh),
-            label: Text(AppLocalizations.of(context).refresh),
+        if (!widget.shrinkWrap)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _loading ? null : () => _load(refresh: true),
+              icon: const Icon(Icons.refresh),
+              label: Text(AppLocalizations.of(context).refresh),
+            ),
           ),
-        ),
         ..._items.map((d) => widget.itemBuilder(context, d)),
         if (_items.isEmpty && !_loading && _error == null)
           PremiumEmptyState(title: widget.emptyMessage),

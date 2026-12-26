@@ -17,21 +17,80 @@ class DashboardPanel extends StatelessWidget {
   final Color? tint;
   const DashboardPanel({super.key, required this.child, this.tint});
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    margin: const EdgeInsets.only(bottom: AppSpacing.md),
-    padding: const EdgeInsets.all(AppSpacing.lg),
-    decoration: BoxDecoration(
-      color: tint ?? Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-      border: Border.all(
-        color: Theme.of(
-          context,
-        ).colorScheme.outlineVariant.withValues(alpha: .5),
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: tint ?? c.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        border: Border.all(
+          color: c.outlineVariant.withValues(alpha: .55),
+        ),
+        boxShadow:
+            isLight
+                ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.03),
+                    blurRadius: 10,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+                : null,
       ),
-    ),
-    child: child,
-  );
+      child: child,
+    );
+  }
+}
+
+class DashboardErrorPanel extends StatelessWidget {
+  final String message;
+  final VoidCallback? onRetry;
+  const DashboardErrorPanel({
+    super.key,
+    required this.message,
+    this.onRetry,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return DashboardPanel(
+      tint: c.errorContainer.withValues(alpha: .18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.error_outline_rounded, color: c.error, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: c.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: Text(
+                dashboardText(context, 'Retry', 'دوبارہ کوشش کریں'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 class DashboardHeading extends StatelessWidget {
@@ -70,23 +129,59 @@ class DashboardAction extends StatelessWidget {
     required this.onTap,
   });
   @override
-  Widget build(BuildContext context) => Card(
-    elevation: 0,
-    child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      leading: CircleAvatar(
-        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-        child: Icon(
-          icon,
-          color: Theme.of(context).colorScheme.onPrimaryContainer,
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      decoration: BoxDecoration(
+        color: c.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        border: Border.all(color: c.outlineVariant.withValues(alpha: .55)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: c.primaryContainer,
+                  child: Icon(icon, color: c.onPrimaryContainer),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: c.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.chevron_right_rounded, color: c.onSurfaceVariant),
+              ],
+            ),
+          ),
         ),
       ),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: onTap,
-    ),
-  );
+    );
+  }
 }
 
 class OpportunityCard extends StatelessWidget {
@@ -178,41 +273,88 @@ class OpportunityCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Flexible(
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color:
+                      urgent
+                          ? c.errorContainer
+                          : c.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                ),
                 child: Text(
                   urgencyLabel,
                   style: TextStyle(
-                    color: urgent ? c.error : c.onSurfaceVariant,
+                    fontSize: 12,
+                    color: urgent ? c.onErrorContainer : c.onSurfaceVariant,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Text(
-            statusLabel,
-            style: TextStyle(color: c.primary, fontWeight: FontWeight.w700),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: c.primaryContainer.withValues(alpha: .65),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+            ),
+            child: Text(
+              statusLabel,
+              style: TextStyle(
+                fontSize: 12,
+                color: c.onPrimaryContainer,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 14,
             runSpacing: 8,
             children: [
-              Text(
-                dashboardText(
-                  context,
-                  '$units unit(s) remaining',
-                  '$units یونٹ باقی',
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.water_drop_outlined,
+                    size: 16,
+                    color: c.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    dashboardText(
+                      context,
+                      '$units unit(s) remaining',
+                      '$units یونٹ باقی',
+                    ),
+                    style: TextStyle(color: c.onSurfaceVariant),
+                  ),
+                ],
               ),
               if (distance is num)
-                Text(
-                  dashboardText(
-                    context,
-                    'Approx. ${distance.toStringAsFixed(0)} km',
-                    'تقریباً ${distance.toStringAsFixed(0)} کلومیٹر',
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.place_outlined,
+                      size: 16,
+                      color: c.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      dashboardText(
+                        context,
+                        'Approx. ${distance.toStringAsFixed(0)} km',
+                        'تقریباً ${distance.toStringAsFixed(0)} کلومیٹر',
+                      ),
+                      style: TextStyle(color: c.onSurfaceVariant),
+                    ),
+                  ],
                 ),
             ],
           ),

@@ -12,6 +12,7 @@ import '../../models/blood_request_model.dart';
 import '../../services/firestore_service.dart';
 
 import '../../utils/validators.dart';
+import '../../utils/feedback.dart';
 import '../../utils/input_formatters.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart';
@@ -230,9 +231,7 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-        );
+        AppFeedback.error(context, e);
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);

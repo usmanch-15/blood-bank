@@ -180,22 +180,11 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
         return const PremiumLoading(rows: 1);
       }
       if (snap.hasError || snap.data?['loadError'] != null) {
-        return DashboardPanel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                snap.data?['loadError'] as String? ??
-                    AppFeedback.message(snap.error!),
-              ),
-              TextButton(
-                onPressed: _refresh,
-                child: Text(
-                  dashboardText(context, 'Retry', 'دوبارہ کوشش کریں'),
-                ),
-              ),
-            ],
-          ),
+        return DashboardErrorPanel(
+          message:
+              snap.data?['loadError'] as String? ??
+              AppFeedback.message(snap.error!),
+          onRetry: _refresh,
         );
       }
       final items = (snap.data?['items'] as List? ?? []);
@@ -425,8 +414,9 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
                 stream: _active,
                 builder: (context, snap) {
                   if (snap.hasError) {
-                    return DashboardPanel(
-                      child: Text(AppFeedback.message(snap.error!)),
+                    return DashboardErrorPanel(
+                      message: AppFeedback.message(snap.error!),
+                      onRetry: _refresh,
                     );
                   }
                   if (!snap.hasData) return const PremiumLoading(rows: 1);
@@ -541,37 +531,60 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
                   ],
                 ),
               ),
-              TextButton.icon(
-                onPressed: () => _go(const EligibilityStatusScreen()),
-                icon: const Icon(Icons.health_and_safety_outlined),
-                label: Text(
-                  dashboardText(
-                    context,
-                    'Recorded eligibility & next date',
-                    'ریکارڈ شدہ اہلیت اور اگلی تاریخ',
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: () => _go(const AppointmentsScreen()),
-                icon: const Icon(Icons.event_available_outlined),
-                label: Text(
-                  dashboardText(
-                    context,
-                    'Schedule donation appointment',
-                    'عطیہ دینے کا وقت طے کریں',
-                  ),
-                ),
-              ),
-              Text(
-                dashboardText(
+              const SizedBox(height: 8),
+              DashboardAction(
+                title: dashboardText(
                   context,
-                  'Donation eligibility is confirmed by healthcare staff before donation.',
-                  'عطیہ دینے سے پہلے طبی عملہ اہلیت کی تصدیق کرتا ہے۔',
+                  'Recorded eligibility & next date',
+                  'ریکارڈ شدہ اہلیت اور اگلی تاریخ',
                 ),
-                style: Theme.of(
+                subtitle: dashboardText(
                   context,
-                ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                  'Check your donation readiness and next eligible date.',
+                  'اپنی عطیہ کی اہلیت اور اگلی تاریخ دیکھیں۔',
+                ),
+                icon: Icons.health_and_safety_outlined,
+                onTap: () => _go(const EligibilityStatusScreen()),
+              ),
+              DashboardAction(
+                title: dashboardText(
+                  context,
+                  'Schedule donation appointment',
+                  'عطیہ دینے کا وقت طے کریں',
+                ),
+                subtitle: dashboardText(
+                  context,
+                  'Book a convenient time at a nearby blood center.',
+                  'قریبی بلڈ سینٹر میں وقت طے کریں۔',
+                ),
+                icon: Icons.event_available_outlined,
+                onTap: () => _go(const AppointmentsScreen()),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: c.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        dashboardText(
+                          context,
+                          'Donation eligibility is confirmed by healthcare staff before donation.',
+                          'عطیہ دینے سے پہلے طبی عملہ اہلیت کی تصدیق کرتا ہے۔',
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: c.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
