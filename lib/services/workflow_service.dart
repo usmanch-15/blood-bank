@@ -55,6 +55,8 @@ class WorkflowService {
     'reportConversation',
     'sharePhoneNumber',
     'notifyChatMessage',
+    'startPreAcceptChat',
+    'sendPreAcceptMessage',
   };
   static const _stage3Workflows = {
     'createSosAlert',

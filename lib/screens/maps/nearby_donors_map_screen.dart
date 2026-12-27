@@ -203,6 +203,35 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
     }
   }
 
+  Future<void> _openChat(DonorWithDistance d) async {
+    if (widget.requestId == null || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final result = await WorkflowService.call('startPreAcceptChat', {
+        'requestId': widget.requestId!,
+        'donorId': d.donor.uid,
+      });
+      if (!mounted) return;
+      final conversationId =
+          result['conversationId']?.toString() ??
+          '${widget.requestId}_${d.donor.uid}';
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder:
+              (_) => ChatScreen(
+                conversationId: conversationId,
+                title: d.donor.name,
+              ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Widget _card(DonorWithDistance d) {
     final l = AppLocalizations.of(context);
     final c = Theme.of(context).colorScheme;
@@ -266,18 +295,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                   label: Text(l.sendRequest),
                 ),
                 OutlinedButton.icon(
-                  onPressed:
-                      () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder:
-                              (_) => ChatScreen(
-                                conversationId:
-                                    '${widget.requestId}_${d.donor.uid}',
-                                title: d.donor.name,
-                              ),
-                        ),
-                      ),
+                  onPressed: _sending ? null : () => _openChat(d),
                   icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
                   label: Text(l.chat),
                 ),

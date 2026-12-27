@@ -2744,6 +2744,139 @@ async function inviteDonor(db, env, identity, data) {
   return { invited: true };
 }
 
+export async function startPreAcceptChat(db, identity, data) {
+  const user = await actor(db, identity);
+  assertPayloadFields(data, ['requestId', 'donorId']);
+  const requestId = validateId(data?.requestId, 'request ID');
+  const reqRef = db.doc(`blood_requests/${requestId}`);
+  const request = (await reqRef.get()).data();
+  if (!request) fail('not-found', 'This request no longer exists.');
+  assertOpen(request);
+
+  const isRequester = request.requesterId === user.uid;
+  const donorId = isRequester
+    ? validateId(data?.donorId, 'donor ID')
+    : user.uid;
+  if (donorId === request.requesterId) {
+    fail('invalid-argument', 'You cannot chat with yourself.');
+  }
+
+  const donor = isRequester
+    ? (await db.doc(`users/${donorId}`).get()).data()
+    : user;
+  if (!isActive(donor) || donor.isDonor !== true) {
+    fail('failed-precondition', 'Donor account is unavailable.');
+  }
+  if (isRequester && donor.isAvailable !== true) {
+    fail('failed-precondition', 'Donor is not currently available.');
+  }
+  if (!isCompatible(donor.bloodGroup, request.bloodGroup)) {
+    fail('failed-precondition', 'Donor blood group does not match this request.');
+  }
+
+  const conversationId = `${requestId}_${donorId}`;
+  const convRef = db.doc(`conversations/${conversationId}`);
+  const existing = (await convRef.get()).data();
+  if (existing) {
+    if (existing.closed === true
+        || (Array.isArray(existing.blockedUserIds) && existing.blockedUserIds.includes(user.uid))
+        || (existing.blocks && typeof existing.blocks === 'object' && Object.hasOwn(existing.blocks, user.uid))) {
+      fail('permission-denied', 'Chat is unavailable for this conversation.');
+    }
+  } else {
+    await convRef.set({
+      requestId,
+      participantIds: [request.requesterId, donorId],
+      participantNames: {
+        [request.requesterId]: request.requesterName || 'Requester',
+        [donorId]: donor.name || 'Donor',
+      },
+      bloodGroup: request.bloodGroup || '',
+      hospitalName: request.hospitalName || '',
+      preAccept: true,
+      updatedAt: now(),
+    }, { merge: true });
+  }
+  return {
+    conversationId,
+    title: isRequester ? (donor.name || 'Donor') : (request.requesterName || 'Requester'),
+  };
+}
+
+export async function sendPreAcceptMessage(db, env, identity, data) {
+  const user = await actor(db, identity);
+  assertPayloadFields(data, ['conversationId', 'body']);
+  const conversationId = validateId(data?.conversationId, 'conversation ID');
+  const body = typeof data?.body === 'string' ? data.body.trim() : '';
+  if (!body || body.length > 2000) {
+    fail('invalid-argument', 'Message must be between 1 and 2000 characters.');
+  }
+
+  const conversationRef = db.doc(`conversations/${conversationId}`);
+  const messageId = crypto.randomUUID();
+  const messageRef = conversationRef.collection('messages').doc(messageId);
+  const notificationKey = `chat_${conversationId}_${messageId}`;
+
+  const recipientId = await db.runTransaction(async (tx) => {
+    const conversationSnapshot = await tx.get(conversationRef);
+    const conversation = conversationSnapshot.data();
+    const ids = conversation?.participantIds;
+    if (!conversationSnapshot.exists || !conversation || !Array.isArray(ids)
+        || ids.length !== 2 || new Set(ids).size !== 2 || !ids.includes(user.uid)) {
+      fail('permission-denied', 'Conversation unavailable.');
+    }
+    if (conversation.closed === true || chatMessageBlocked(conversation, user.uid)) {
+      fail('permission-denied', 'You cannot send messages in this conversation.');
+    }
+    const recipient = ids.find((id) => id !== user.uid);
+    const [recipientSnapshot, requestSnapshot] = await Promise.all([
+      tx.get(db.doc(`users/${recipient}`)),
+      tx.get(db.doc(`blood_requests/${validateId(conversation.requestId, 'request ID')}`)),
+    ]);
+    const request = requestSnapshot.data();
+    if (!isActive(recipientSnapshot.data()) || !actionable(request) || !ids.includes(request.requesterId)) {
+      fail('failed-precondition', 'This conversation is no longer active.');
+    }
+    const donorId = ids.find((id) => id !== request.requesterId);
+    const commitmentActive = ASSIGNMENT_STATUSES.includes(assignments(request)[donorId]?.status);
+    if (!commitmentActive && conversation.preAccept !== true) {
+      fail('permission-denied', 'Pre-accept messaging is not enabled for this conversation.');
+    }
+
+    tx.create(messageRef, {
+      senderId: user.uid,
+      body,
+      createdAt: now(),
+    });
+    tx.update(conversationRef, {
+      [`unread.${recipient}`]: FieldValue.increment(1),
+      lastMessage: chatMessagePreview({ body }),
+      lastMessageAt: now(),
+      lastMessageSenderId: user.uid,
+      updatedAt: now(),
+    });
+    await notify(db, env, recipient, {
+      type: 'chat_message',
+      relatedId: conversationId,
+      title: 'New message',
+      body: 'Open the app to view your message.',
+    }, { id: notificationKey, transaction: tx });
+    return recipient;
+  });
+
+  try {
+    await notify(db, env, recipientId, {
+      type: 'chat_message',
+      relatedId: conversationId,
+      title: 'New message',
+      body: 'Open the app to view your message.',
+    }, { id: notificationKey, record: false });
+  } catch (error) {
+    console.warn('Pre-accept chat push notification failed:', error?.message || error);
+  }
+  return { messageId, conversationId };
+}
+
 async function markDonorNotReady(db, identity, data) {
   const user = await actor(db, identity);
   const requestId = validateId(data?.requestId, 'request ID');
@@ -3186,6 +3319,10 @@ export async function callWorkflow(name, identity, data, env) {
       return cancelAppointment(db, identity, data);
     case 'notifyChatMessage':
       return notifyChatMessage(db, env, identity, data);
+    case 'startPreAcceptChat':
+      return startPreAcceptChat(db, identity, data);
+    case 'sendPreAcceptMessage':
+      return sendPreAcceptMessage(db, env, identity, data);
     case 'markConversationRead':
       return markConversationRead(db, identity, data);
     case 'blockUser':

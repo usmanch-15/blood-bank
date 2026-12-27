@@ -136,9 +136,10 @@ class BloodBankApp extends StatelessWidget {
                     orElse: () => supported.first,
                   ),
 
-              home: const SplashScreen(), // 👈 SAME as tumhara code
+              initialRoute: '/',
 
               routes: {
+                '/': (context) => const SplashScreen(),
                 '/splash': (context) => const SplashScreen(),
                 '/login': (context) => const LoginScreen(),
                 '/role-select':

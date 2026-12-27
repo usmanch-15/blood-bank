@@ -19,7 +19,7 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _body = TextEditingController();
-  bool _sending = false, _readOnly = false, _blocked = false;
+  bool _sending = false, _readOnly = false, _blocked = false, _preAccept = false;
   bool _blockedByMe = false, _blockedByOther = false;
   CollectionReference<Map<String, dynamic>> get _messages => FirebaseFirestore
       .instance
@@ -46,13 +46,19 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _loadState() async {
-    final c =
-        (await FirebaseFirestore.instance
-                .collection('conversations')
-                .doc(widget.conversationId)
-                .get())
-            .data() ??
-        {};
+    Map<String, dynamic> c;
+    try {
+      c =
+          (await FirebaseFirestore.instance
+                  .collection('conversations')
+                  .doc(widget.conversationId)
+                  .get())
+              .data() ??
+          {};
+    } catch (_) {
+      if (mounted) setState(() => _readOnly = true);
+      return;
+    }
     final rid = c['requestId']?.toString();
     if (rid == null) {
       return;
@@ -74,6 +80,7 @@ class _ChatScreenState extends State<ChatScreen> {
               'partially_fulfilled',
             ].contains(r['status']);
         final uid = FirebaseAuth.instance.currentUser?.uid;
+        _preAccept = c['preAccept'] == true;
         _blockedByOther = (c['blockedUserIds'] as List? ?? []).contains(uid);
         _blockedByMe = (c['blocks'] as Map? ?? {}).containsKey(uid);
         _blocked = _blockedByMe || _blockedByOther;
@@ -101,21 +108,29 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     setState(() => _sending = true);
     try {
-      final message = await _messages.add({
-        'senderId': uid,
-        'body': text,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      _body.clear();
-      try {
-        await WorkflowService.notifyChatMessage(
-          conversationId: widget.conversationId,
-          messageId: message.id,
-        );
-      } catch (e) {
-        // Message is already saved in Firestore; notification failure should
-        // not block the sender.
-        debugPrint('Chat notification failed: $e');
+      if (_preAccept) {
+        await WorkflowService.call('sendPreAcceptMessage', {
+          'conversationId': widget.conversationId,
+          'body': text,
+        });
+        _body.clear();
+      } else {
+        final message = await _messages.add({
+          'senderId': uid,
+          'body': text,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        _body.clear();
+        try {
+          await WorkflowService.notifyChatMessage(
+            conversationId: widget.conversationId,
+            messageId: message.id,
+          );
+        } catch (e) {
+          // Message is already saved in Firestore; notification failure should
+          // not block the sender.
+          debugPrint('Chat notification failed: $e');
+        }
       }
     } catch (e) {
       if (mounted) {
