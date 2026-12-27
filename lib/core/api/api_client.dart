@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../errors/app_exceptions.dart';
@@ -84,12 +85,21 @@ class ApiClient {
       }
       return Map<String, dynamic>.from(result);
     } on TimeoutException {
+      if (kDebugMode) {
+        debugPrint('[ApiClient] $workflow timed out ($baseUrl)');
+      }
       throw NetworkException('The request timed out. Please try again.');
-    } on http.ClientException {
+    } on http.ClientException catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ApiClient] $workflow ClientException: ${e.message} (${e.uri})');
+      }
       throw NetworkException(
         'Could not connect to the request service. Check your connection.',
       );
-    } on FormatException {
+    } on FormatException catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ApiClient] $workflow FormatException: ${e.message}');
+      }
       throw AppException(
         'The request service returned an invalid response.',
         code: 'internal',

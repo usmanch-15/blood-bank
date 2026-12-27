@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../l10n/app_localizations.dart';
 import '../../services/voice_call_service.dart';
+import '../../utils/feedback.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../widgets/premium_states.dart';
 
@@ -56,7 +57,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
       ).listen(
         _onCallStatus,
         onError: (Object error) {
-          if (mounted) setState(() => _error = error.toString());
+          if (mounted) setState(() => _error = AppFeedback.message(error));
         },
       );
       if (_incoming && session.status == 'ringing') {
@@ -72,7 +73,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
       }
       await _join(session);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = AppFeedback.message(e));
     }
   }
 
@@ -142,7 +143,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
     try {
       await _join(session);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = AppFeedback.message(e));
     } finally {
       if (mounted) setState(() => _answering = false);
     }

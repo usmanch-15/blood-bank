@@ -8,6 +8,7 @@ import '../../services/geo_location_service.dart';
 import '../../services/workflow_service.dart';
 import '../../widgets/report_misuse_button.dart';
 import '../requests/request_tracking_screen.dart';
+import '../communication/chat_screen.dart';
 import '../communication/voice_call_screen.dart';
 import '../../l10n/app_localizations.dart';
 import '../../constants/app_constants.dart';
@@ -202,56 +203,96 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
     }
   }
 
-  Widget _card(DonorWithDistance d) => PremiumCard(
-    child: ListTile(
-      leading: CircleAvatar(
-        backgroundImage:
-            (d.donor.profileImageUrl?.isNotEmpty ?? false)
-                ? NetworkImage(d.donor.profileImageUrl!)
-                : null,
-        child:
-            (d.donor.profileImageUrl?.isNotEmpty ?? false)
-                ? null
-                : Text(d.donor.bloodGroup ?? ''),
-      ),
-      title: Text(d.donor.name),
-      subtitle: Text(
-        AppLocalizations.of(
-          context,
-        ).donorApproximateDistance(d.distanceKm.toStringAsFixed(1)),
-      ),
-      isThreeLine: true,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+  Widget _card(DonorWithDistance d) {
+    final l = AppLocalizations.of(context);
+    final c = Theme.of(context).colorScheme;
+    return PremiumCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (widget.requestId != null)
-            PopupMenuButton<String>(
-              onSelected: (action) {
-                if (action == 'notify') _notify([d]);
-                if (action == 'call') {
-                  _callAndAskReady(d);
-                }
-              },
-              itemBuilder:
-                  (_) => [
-                    PopupMenuItem(
-                      value: 'call',
-                      child: Text(AppLocalizations.of(context).callInApp),
+          Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: c.primaryContainer,
+                foregroundColor: c.onPrimaryContainer,
+                backgroundImage:
+                    (d.donor.profileImageUrl?.isNotEmpty ?? false)
+                        ? NetworkImage(d.donor.profileImageUrl!)
+                        : null,
+                child:
+                    (d.donor.profileImageUrl?.isNotEmpty ?? false)
+                        ? null
+                        : Text(
+                          d.donor.bloodGroup ?? '',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      d.donor.name,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                    PopupMenuItem(
-                      value: 'notify',
-                      child: Text(AppLocalizations.of(context).sendRequest),
+                    const SizedBox(height: 2),
+                    Text(
+                      l.donorApproximateDistance(d.distanceKm.toStringAsFixed(1)),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: c.onSurfaceVariant,
+                      ),
                     ),
                   ],
-            ),
-          ReportMisuseButton(
-            targetUserId: d.donor.uid,
-            targetRequestId: widget.requestId,
+                ),
+              ),
+              ReportMisuseButton(
+                targetUserId: d.donor.uid,
+                targetRequestId: widget.requestId,
+              ),
+            ],
           ),
+          if (widget.requestId != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: _sending ? null : () => _notify([d]),
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                  label: Text(l.sendRequest),
+                ),
+                OutlinedButton.icon(
+                  onPressed:
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder:
+                              (_) => ChatScreen(
+                                conversationId:
+                                    '${widget.requestId}_${d.donor.uid}',
+                                title: d.donor.name,
+                              ),
+                        ),
+                      ),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                  label: Text(l.chat),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _callAndAskReady(d),
+                  icon: const Icon(Icons.phone_in_talk_rounded, size: 18),
+                  label: Text(l.callInApp),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
-    ),
-  );
+    );
+  }
   Future<void> _callAndAskReady(DonorWithDistance donor) async {
     final connected = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => VoiceCallScreen(requestId: widget.requestId!, calleeId: donor.donor.uid)));
     if (!mounted || connected != true) return;
@@ -408,113 +449,123 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                     ),
                   ),
                   Expanded(
-                    child:
-                        _list
-                            ? ListView(
-                              children: [
-                                if (visible.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.all(24),
-                                    child: Text(
-                                      AppLocalizations.of(
-                                        context,
-                                      ).noCompatibleDonors,
-                                    ),
-                                  ),
-                                if (visible.isNotEmpty) ...visible.map(_card),
-                                if (_cursor != null)
-                                  Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: OutlinedButton(
-                                      onPressed:
-                                          _loadingMore
-                                              ? null
-                                              : () => _load(append: true),
-                                      child: Text(
-                                        _loadingMore
-                                            ? 'Loading…'
-                                            : 'Load more donors',
+                    child: ListView(
+                      children: [
+                        if (!_list) ...[
+                          SizedBox(
+                            height: (MediaQuery.sizeOf(context).height * 0.28)
+                                .clamp(180.0, 260.0),
+                            child:
+                                _center == null
+                                    ? const Center(
+                                      child: Text('Location unavailable.'),
+                                    )
+                                    : FlutterMap(
+                                      mapController: _map,
+                                      options: MapOptions(
+                                        initialCenter: _center!,
+                                        initialZoom: 11,
+                                        onMapReady: _fitRange,
                                       ),
-                                    ),
-                                  ),
-                              ],
-                            )
-                            : _center == null
-                            ? const Center(child: Text('Location unavailable.'))
-                            : FlutterMap(
-                              mapController: _map,
-                              options: MapOptions(
-                                initialCenter: _center!,
-                                initialZoom: 11,
-                                onMapReady: _fitRange,
-                              ),
-                              children: [
-                                TileLayer(
-                                  urlTemplate:
-                                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                  userAgentPackageName: 'com.usmanch.bloodbank',
-                                ),
-                                CircleLayer(
-                                  circles: [
-                                    CircleMarker(
-                                      point: _center!,
-                                      radius: _radius * 1000,
-                                      useRadiusInMeter: true,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary
-                                          .withValues(alpha: 0.08),
-                                      borderColor:
-                                          Theme.of(context).colorScheme.primary,
-                                      borderStrokeWidth: 2,
-                                    ),
-                                  ],
-                                ),
-                                MarkerLayer(
-                                  markers: [
-                                    Marker(
-                                      point: _center!,
-                                      width: 40,
-                                      height: 40,
-                                      child: const Icon(
-                                        Icons.local_hospital,
-                                        color: Colors.red,
-                                        size: 32,
-                                      ),
-                                    ),
-                                    ...mapMarkers.map(
-                                      (d) => Marker(
-                                        point: LatLng(
-                                          d.donor.latitude!,
-                                          d.donor.longitude!,
+                                      children: [
+                                        TileLayer(
+                                          urlTemplate:
+                                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                          userAgentPackageName:
+                                              'com.usmanch.bloodbank',
                                         ),
-                                        width: 48,
-                                        height: 48,
-                                        child: IconButton(
-                                          tooltip: d.donor.name,
-                                          icon: const Icon(
-                                            Icons.person_pin_circle,
-                                            color: Colors.red,
-                                            size: 32,
-                                          ),
-                                          onPressed:
-                                              () => showModalBottomSheet(
-                                                context: context,
-                                                builder:
-                                                    (_) => SafeArea(
-                                                      child: _card(d),
-                                                    ),
+                                        CircleLayer(
+                                          circles: [
+                                            CircleMarker(
+                                              point: _center!,
+                                              radius: _radius * 1000,
+                                              useRadiusInMeter: true,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .primary
+                                                  .withValues(alpha: 0.08),
+                                              borderColor:
+                                                  Theme.of(
+                                                    context,
+                                                  ).colorScheme.primary,
+                                              borderStrokeWidth: 2,
+                                            ),
+                                          ],
+                                        ),
+                                        MarkerLayer(
+                                          markers: [
+                                            Marker(
+                                              point: _center!,
+                                              width: 40,
+                                              height: 40,
+                                              child: const Icon(
+                                                Icons.local_hospital,
+                                                color: Colors.red,
+                                                size: 32,
                                               ),
+                                            ),
+                                            ...mapMarkers.map(
+                                              (d) => Marker(
+                                                point: LatLng(
+                                                  d.donor.latitude!,
+                                                  d.donor.longitude!,
+                                                ),
+                                                width: 48,
+                                                height: 48,
+                                                child: IconButton(
+                                                  tooltip: d.donor.name,
+                                                  icon: const Icon(
+                                                    Icons.person_pin_circle,
+                                                    color: Colors.red,
+                                                    size: 32,
+                                                  ),
+                                                  onPressed:
+                                                      () => showModalBottomSheet(
+                                                        context: context,
+                                                        builder:
+                                                            (_) => SafeArea(
+                                                              child: _card(d),
+                                                            ),
+                                                      ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      ),
+                                        const SimpleAttributionWidget(
+                                          source: Text(
+                                            'OpenStreetMap contributors',
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                                const SimpleAttributionWidget(
-                                  source: Text('OpenStreetMap contributors'),
-                                ),
-                              ],
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        if (visible.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              AppLocalizations.of(context).noCompatibleDonors,
+                              textAlign: TextAlign.center,
                             ),
+                          ),
+                        if (visible.isNotEmpty) ...visible.map(_card),
+                        if (_cursor != null)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: OutlinedButton(
+                              onPressed:
+                                  _loadingMore
+                                      ? null
+                                      : () => _load(append: true),
+                              child: Text(
+                                _loadingMore ? 'Loading…' : 'Load more donors',
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                   SafeArea(
                     child: Padding(

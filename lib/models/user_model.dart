@@ -68,6 +68,13 @@ class UserModel {
     return parsed;
   }
 
+  static int _parseInt(dynamic value, [int fallback = 0]) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim()) ?? fallback;
+    return fallback;
+  }
+
   factory UserModel.fromFirestore(Map<String, dynamic> json, String uid) {
     return UserModel(
       uid: uid,
@@ -80,7 +87,7 @@ class UserModel {
       latitude: parseCoordinate(json['latitude']),
       longitude: parseCoordinate(json['longitude']),
       profileImageUrl: json['profileImageUrl'],
-      rewardPoints: json['rewardPoints'] ?? 0,
+      rewardPoints: _parseInt(json['rewardPoints']),
       createdAt: json['createdAt']?.toDate() ?? DateTime.now(),
       lastDonationDate: json['lastDonationDate']?.toDate(),
       isEligible: json['isEligible'] ?? true,

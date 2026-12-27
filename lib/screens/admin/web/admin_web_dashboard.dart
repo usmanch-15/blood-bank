@@ -338,65 +338,80 @@ class _Sidebar extends StatelessWidget {
           ),
           const SizedBox(height: 8),
 
-          ...List.generate(sections.length, (i) {
-            final selected = selectedIndex == i;
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: Material(
-                color: selected ? _T.inkPanel : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  hoverColor: _T.inkPanel.withValues(alpha: 0.6),
-                  onTap: () => onTap(i),
-                  child: Padding(
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: List.generate(sections.length, (i) {
+                  final selected = selectedIndex == i;
+                  return Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 11,
+                      horizontal: 10,
+                      vertical: 2,
                     ),
-                    child: Row(
-                      children: [
-                        // left accent bar for the active section
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          width: 3,
-                          height: 16,
-                          decoration: BoxDecoration(
-                            color: selected ? _T.crimson : Colors.transparent,
-                            borderRadius: BorderRadius.circular(2),
+                    child: Material(
+                      color: selected ? _T.inkPanel : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        hoverColor: _T.inkPanel.withValues(alpha: 0.6),
+                        onTap: () => onTap(i),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 150),
+                                width: 3,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  color:
+                                      selected
+                                          ? _T.crimson
+                                          : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              const SizedBox(width: 11),
+                              Icon(
+                                sections[i].$2,
+                                size: 19,
+                                color: selected ? Colors.white : _T.slate400,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  sections[i].$1,
+                                  style: GoogleFonts.inter(
+                                    color:
+                                        selected ? Colors.white : _T.slate400,
+                                    fontWeight:
+                                        selected
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                              if (sections[i].$1 == 'Emergency Review' ||
+                                  sections[i].$1 == 'Verification Review' ||
+                                  sections[i].$1 == 'Flagged / Reports')
+                                _AdminPendingBadge(kind: sections[i].$1),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 11),
-                        Icon(
-                          sections[i].$2,
-                          size: 19,
-                          color: selected ? Colors.white : _T.slate400,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            sections[i].$1,
-                            style: GoogleFonts.inter(
-                              color: selected ? Colors.white : _T.slate400,
-                              fontWeight:
-                                  selected ? FontWeight.w600 : FontWeight.w500,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                        ),
-                        if (sections[i].$1 == 'Emergency Review' ||
-                            sections[i].$1 == 'Verification Review' ||
-                            sections[i].$1 == 'Flagged / Reports')
-                          _AdminPendingBadge(kind: sections[i].$1),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                }),
               ),
-            );
-          }),
+            ),
+          ),
 
-          const Spacer(),
           Divider(color: _T.inkBorder, height: 1),
 
           // ── Account footer ──

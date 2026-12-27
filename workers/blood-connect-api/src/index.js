@@ -12,6 +12,10 @@ const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(b
   headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
 });
 
+function isLocalDevOrigin(origin) {
+  return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+}
+
 function cors(request, env) {
   const origin = request.headers.get('Origin') || '';
   const allowed = String(env.ALLOWED_ORIGINS || '')
@@ -24,7 +28,9 @@ function cors(request, env) {
     'access-control-max-age': '86400',
     vary: 'Origin',
   };
-  if (allowed.includes(origin)) headers['access-control-allow-origin'] = origin;
+  if (allowed.includes(origin) || isLocalDevOrigin(origin)) {
+    headers['access-control-allow-origin'] = origin;
+  }
   return headers;
 }
 

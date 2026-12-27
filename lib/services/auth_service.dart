@@ -116,7 +116,7 @@ class AuthService {
       // maujood).
       batch.set(userRef, {
         'uid': credential.user!.uid,
-        'email': email.trim(),
+        'email': credential.user!.email ?? email.trim().toLowerCase(),
         'name': name.trim(),
         'role': role,
         // `role` is the last selected mode; one normal account supports both

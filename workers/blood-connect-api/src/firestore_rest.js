@@ -256,7 +256,7 @@ function parseFirestoreStream(body, context) {
 export class FirestoreRestClient {
   constructor(env, fetchImpl = fetch) {
     this.env = env;
-    this.fetch = fetchImpl;
+    this.fetch = (...args) => fetchImpl(...args);
     const projectId = String(env.FIREBASE_PROJECT_ID || '');
     const emulatorHost = projectId.startsWith('demo-')
       ? String(env.FIRESTORE_EMULATOR_HOST || '').trim()
