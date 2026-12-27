@@ -36,7 +36,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
   LatLng? _center;
   String? _error, _group;
   String _search = '';
-  double _radius = 5;
+  double _radius = 100;
   final _map = MapController();
   static const _radii = [5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0];
 
@@ -514,12 +514,29 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                                           markers: [
                                             Marker(
                                               point: _center!,
-                                              width: 40,
-                                              height: 40,
-                                              child: const Icon(
-                                                Icons.local_hospital,
-                                                color: Colors.red,
-                                                size: 32,
+                                              width: 44,
+                                              height: 44,
+                                              child: Container(
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white,
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: Colors.red.shade700,
+                                                    width: 2.5,
+                                                  ),
+                                                  boxShadow: [
+                                                    BoxShadow(
+                                                      color: Colors.black
+                                                          .withValues(alpha: 0.2),
+                                                      blurRadius: 6,
+                                                    ),
+                                                  ],
+                                                ),
+                                                child: Icon(
+                                                  Icons.local_hospital_rounded,
+                                                  color: Colors.red.shade700,
+                                                  size: 22,
+                                                ),
                                               ),
                                             ),
                                             ...mapMarkers.map(
@@ -528,23 +545,65 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                                                   d.donor.latitude!,
                                                   d.donor.longitude!,
                                                 ),
-                                                width: 48,
-                                                height: 48,
-                                                child: IconButton(
-                                                  tooltip: d.donor.name,
-                                                  icon: const Icon(
-                                                    Icons.person_pin_circle,
-                                                    color: Colors.red,
-                                                    size: 32,
-                                                  ),
-                                                  onPressed:
-                                                      () => showModalBottomSheet(
-                                                        context: context,
-                                                        builder:
-                                                            (_) => SafeArea(
-                                                              child: _card(d),
-                                                            ),
+                                                width: 46,
+                                                height: 46,
+                                                child: Tooltip(
+                                                  message: d.donor.name,
+                                                  child: GestureDetector(
+                                                    onTap:
+                                                        () => showModalBottomSheet(
+                                                          context: context,
+                                                          builder:
+                                                              (_) => SafeArea(
+                                                                child: _card(d),
+                                                              ),
+                                                        ),
+                                                    child: Container(
+                                                      alignment:
+                                                          Alignment.center,
+                                                      decoration: BoxDecoration(
+                                                        color:
+                                                            Theme.of(
+                                                              context,
+                                                            ).colorScheme.primary,
+                                                        shape: BoxShape.circle,
+                                                        border: Border.all(
+                                                          color: Colors.white,
+                                                          width: 2,
+                                                        ),
+                                                        boxShadow: [
+                                                          BoxShadow(
+                                                            color: Colors.black
+                                                                .withValues(
+                                                                  alpha: 0.25,
+                                                                ),
+                                                            blurRadius: 6,
+                                                            offset:
+                                                                const Offset(
+                                                                  0,
+                                                                  2,
+                                                                ),
+                                                          ),
+                                                        ],
                                                       ),
+                                                      child: Text(
+                                                        (d.donor.bloodGroup ??
+                                                                '•')
+                                                            .trim(),
+                                                        textDirection:
+                                                            TextDirection.ltr,
+                                                        style: TextStyle(
+                                                          color:
+                                                              Theme.of(context)
+                                                                  .colorScheme
+                                                                  .onPrimary,
+                                                          fontSize: 12,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -562,10 +621,12 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                         ],
                         if (visible.isEmpty)
                           Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              AppLocalizations.of(context).noCompatibleDonors,
-                              textAlign: TextAlign.center,
+                            padding: const EdgeInsets.all(16),
+                            child: PremiumEmptyState(
+                              title:
+                                  AppLocalizations.of(
+                                    context,
+                                  ).noCompatibleDonors,
                             ),
                           ),
                         if (visible.isNotEmpty) ...visible.map(_card),

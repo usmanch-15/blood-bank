@@ -65,7 +65,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
   }
 
   void _reload() {
-    _active = _watchActive();
+    _active = _watchActive().asBroadcastStream();
     _nearby = _fetch('discoverRequests', {'radiusKm': 25});
     _invitations = _fetch('donorInvitations');
     _donations = _countDonations();

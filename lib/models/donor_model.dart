@@ -39,7 +39,10 @@ class DonorModel extends UserModel {
       latitude: UserModel.parseCoordinate(json['latitude']),
       longitude: UserModel.parseCoordinate(json['longitude']),
       profileImageUrl: json['profileImageUrl'],
-      rewardPoints: json['rewardPoints'] ?? 0,
+      rewardPoints:
+          json['rewardPoints'] is num
+              ? (json['rewardPoints'] as num).toInt()
+              : int.tryParse('${json['rewardPoints'] ?? 0}') ?? 0,
       createdAt: json['createdAt']?.toDate() ?? DateTime.now(),
       lastDonationDate: json['lastDonationDate']?.toDate(),
       isEligible: json['isEligible'] ?? true,

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import '../utils/account_policy.dart';
 import '../utils/validators.dart';
 import 'notification_service.dart';
+import 'push_navigation_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -405,6 +406,7 @@ class AuthService {
 
   // ✅ Logout
   Future<void> signOut() async {
+    PushNavigationService.instance.detachRealtimeListeners();
     await NotificationService().clearDeviceToken();
     await _auth.signOut();
   }

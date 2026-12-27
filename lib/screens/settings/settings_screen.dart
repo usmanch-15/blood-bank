@@ -73,7 +73,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
+            return Center(child: Text(AppFeedback.message(snapshot.error!)));
           }
           if (!snapshot.hasData || !(snapshot.data.exists as bool)) {
             return const Center(child: Text('Profile not found.'));

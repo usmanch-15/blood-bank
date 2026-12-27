@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../models/donation_model.dart';
 import '../../../constants/app_colors.dart';
+import '../../../utils/feedback.dart';
 import '../../../utils/paginated_query.dart'; // ← NEW
 
 class AdminWebDonations extends StatefulWidget {
@@ -616,7 +617,10 @@ class _AdminWebDonationsState extends State<AdminWebDonations> {
         children: [
           Icon(Icons.error_outline, size: 48, color: Colors.red.shade300),
           const SizedBox(height: 12),
-          Text('Error: $error', style: TextStyle(color: Colors.red.shade400)),
+          Text(
+            AppFeedback.message(error),
+            style: TextStyle(color: Colors.red.shade400),
+          ),
         ],
       ),
     );

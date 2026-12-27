@@ -337,30 +337,114 @@ class _ChatScreenState extends State<ChatScreen> {
                   );
                 }
                 return ListView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                   children:
                       docs.map((m) {
                         final d = m.data();
                         final t = (d['createdAt'] as Timestamp?)?.toDate();
                         final mine = d['senderId'] == uid;
+                        final c = Theme.of(context).colorScheme;
+                        final isPhoneShare = d['type'] == 'phone_share';
+                        final bubbleColor =
+                            isPhoneShare
+                                ? c.surfaceContainerHighest
+                                : mine
+                                ? c.primary
+                                : c.surfaceContainerHigh;
+                        final textColor =
+                            isPhoneShare
+                                ? c.onSurface
+                                : mine
+                                ? c.onPrimary
+                                : c.onSurface;
+                        final timeLabel =
+                            t == null
+                                ? null
+                                : '${t.hour}:${t.minute.toString().padLeft(2, '0')}';
                         return Column(
                           children: [
-                            if (t != null) Text(_day(t)),
+                            if (t != null)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 6,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: c.surfaceContainerLow,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    _day(t),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: c.onSurfaceVariant,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             Align(
                               alignment:
                                   mine
                                       ? Alignment.centerRight
                                       : Alignment.centerLeft,
-                              child: Card(
-                                color:
-                                    d['type'] == 'phone_share'
-                                        ? Theme.of(
-                                          context,
-                                        ).colorScheme.surfaceContainerHighest
-                                        : null,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(10),
-                                  child: Text(
-                                    '${d['body'] ?? ''}${t == null ? '' : '\n${t.hour}:${t.minute.toString().padLeft(2, '0')}'}',
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      MediaQuery.sizeOf(context).width * 0.76,
+                                ),
+                                child: Container(
+                                  margin: const EdgeInsets.symmetric(
+                                    vertical: 3,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: bubbleColor,
+                                    borderRadius: BorderRadius.only(
+                                      topLeft: const Radius.circular(16),
+                                      topRight: const Radius.circular(16),
+                                      bottomLeft: Radius.circular(
+                                        mine ? 16 : 4,
+                                      ),
+                                      bottomRight: Radius.circular(
+                                        mine ? 4 : 16,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        '${d['body'] ?? ''}',
+                                        style: TextStyle(
+                                          color: textColor,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      if (timeLabel != null) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          timeLabel,
+                                          style: TextStyle(
+                                            color: textColor.withValues(
+                                              alpha: 0.72,
+                                            ),
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
                               ),
@@ -373,28 +457,59 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: Text(
               'Share your phone number only if you agree.\nصرف رضامندی کی صورت میں فون نمبر شیئر کریں۔',
               textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
           SafeArea(
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _body,
-                    enabled: !_readOnly && !_blocked,
-                    maxLength: 2000,
-                    decoration: const InputDecoration(counterText: ''),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _body,
+                      enabled: !_readOnly && !_blocked,
+                      maxLength: 2000,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      decoration: InputDecoration(
+                        counterText: '',
+                        hintText: 'Type a message…',
+                        filled: true,
+                        fillColor:
+                            Theme.of(context).colorScheme.surfaceContainerLow,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.outlineVariant.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-                IconButton(
-                  onPressed: _sending || _readOnly || _blocked ? null : _send,
-                  icon: const Icon(Icons.send),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed:
+                        _sending || _readOnly || _blocked ? null : _send,
+                    icon: const Icon(Icons.send_rounded),
+                  ),
+                ],
+              ),
             ),
           ),
         ],

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../screens/requests/request_tracking_screen.dart';
 import '../screens/communication/voice_call_screen.dart';
 import '../screens/communication/chat_screen.dart';
@@ -77,12 +79,150 @@ class PushNavigationService {
   bool _landingReady = false;
   RemoteMessage? _pendingMessage;
   String? _openCall;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _callSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _noticeSub;
+  StreamSubscription<User?>? _authSub;
+  final Set<String> _handledNotices = <String>{};
+  final Set<String> _handledCalls = <String>{};
+  bool _acceptDialogOpen = false;
+
+  static ({String requestId, String donorId, String conversationId})?
+  parseAcceptedNotification(String docId, String? relatedId) {
+    final requestId = relatedId?.trim() ?? '';
+    if (requestId.isEmpty || requestId.contains('/')) return null;
+    final prefix = 'accepted_${requestId}_';
+    if (!docId.startsWith(prefix)) return null;
+    final donorId = docId.substring(prefix.length).trim();
+    if (donorId.isEmpty || donorId.contains('/')) return null;
+    return (
+      requestId: requestId,
+      donorId: donorId,
+      conversationId: '${requestId}_$donorId',
+    );
+  }
 
   void sessionLanded() {
     _landingReady = true;
     final pending = _pendingMessage;
     _pendingMessage = null;
     if (pending != null) _handleNotificationTap(pending);
+    _attachRealtimeListeners();
+  }
+
+  void detachRealtimeListeners() {
+    _callSub?.cancel();
+    _callSub = null;
+    _noticeSub?.cancel();
+    _noticeSub = null;
+    _handledNotices.clear();
+    _handledCalls.clear();
+    _acceptDialogOpen = false;
+    _landingReady = false;
+  }
+
+  void _attachRealtimeListeners() {
+    _callSub?.cancel();
+    _noticeSub?.cancel();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    _callSub = FirebaseFirestore.instance
+        .collection('callSessions')
+        .where('participantIds', arrayContains: uid)
+        .where('status', isEqualTo: 'ringing')
+        .snapshots()
+        .listen((snap) {
+          if (_openCall != null) return;
+          final now = DateTime.now();
+          for (final doc in snap.docs) {
+            if (_handledCalls.contains(doc.id)) continue;
+            final data = doc.data();
+            if (data['calleeId'] != uid) continue;
+            final expiresAt = (data['expiresAt'] as Timestamp?)?.toDate();
+            if (expiresAt != null && expiresAt.isBefore(now)) continue;
+            _handledCalls.add(doc.id);
+            openNotification('incoming_call', doc.id);
+            break;
+          }
+        }, onError: (_) {});
+
+    _noticeSub = FirebaseFirestore.instance
+        .collection('notifications')
+        .where('userId', isEqualTo: uid)
+        .where('isRead', isEqualTo: false)
+        .snapshots()
+        .listen((snap) {
+          if (_acceptDialogOpen) return;
+          for (final doc in snap.docs) {
+            if (_handledNotices.contains(doc.id)) continue;
+            final data = doc.data();
+            final parsed = parseAcceptedNotification(
+              doc.id,
+              data['relatedId']?.toString(),
+            );
+            if (parsed == null) continue;
+            final navigator = rootNavigatorKey.currentState;
+            final ctx = navigator?.overlay?.context;
+            if (navigator == null || ctx == null) return;
+            _handledNotices.add(doc.id);
+            _showAcceptedDialog(
+              docRef: doc.reference,
+              conversationId: parsed.conversationId,
+              body:
+                  data['body']?.toString() ??
+                  'A donor accepted your blood request.',
+            );
+            break;
+          }
+        }, onError: (_) {});
+  }
+
+  Future<void> _showAcceptedDialog({
+    required DocumentReference<Map<String, dynamic>> docRef,
+    required String conversationId,
+    required String body,
+  }) async {
+    final navigator = rootNavigatorKey.currentState;
+    final ctx = navigator?.overlay?.context;
+    if (navigator == null || ctx == null || _acceptDialogOpen) return;
+    _acceptDialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: ctx,
+        builder:
+            (dialogContext) => AlertDialog(
+              title: const Text('Donor accepted your request'),
+              content: Text(body),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    docRef.update({'isRead': true}).catchError((_) {});
+                    Navigator.of(dialogContext).pop();
+                  },
+                  child: Text(AppLocalizations.of(ctx).back),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    docRef.update({'isRead': true}).catchError((_) {});
+                    Navigator.of(dialogContext).pop();
+                    navigator.push(
+                      MaterialPageRoute(
+                        builder:
+                            (_) => ChatScreen(
+                              conversationId: conversationId,
+                              title: AppLocalizations.of(ctx).chat,
+                            ),
+                      ),
+                    );
+                  },
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+      );
+    } finally {
+      _acceptDialogOpen = false;
+    }
   }
 
   /// Call once from main.dart, right after runApp(). Safe to call before
@@ -92,6 +232,10 @@ class PushNavigationService {
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
+
+    _authSub ??= FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user == null) detachRealtimeListeners();
+    });
 
     // 1) App is OPEN (foreground) when the push arrives.
     FirebaseMessaging.onMessage.listen(_showForegroundBanner);

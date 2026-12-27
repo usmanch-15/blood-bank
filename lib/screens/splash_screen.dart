@@ -36,7 +36,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 380),
     );
 
     _fadeAnimation = CurvedAnimation(
@@ -53,7 +53,7 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _bootstrap() async {
-    await Future.delayed(const Duration(milliseconds: 1400));
+    await Future.delayed(const Duration(milliseconds: 650));
     if (!mounted) return;
 
     final user = FirebaseAuth.instance.currentUser;

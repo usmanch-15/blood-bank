@@ -1,3 +1,4 @@
+import '../../core/errors/app_exceptions.dart';
 import '../../utils/feedback.dart';
 import 'dart:async';
 import 'package:provider/provider.dart';
@@ -47,6 +48,34 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
     super.dispose();
   }
 
+  void _attachOwnerStream() {
+    if (_subscription != null) return;
+    _subscription = FirebaseFirestore.instance
+        .doc('blood_requests/${widget.requestId}')
+        .snapshots()
+        .listen(
+          (doc) {
+            if (!mounted) return;
+            setState(() {
+              _data =
+                  doc.exists
+                      ? {...doc.data()!, 'canViewPrivate': true}
+                      : null;
+              _error = doc.exists ? null : 'This request was removed.';
+            });
+          },
+          onError: (Object e) {
+            if (mounted) {
+              setState(() {
+                _data = null;
+                _error =
+                    'Access changed or connection unavailable. Refresh to continue.';
+              });
+            }
+          },
+        );
+  }
+
   Future<void> _load() async {
     try {
       final data = await WorkflowService.request(widget.requestId);
@@ -55,31 +84,31 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
         _data = data;
         _error = null;
       });
-      if (data['canViewPrivate'] == true && _subscription == null) {
-        _subscription = FirebaseFirestore.instance
-            .doc('blood_requests/${widget.requestId}')
-            .snapshots()
-            .listen(
-              (doc) {
-                if (!mounted) return;
-                setState(() {
-                  _data =
-                      doc.exists
-                          ? {...doc.data()!, 'canViewPrivate': true}
-                          : null;
-                  _error = doc.exists ? null : 'This request was removed.';
-                });
-              },
-              onError: (Object e) {
-                if (mounted) {
-                  setState(() {
-                    _data = null;
-                    _error =
-                        'Access changed or connection unavailable. Refresh to continue.';
-                  });
-                }
-              },
-            );
+      if (data['canViewPrivate'] == true) {
+        _attachOwnerStream();
+      }
+    } on NetworkException catch (e) {
+      if (_uid != null) {
+        try {
+          final doc =
+              await FirebaseFirestore.instance
+                  .doc('blood_requests/${widget.requestId}')
+                  .get();
+          if (doc.exists && doc.data()?['requesterId'] == _uid && mounted) {
+            setState(() {
+              _data = {...doc.data()!, 'canViewPrivate': true};
+              _error = null;
+            });
+            _attachOwnerStream();
+            return;
+          }
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() {
+          _data = null;
+          _error = AppFeedback.message(e);
+        });
       }
     } catch (e) {
       if (mounted) {

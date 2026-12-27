@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../l10n/app_localizations.dart';
@@ -126,6 +127,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
   }
 
   Future<bool> _microphone() async {
+    if (kIsWeb) return true;
     final permission = await Permission.microphone.request();
     if (!mounted) return false;
     if (!permission.isGranted) {
@@ -186,51 +188,129 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final c = Theme.of(context).colorScheme;
+    final hasError = _error != null;
+    final statusText =
+        _error ??
+        (_state == 'failed'
+            ? l.callConnectionLost
+            : ['rejected', 'missed', 'cancelled', 'ended'].contains(_state)
+            ? l.callEnded
+            : _state == 'ringing'
+            ? l.callRinging
+            : _state == 'connected'
+            ? l.callInApp
+            : l.callConnecting);
     return Scaffold(
       appBar: AppBar(title: Text(l.callInApp)),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                _error == null ? Icons.phone_in_talk : Icons.error_outline,
-                size: 72,
-              ),
-              const SizedBox(height: 20),
-              Text(
-                _error ?? (_state == 'failed' ? l.callConnectionLost :
-                    ['rejected', 'missed', 'cancelled', 'ended'].contains(_state)
-                        ? l.callEnded :
-                    (_state == 'ringing'
-                        ? l.callRinging
-                        : _state == 'connected'
-                        ? l.callInApp
-                        : l.callConnecting)),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              if (_incoming && _state == 'ringing') ...[
-                FilledButton.icon(
-                  onPressed: _ending || _answering ? null : _answer,
-                  icon: const Icon(Icons.call),
-                  label: Text(l.answerCall),
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 112,
+                  height: 112,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color:
+                        hasError
+                            ? c.errorContainer
+                            : _state == 'connected'
+                            ? c.primaryContainer
+                            : c.surfaceContainerHigh,
+                  ),
+                  child: Icon(
+                    hasError
+                        ? Icons.error_outline_rounded
+                        : Icons.phone_in_talk_rounded,
+                    size: 52,
+                    color:
+                        hasError
+                            ? c.onErrorContainer
+                            : _state == 'connected'
+                            ? c.onPrimaryContainer
+                            : c.primary,
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 24),
+                Text(
+                  statusText,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: hasError ? c.error : c.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                if (_incoming && _state == 'ringing') ...[
+                  SizedBox(
+                    width: 220,
+                    child: FilledButton.icon(
+                      onPressed: _ending || _answering ? null : _answer,
+                      icon: const Icon(Icons.call_rounded),
+                      label: Text(l.answerCall),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (_state == 'connected') ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton.filledTonal(
+                        onPressed:
+                            _ending
+                                ? null
+                                : () async {
+                                  setState(() => _muted = !_muted);
+                                  await _rtc.setMuted(_muted);
+                                },
+                        icon: Icon(
+                          _muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                        ),
+                        tooltip: _muted ? l.unmuteCall : l.muteCall,
+                      ),
+                      const SizedBox(width: 20),
+                      IconButton.filledTonal(
+                        onPressed:
+                            _ending
+                                ? null
+                                : () async {
+                                  setState(() => _speaker = !_speaker);
+                                  await _rtc.setSpeaker(_speaker);
+                                },
+                        icon: Icon(
+                          _speaker
+                              ? Icons.volume_up_rounded
+                              : Icons.volume_down_rounded,
+                        ),
+                        tooltip: _speaker ? l.speakerOff : l.speakerOn,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                SizedBox(
+                  width: 220,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.error,
+                      foregroundColor: c.onError,
+                    ),
+                    onPressed: _ending ? null : _end,
+                    icon: const Icon(Icons.call_end_rounded),
+                    label: Text(
+                      _incoming && _state == 'ringing'
+                          ? l.rejectCall
+                          : l.endCall,
+                    ),
+                  ),
+                ),
               ],
-              if (_state == 'connected') Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                IconButton(onPressed: _ending ? null : () async { setState(() => _muted = !_muted); await _rtc.setMuted(_muted); }, icon: Icon(_muted ? Icons.mic_off : Icons.mic), tooltip: _muted ? l.unmuteCall : l.muteCall),
-                IconButton(onPressed: _ending ? null : () async { setState(() => _speaker = !_speaker); await _rtc.setSpeaker(_speaker); }, icon: Icon(_speaker ? Icons.volume_up : Icons.volume_down), tooltip: _speaker ? l.speakerOff : l.speakerOn),
-              ]),
-              FilledButton.icon(
-                onPressed: _ending ? null : _end,
-                icon: const Icon(Icons.call_end),
-                label: Text(
-                  _incoming && _state == 'ringing' ? l.rejectCall : l.endCall,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

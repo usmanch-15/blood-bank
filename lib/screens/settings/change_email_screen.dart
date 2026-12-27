@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../constants/app_colors.dart';
 import '../../services/settings_service.dart';
 import '../../l10n/app_localizations.dart';
+import '../../utils/feedback.dart';
 import '../../utils/input_formatters.dart';
 import '../../utils/validators.dart';
 
@@ -75,9 +76,7 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error: $e')));
+      AppFeedback.error(context, e);
     }
   }
 

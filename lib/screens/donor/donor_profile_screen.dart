@@ -198,9 +198,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-      );
+      AppFeedback.error(context, e);
     }
   }
 
