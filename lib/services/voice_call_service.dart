@@ -99,7 +99,13 @@ class AgoraVoiceController {
         onUserJoined: (_, __, ___) => onState('connected'),
         onUserOffline: (_, __, ___) => onState('ended'),
         onError: (err, _) => onState('error:$err'),
-        onConnectionStateChanged: (_, state, __) => onState(state.name),
+        onConnectionStateChanged: (_, state, __) {
+          if (state == ConnectionStateType.connectionStateFailed) {
+            onState('failed');
+          } else if (state == ConnectionStateType.connectionStateReconnecting) {
+            onState('reconnecting');
+          }
+        },
         onTokenPrivilegeWillExpire:
             (connection, token) => onTokenExpiring?.call(),
       ),

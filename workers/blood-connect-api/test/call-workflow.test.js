@@ -148,6 +148,11 @@ test('call policy enforces role, ring deadline, and busy-state semantics', () =>
     ['permission-denied', 'Only the recipient can answer.'],
   );
   assert.equal(callTransition(call, 'donor', 'accept', 20_000).status, 'accepted');
+  assert.deepEqual(
+    callTransition(call, 'donor', 'accept', 55_000).error,
+    ['failed-precondition', 'This call has ended.'],
+  );
+  assert.equal(callTransition(call, 'requester', 'end', 55_000).status, 'missed');
 });
 
 test('call creation validates the request pair and returns a server-issued token', async () => {

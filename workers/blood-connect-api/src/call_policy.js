@@ -41,6 +41,7 @@ export function callTransition(call, uid, action, nowMs) {
   }
   const isCallee = call.calleeId === uid;
   if (call.status === 'ringing' && isRingExpired(call, nowMs)) {
+    if (action === 'end') return { status: 'missed' };
     return { error: ['failed-precondition', 'This call has ended.'] };
   }
 

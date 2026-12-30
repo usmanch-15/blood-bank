@@ -109,7 +109,25 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
     await _rtc.join(
       session,
         onState: (value) {
-        if (mounted) setState(() => _state = value == 'connected' ? 'connected' : (value.contains('failed') || value.contains('disconnected') || value.contains('reconnecting')) ? 'failed' : value);
+        if (!mounted) return;
+        if (value.startsWith('error:')) {
+          setState(() {
+            _state = 'failed';
+            _error = AppLocalizations.of(context).callConnectionLost;
+          });
+          return;
+        }
+        setState(
+          () =>
+              _state =
+                  value == 'connected'
+                      ? 'connected'
+                      : (value.contains('failed') ||
+                          value.contains('disconnected') ||
+                          value.contains('reconnecting'))
+                      ? 'failed'
+                      : value,
+        );
       },
       onTokenExpiring: () async {
         final current = _session;
@@ -164,10 +182,15 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
       try {
         await VoiceCallService.update(session.sessionId, status);
       } catch (error) {
-        if (mounted) setState(() => _error = 'Could not update call: $error');
+        final msg = error.toString();
+        if (!msg.contains('This call has ended') && mounted) {
+          setState(() => _error = 'Could not update call: $error');
+        }
       }
     }
-    await _rtc.leave();
+    try {
+      await _rtc.leave().timeout(const Duration(seconds: 2));
+    } catch (_) {}
     if (mounted) Navigator.pop(context, _state == 'connected');
   }
 
