@@ -12,6 +12,7 @@ import '../communication/chat_screen.dart';
 import '../communication/voice_call_screen.dart';
 import '../../l10n/app_localizations.dart';
 import '../../constants/app_constants.dart';
+import '../../constants/app_spacing.dart';
 import '../../widgets/dashboard_components.dart';
 import '../../widgets/premium_ui.dart';
 import '../../widgets/premium_states.dart';
@@ -375,7 +376,12 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
               : Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.sm,
+                      AppSpacing.lg,
+                      AppSpacing.sm,
+                    ),
                     child: DashboardPanel(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -654,11 +660,33 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                                               'OpenStreetMap contributors',
                                             ),
                                           ),
+                                          PositionedDirectional(
+                                            top: AppSpacing.sm,
+                                            end: AppSpacing.sm,
+                                            child: GlassSurface(
+                                              borderRadius: BorderRadius.circular(
+                                                AppSpacing.radiusMd,
+                                              ),
+                                              child: IconButton(
+                                                tooltip: dashboardText(
+                                                  context,
+                                                  'Fit map range',
+                                                  'نقشہ مرکز میں لائیں',
+                                                ),
+                                                onPressed: _fitRange,
+                                                icon: Icon(
+                                                  Icons.my_location_rounded,
+                                                  color: c.primary,
+                                                  size: 20,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         ],
                                       ),
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: AppSpacing.sm),
                         ],
                         if (visible.isEmpty)
                           Padding(
@@ -687,27 +715,27 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                       ],
                     ),
                   ),
-                  Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: c.surfaceContainerLow,
-                      border: Border(
-                        top: BorderSide(
-                          color: c.outlineVariant.withValues(alpha: 0.65),
-                        ),
+                  SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        AppSpacing.sm,
+                        AppSpacing.lg,
+                        AppSpacing.sm,
                       ),
-                    ),
-                    child: SafeArea(
-                      top: false,
-                      child: Padding(
+                      child: GlassSurface(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusXl,
+                        ),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
+                          horizontal: AppSpacing.lg,
+                          vertical: AppSpacing.sm,
                         ),
                         child: Wrap(
                           alignment: WrapAlignment.end,
-                          spacing: 10,
-                          runSpacing: 8,
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
                           children: [
                             if (_cursor != null)
                               OutlinedButton(

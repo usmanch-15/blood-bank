@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../controllers/auth_controller.dart';
 import '../../core/errors/app_exceptions.dart';
 import '../../l10n/app_localizations.dart';
@@ -278,13 +279,13 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
               : ListView(
                 padding: dashboardInsets(context),
                 children: [
-                  DashboardPanel(
+                  AmbientHeroCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             BloodTypeBadge(
@@ -304,7 +305,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: AppSpacing.lg),
                         Text(
                           hospitalName.isEmpty
                               ? dashboardText(
@@ -313,17 +314,18 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                                 'ہسپتال کی تفصیل درج نہیں',
                               )
                               : hospitalName,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w800),
+                          style: AppTypography.display(
+                            context,
+                          ).copyWith(fontSize: 22),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: AppSpacing.md),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(
                             AppSpacing.radiusFull,
                           ),
                           child: LinearProgressIndicator(
                             value: (donatedQty / requestedQty).clamp(0.0, 1.0),
-                            minHeight: 8,
+                            minHeight: AppSpacing.sm,
                             backgroundColor: c.surfaceContainerHighest,
                             valueColor: AlwaysStoppedAnimation<Color>(
                               donatedQty >= requestedQty
@@ -332,10 +334,10 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: AppSpacing.sm),
                         Wrap(
-                          spacing: 16,
-                          runSpacing: 4,
+                          spacing: AppSpacing.lg,
+                          runSpacing: AppSpacing.xs,
                           children: [
                             Text(
                               dashboardText(
@@ -343,14 +345,12 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                                 'Requested: $requestedQty • Donated: $donatedQty • Remaining: $remainingQty',
                                 'مطلوبہ: $requestedQty • موصول: $donatedQty • باقی: $remainingQty',
                               ),
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: c.onSurfaceVariant),
+                              style: AppTypography.caption(context),
                             ),
                             if (deadline != null)
                               Text(
                                 '${dashboardText(context, 'Required by', 'درکار وقت')}: ${DateFormat('d MMM yyyy, h:mm a').format(deadline.toDate().toLocal())}',
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: c.onSurfaceVariant),
+                                style: AppTypography.caption(context),
                               ),
                           ],
                         ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../controllers/auth_controller.dart';
 import '../../widgets/dashboard_components.dart';
 import '../../widgets/paged_records.dart';
@@ -64,6 +65,7 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
     final okTone = AppColors.adaptiveSuccess(context);
 
     return Scaffold(
+      extendBody: true,
       appBar: AppBar(
         leading: IconButton(
           tooltip: dashboardText(context, 'Switch mode', 'موڈ تبدیل کریں'),
@@ -89,7 +91,7 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: FloatingGlassNavBar(
         selectedIndex: 0,
         onDestinationSelected: (i) {
           if (i == 1) _open(const RequestListScreen());
@@ -116,98 +118,100 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async => setState(() => _refresh++),
-          child: ListView(
-            padding: dashboardInsets(context),
-            children: [
-              // 1. Emergency blood request primary hero action
-              DashboardPanel(
-                borderColor: c.primary.withValues(alpha: 0.25),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: c.primaryContainer,
-                            borderRadius: BorderRadius.circular(
-                              AppSpacing.radiusFull,
+      body: AmbientBackdrop(
+        alignment: AlignmentDirectional.topEnd,
+        child: SafeArea(
+          bottom: false,
+          child: RefreshIndicator(
+            onRefresh: () async => setState(() => _refresh++),
+            child: ListView(
+              padding: dashboardInsets(context, bottom: 104),
+              children: [
+                // 1. Emergency blood request primary hero action with soft ambient illumination
+                AmbientHeroCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm + 2,
+                              vertical: AppSpacing.xs + 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.primaryContainer,
+                              borderRadius: BorderRadius.circular(
+                                AppSpacing.radiusFull,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.favorite_rounded,
+                                  size: 14,
+                                  color: c.onPrimaryContainer,
+                                ),
+                                const SizedBox(width: AppSpacing.xs + 2),
+                                Text(
+                                  dashboardText(
+                                    context,
+                                    'HERE TO HELP',
+                                    'مدد کے لیے حاضر',
+                                  ),
+                                  style: AppTypography.caption(context).copyWith(
+                                    color: c.onPrimaryContainer,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.favorite_rounded,
-                                size: 14,
-                                color: c.onPrimaryContainer,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                dashboardText(
-                                  context,
-                                  'HERE TO HELP',
-                                  'مدد کے لیے حاضر',
-                                ),
-                                style: TextStyle(
-                                  color: c.onPrimaryContainer,
-                                  fontSize: 11,
-                                  letterSpacing: 1.0,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
-                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      Text(
+                        dashboardText(
+                          context,
+                          name.isEmpty ? 'Hello' : 'Hello, $name',
+                          name.isEmpty ? 'سلام' : 'سلام، $name',
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      dashboardText(
-                        context,
-                        name.isEmpty ? 'Hello' : 'Hello, $name',
-                        name.isEmpty ? 'سلام' : 'سلام، $name',
+                        style: AppTypography.display(context),
                       ),
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      dashboardText(
-                        context,
-                        'Connect with compatible donors and track responses in real time.',
-                        'موزوں عطیہ دہندگان سے رابطہ کریں اور درخواستوں کی صورتحال دیکھیں۔',
+                      const SizedBox(height: AppSpacing.xs + 2),
+                      Text(
+                        dashboardText(
+                          context,
+                          'Connect with compatible donors and track responses in real time.',
+                          'موزوں عطیہ دہندگان سے رابطہ کریں اور درخواستوں کی صورتحال دیکھیں۔',
+                        ),
+                        style: AppTypography.body(
+                          context,
+                          color: c.onSurfaceVariant,
+                        ),
                       ),
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: c.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: FilledButton.icon(
-                        onPressed: () => _open(const BloodRequestFormScreen()),
-                        icon: const Icon(Icons.add_rounded),
-                        label: Text(
-                          dashboardText(
-                            context,
-                            'Create blood request',
-                            'خون کی درخواست بنائیں',
+                      const SizedBox(height: AppSpacing.xxl - 6),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: FilledButton.icon(
+                          onPressed:
+                              () => _open(const BloodRequestFormScreen()),
+                          icon: const Icon(Icons.add_rounded),
+                          label: Text(
+                            dashboardText(
+                              context,
+                              'Create blood request',
+                              'خون کی درخواست بنائیں',
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
 
               // 2. Request progress summary strip
               FutureBuilder<Map<String, int?>>(
@@ -264,10 +268,10 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
                 },
               ),
 
-              // 3. Urgent SOS panel
-              DashboardPanel(
-                tint: c.errorContainer.withValues(alpha: .28),
-                borderColor: c.error.withValues(alpha: 0.35),
+              // 3. Urgent SOS panel with subtle ambient emergency illumination
+              AmbientHeroCard(
+                accentGlow: AppTheme.ambientEmergency(context),
+                borderColor: c.error.withValues(alpha: 0.38),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -398,6 +402,7 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
                 ),
             ],
           ),
+        ),
         ),
       ),
     );

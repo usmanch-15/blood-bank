@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../controllers/reward_controller.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/reward_model.dart';
@@ -63,7 +64,9 @@ class _RewardsScreenState extends State<RewardsScreen> {
       appBar: AppBar(
         title: Text(dashboardText(context, 'My Rewards', 'میرے انعامات')),
       ),
-      body: Consumer<RewardController>(
+      body: AmbientBackdrop(
+        alignment: AlignmentDirectional.topCenter,
+        child: Consumer<RewardController>(
         builder: (context, controller, _) {
           if (controller.isLoading) {
             return Padding(
@@ -147,6 +150,7 @@ class _RewardsScreenState extends State<RewardsScreen> {
             ),
           );
         },
+      ),
       ),
     );
   }
@@ -255,25 +259,27 @@ class _TierProgressCard extends StatelessWidget {
     final tierProgress = TierProgress.forPoints(points);
     final currentTier = tierProgress.tier.value;
 
-    return DashboardPanel(
+    return AmbientHeroCard(
+      accentGlow: config.color.withValues(
+        alpha: Theme.of(context).brightness == Brightness.dark ? 0.16 : 0.08,
+      ),
+      borderColor: config.color.withValues(alpha: 0.28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Icon(Icons.trending_up_rounded, color: c.primary, size: 20),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   dashboardText(context, 'Tier Progress', 'درجے کی پیشرفت'),
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppTypography.title(context),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children:

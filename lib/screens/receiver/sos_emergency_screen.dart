@@ -1,3 +1,5 @@
+import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../widgets/dashboard_components.dart';
 import '../../utils/feedback.dart';
 import 'dart:async';
@@ -134,49 +136,68 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(AppLocalizations.of(context).sosEmergency)),
-    body: Form(
-      key: _form,
-      autovalidateMode: AutovalidateMode.onUserInteraction,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-        children: [
-          DashboardPanel(
-            tint: Theme.of(
-              context,
-            ).colorScheme.errorContainer.withValues(alpha: .25),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: Text(AppLocalizations.of(context).sosEmergency)),
+      body: AmbientBackdrop(
+        glowColor: AppTheme.ambientEmergency(context),
+        alignment: AlignmentDirectional.topCenter,
+        child: Form(
+          key: _form,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: ListView(
+            padding: dashboardInsets(context),
+            children: [
+              AmbientHeroCard(
+                accentGlow: AppTheme.ambientEmergency(context),
+                borderColor: c.error.withValues(alpha: 0.4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.sos, color: Theme.of(context).colorScheme.error),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        dashboardText(
-                          context,
-                          'Reach nearby donors',
-                          'قریبی عطیہ دہندگان کو اطلاع دیں',
+                    Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: c.errorContainer,
+                            borderRadius: BorderRadius.circular(
+                              AppSpacing.radiusMd,
+                            ),
+                          ),
+                          child: Icon(Icons.sos_rounded, color: c.error),
                         ),
-                        style: Theme.of(context).textTheme.titleLarge,
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Text(
+                            dashboardText(
+                              context,
+                              'Reach nearby donors',
+                              'قریبی عطیہ دہندگان کو اطلاع دیں',
+                            ),
+                            style: AppTypography.display(
+                              context,
+                            ).copyWith(fontSize: 22),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      dashboardText(
+                        context,
+                        'An SOS requests one urgent donation. For multiple units, create a blood request. Donor response is voluntary; contact emergency services when needed.',
+                        'ایس او ایس ایک فوری عطیے کی درخواست ہے۔ زیادہ یونٹس کے لیے خون کی درخواست بنائیں۔ عطیہ رضاکارانہ ہے؛ ضرورت ہو تو ایمرجنسی خدمات سے رابطہ کریں۔',
+                      ),
+                      style: AppTypography.body(
+                        context,
+                        color: c.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  dashboardText(
-                    context,
-                    'An SOS requests one urgent donation. For multiple units, create a blood request. Donor response is voluntary; contact emergency services when needed.',
-                    'ایس او ایس ایک فوری عطیے کی درخواست ہے۔ زیادہ یونٹس کے لیے خون کی درخواست بنائیں۔ عطیہ رضاکارانہ ہے؛ ضرورت ہو تو ایمرجنسی خدمات سے رابطہ کریں۔',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
+              ),
           DashboardPanel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -366,5 +387,7 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
         ],
       ),
     ),
+    ),
   );
+  }
 }

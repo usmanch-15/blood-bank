@@ -99,14 +99,25 @@ class _SplashScreenState extends State<SplashScreen>
             ],
           ),
         ),
-        child: SafeArea(
-          child: FadeTransition(
-            opacity: _fadeAnimation,
-            child: ScaleTransition(
-              scale: _scaleAnimation,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-                child: Column(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.18),
+              radius: 0.95,
+              colors: [
+                AppColors.primaryRed.withValues(alpha: 0.34),
+                Colors.transparent,
+              ],
+            ),
+          ),
+          child: SafeArea(
+            child: FadeTransition(
+              opacity: _fadeAnimation,
+              child: ScaleTransition(
+                scale: _scaleAnimation,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
+                  child: Column(
                   children: [
                     const Spacer(flex: 2),
                     Container(
@@ -174,6 +185,7 @@ class _SplashScreenState extends State<SplashScreen>
                 ),
               ),
             ),
+          ),
           ),
         ),
       ),

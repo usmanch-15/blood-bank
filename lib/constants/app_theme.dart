@@ -355,6 +355,87 @@ class AppTheme {
     );
   }
 
+  /// Returns the base brightness-resolved glass surface background.
+  static Color glassFill(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? AppColors.glassDarkFill
+          : AppColors.glassLightFill;
+
+  /// Returns a crisp hairline border suited for translucent glass surfaces.
+  static Color glassBorder(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? AppColors.glassDarkBorder
+          : Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.72);
+
+  /// Returns soft radial ambient crimson tint scaled for the active brightness.
+  static Color ambientCrimson(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? AppColors.ambientCrimsonDark
+          : AppColors.ambientCrimsonLight;
+
+  static Color ambientEmergency(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? AppColors.ambientEmergencyDark
+          : AppColors.ambientEmergencyLight;
+
   static final ThemeData lightTheme = _buildTheme(Brightness.light);
   static final ThemeData darkTheme = _buildTheme(Brightness.dark);
+}
+
+/// Centralized four-level typography scale (Display, Title, Body, Caption)
+/// with language-aware Urdu/RTL metrics so Urdu glyphs retain generous line height
+/// and zero negative letter-spacing compression.
+abstract final class AppTypography {
+  static bool _isUrdu(BuildContext context) =>
+      Localizations.maybeLocaleOf(context)?.languageCode == 'ur';
+
+  /// Level 1 — Display: dashboard welcome headings, main titles, emergency headers.
+  static TextStyle display(BuildContext context, {Color? color}) {
+    final base = Theme.of(context).textTheme.headlineMedium;
+    final urdu = _isUrdu(context);
+    return (base ?? const TextStyle(fontSize: 24, fontWeight: FontWeight.w800))
+        .copyWith(
+          color: color ?? Theme.of(context).colorScheme.onSurface,
+          fontWeight: FontWeight.w800,
+          height: urdu ? 1.38 : 1.2,
+          letterSpacing: urdu ? 0 : -0.4,
+        );
+  }
+
+  /// Level 2 — Title: section headings, card titles, metric titles.
+  static TextStyle title(BuildContext context, {Color? color}) {
+    final base = Theme.of(context).textTheme.titleMedium;
+    final urdu = _isUrdu(context);
+    return (base ?? const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))
+        .copyWith(
+          color: color ?? Theme.of(context).colorScheme.onSurface,
+          fontWeight: FontWeight.w700,
+          height: urdu ? 1.42 : 1.28,
+          letterSpacing: urdu ? 0 : -0.15,
+        );
+  }
+
+  /// Level 3 — Body: descriptions, form content, request details, regular text.
+  static TextStyle body(BuildContext context, {Color? color}) {
+    final base = Theme.of(context).textTheme.bodyMedium;
+    final urdu = _isUrdu(context);
+    return (base ?? const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w400))
+        .copyWith(
+          color: color ?? Theme.of(context).colorScheme.onSurface,
+          height: urdu ? 1.55 : 1.45,
+          letterSpacing: 0,
+        );
+  }
+
+  /// Level 4 — Caption: timestamps, metadata, supporting labels, secondary info.
+  static TextStyle caption(BuildContext context, {Color? color}) {
+    final base = Theme.of(context).textTheme.bodySmall;
+    final urdu = _isUrdu(context);
+    return (base ?? const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500))
+        .copyWith(
+          color: color ?? Theme.of(context).colorScheme.onSurfaceVariant,
+          height: urdu ? 1.48 : 1.38,
+          letterSpacing: urdu ? 0 : 0.1,
+        );
+  }
 }

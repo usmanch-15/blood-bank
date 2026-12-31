@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../services/auth_service.dart';
 import '../../services/push_navigation_service.dart';
 import '../../widgets/dashboard_components.dart'; // ✅ light-touch polish
@@ -209,8 +210,11 @@ class _LoginScreenState extends State<LoginScreen>
     final l = AppLocalizations.of(context);
     final c = Theme.of(context).colorScheme;
     return Scaffold(
-      body: SafeArea(
-        child: Center(
+      body: AmbientBackdrop(
+        alignment: AlignmentDirectional.topCenter,
+        radius: 1.4,
+        child: SafeArea(
+          child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: AppSpacing.maxAuthWidth),
             child: AutofillGroup(
@@ -283,22 +287,24 @@ class _LoginScreenState extends State<LoginScreen>
                               ),
                             ],
                           ),
-                          const SizedBox(height: 28),
+                          const SizedBox(height: AppSpacing.xxl),
                           Text(
                             l.welcomeBack,
-                            style: Theme.of(context).textTheme.headlineMedium,
+                            style: AppTypography.display(context),
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: AppSpacing.sm),
                           Text(
                             dashboardText(
                               context,
                               'Sign in to manage your requests and donations.',
                               'اپنی درخواستیں اور عطیات دیکھنے کے لیے سائن ان کریں۔',
                             ),
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: c.onSurfaceVariant),
+                            style: AppTypography.body(
+                              context,
+                              color: c.onSurfaceVariant,
+                            ),
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: AppSpacing.xxl),
                           DashboardPanel(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -387,6 +393,7 @@ class _LoginScreenState extends State<LoginScreen>
               ),
             ),
           ),
+        ),
         ),
       ),
     );

@@ -1,16 +1,224 @@
+import 'dart:ui';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
+
 import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
+import '../constants/app_theme.dart';
 
 String dashboardText(BuildContext context, String en, String ur) =>
     Localizations.localeOf(context).languageCode == 'ur' ? ur : en;
 
-EdgeInsets dashboardInsets(BuildContext context) {
+EdgeInsets dashboardInsets(
+  BuildContext context, {
+  double bottom = AppSpacing.xxxl,
+}) {
   final width = MediaQuery.sizeOf(context).width;
-  final horizontal = width > 760 ? (width - 720) / 2 : 16.0;
-  return EdgeInsets.fromLTRB(horizontal, 12, horizontal, 28);
+  final horizontal =
+      width > AppSpacing.maxContentWidth + AppSpacing.xxxl
+          ? (width - AppSpacing.maxContentWidth) / 2
+          : AppSpacing.lg;
+  return EdgeInsets.fromLTRB(horizontal, AppSpacing.lg, horizontal, bottom);
+}
+
+/// Subtle ambient radial glow rendered behind selected hero sections or screens.
+class AmbientBackdrop extends StatelessWidget {
+  final Widget child;
+  final Color? glowColor;
+  final AlignmentGeometry alignment;
+  final double radius;
+
+  const AmbientBackdrop({
+    super.key,
+    required this.child,
+    this.glowColor,
+    this.alignment = AlignmentDirectional.topEnd,
+    this.radius = 1.25,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final tint = glowColor ?? AppTheme.ambientCrimson(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface,
+        gradient: RadialGradient(
+          center: alignment.resolve(Directionality.of(context)),
+          radius: radius,
+          colors: [tint, c.surface.withValues(alpha: 0.0)],
+          stops: const [0.0, 0.72],
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Controlled layered glassmorphism surface with crisp hairline borders.
+/// Use selectively on floating navigation, map overlays, and floating controls.
+class GlassSurface extends StatelessWidget {
+  final Widget child;
+  final BorderRadius? borderRadius;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+  final double blurSigma;
+
+  const GlassSurface({
+    super.key,
+    required this.child,
+    this.borderRadius,
+    this.padding,
+    this.margin,
+    this.blurSigma = 12,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = borderRadius ?? BorderRadius.circular(AppSpacing.radiusXl);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    return Container(
+      margin: margin,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color:
+                isLight
+                    ? AppColors.shadowMedium
+                    : Colors.black.withValues(alpha: 0.36),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              color: AppTheme.glassFill(context),
+              borderRadius: radius,
+              border: Border.all(
+                color: AppTheme.glassBorder(context),
+                width: 1,
+              ),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Floating glassmorphic bottom navigation dock for Donor and Receiver homes.
+class FloatingGlassNavBar extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
+  final List<NavigationDestination> destinations;
+
+  const FloatingGlassNavBar({
+    super.key,
+    required this.selectedIndex,
+    required this.onDestinationSelected,
+    required this.destinations,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          0,
+          AppSpacing.lg,
+          AppSpacing.sm,
+        ),
+        child: GlassSurface(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+          child: NavigationBarTheme(
+            data: Theme.of(context).navigationBarTheme.copyWith(
+              height: 64,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              indicatorColor: c.primaryContainer,
+            ),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeBottom: true,
+              child: NavigationBar(
+                selectedIndex: selectedIndex,
+                onDestinationSelected: onDestinationSelected,
+                destinations: destinations,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hero container combining soft ambient corner lighting with structured 8-pt spacing.
+class AmbientHeroCard extends StatelessWidget {
+  final Widget child;
+  final Color? accentGlow;
+  final Color? borderColor;
+  final EdgeInsetsGeometry? padding;
+
+  const AmbientHeroCard({
+    super.key,
+    required this.child,
+    this.accentGlow,
+    this.borderColor,
+    this.padding,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final glow = accentGlow ?? AppTheme.ambientCrimson(context);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+      padding: padding ?? const EdgeInsets.all(AppSpacing.xxl),
+      decoration: BoxDecoration(
+        color: isLight ? c.surfaceContainerLow : c.surfaceContainerLow,
+        gradient: RadialGradient(
+          center:
+              Directionality.of(context) == TextDirection.rtl
+                  ? Alignment.topLeft
+                  : Alignment.topRight,
+          radius: 1.45,
+          colors: [glow, c.surfaceContainerLow],
+          stops: const [0.0, 0.82],
+        ),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        border: Border.all(
+          color: borderColor ?? c.primary.withValues(alpha: 0.22),
+        ),
+        boxShadow:
+            isLight
+                ? [
+                  BoxShadow(
+                    color: AppColors.shadowLight,
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+                : null,
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
 }
 
 class DashboardPanel extends StatelessWidget {
@@ -29,7 +237,7 @@ class DashboardPanel extends StatelessWidget {
     final isLight = Theme.of(context).brightness == Brightness.light;
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: tint ?? c.surfaceContainerLow,
@@ -97,15 +305,15 @@ class MetricStatCard extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
                   color: tone.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                 ),
                 child: Icon(icon, color: tone, size: 22),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,7 +323,8 @@ class MetricStatCard extends StatelessWidget {
                       value,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      style: AppTypography.title(context).copyWith(
+                        fontSize: 20,
                         fontWeight: FontWeight.w800,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -124,9 +333,7 @@ class MetricStatCard extends StatelessWidget {
                       label,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: c.onSurfaceVariant,
-                      ),
+                      style: AppTypography.caption(context),
                     ),
                   ],
                 ),
@@ -159,19 +366,17 @@ class DashboardErrorPanel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(Icons.error_outline_rounded, color: c.error, size: 20),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpacing.sm + 2),
               Expanded(
                 child: Text(
                   message,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: c.onSurface,
-                  ),
+                  style: AppTypography.body(context),
                 ),
               ),
             ],
           ),
           if (onRetry != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -193,15 +398,16 @@ class DashboardHeading extends StatelessWidget {
   const DashboardHeading(this.title, {super.key, this.action, this.onTap});
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 10, bottom: 12),
+    padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.md),
     child: Row(
       children: [
         Expanded(
           child: Text(
             title,
-            style: Theme.of(
-              context,
-            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            style: AppTypography.title(context).copyWith(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ),
         if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
@@ -238,35 +444,33 @@ class DashboardAction extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            padding: const EdgeInsets.all(AppSpacing.lg),
             child: Row(
               children: [
                 CircleAvatar(
                   backgroundColor: c.primaryContainer,
                   child: Icon(icon, color: c.onPrimaryContainer),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: AppSpacing.lg - 2),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         title,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                        style: AppTypography.title(context).copyWith(
+                          fontSize: 15,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: AppSpacing.xs),
                       Text(
                         subtitle,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: c.onSurfaceVariant,
-                        ),
+                        style: AppTypography.caption(context),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: AppSpacing.sm),
                 Icon(Icons.chevron_right_rounded, color: c.onSurfaceVariant),
               ],
             ),
@@ -336,10 +540,10 @@ class OpportunityCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(AppSpacing.md),
                 decoration: BoxDecoration(
                   color: c.primaryContainer,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd + 2),
                 ),
                 child: Text(
                   '${data['bloodGroup'] ?? '—'}',
@@ -351,7 +555,7 @@ class OpportunityCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Text(
                   (data['hospitalName'] ?? '').toString().isEmpty
@@ -361,17 +565,15 @@ class OpportunityCard extends StatelessWidget {
                         'خون کی درخواست',
                       )
                       : data['hospitalName'].toString(),
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppTypography.title(context),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.sm),
               Flexible(
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
+                    horizontal: AppSpacing.sm + 2,
+                    vertical: AppSpacing.xs,
                   ),
                   decoration: BoxDecoration(
                     color:
@@ -384,8 +586,7 @@ class OpportunityCard extends StatelessWidget {
                     urgencyLabel,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
+                    style: AppTypography.caption(context).copyWith(
                       color: urgent ? c.onErrorContainer : c.onSurfaceVariant,
                       fontWeight: FontWeight.w700,
                     ),
@@ -394,26 +595,28 @@ class OpportunityCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm + 2,
+              vertical: AppSpacing.xs,
+            ),
             decoration: BoxDecoration(
               color: c.primaryContainer.withValues(alpha: .65),
               borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
             ),
             child: Text(
               statusLabel,
-              style: TextStyle(
-                fontSize: 12,
+              style: AppTypography.caption(context).copyWith(
                 color: c.onPrimaryContainer,
                 fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.sm + 2),
           Wrap(
-            spacing: 14,
-            runSpacing: 8,
+            spacing: AppSpacing.lg - 2,
+            runSpacing: AppSpacing.sm,
             children: [
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -423,7 +626,7 @@ class OpportunityCard extends StatelessWidget {
                     size: 16,
                     color: c.onSurfaceVariant,
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: AppSpacing.xs),
                   Flexible(
                     child: Text(
                       dashboardText(
@@ -431,7 +634,7 @@ class OpportunityCard extends StatelessWidget {
                         '$units unit(s) remaining',
                         '$units یونٹ باقی',
                       ),
-                      style: TextStyle(color: c.onSurfaceVariant),
+                      style: AppTypography.caption(context),
                     ),
                   ),
                 ],
@@ -445,7 +648,7 @@ class OpportunityCard extends StatelessWidget {
                       size: 16,
                       color: c.onSurfaceVariant,
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: AppSpacing.xs),
                     Flexible(
                       child: Text(
                         dashboardText(
@@ -453,7 +656,7 @@ class OpportunityCard extends StatelessWidget {
                           'Approx. ${distance.toStringAsFixed(0)} km',
                           'تقریباً ${distance.toStringAsFixed(0)} کلومیٹر',
                         ),
-                        style: TextStyle(color: c.onSurfaceVariant),
+                        style: AppTypography.caption(context),
                       ),
                     ),
                   ],
@@ -462,13 +665,13 @@ class OpportunityCard extends StatelessWidget {
           ),
           if (date != null)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
               child: Text(
                 '${dashboardText(context, 'Required by', 'درکار وقت')}: ${DateFormat('d MMM, h:mm a', Localizations.localeOf(context).languageCode).format(date.toLocal())}',
-                style: TextStyle(color: c.onSurfaceVariant),
+                style: AppTypography.caption(context),
               ),
             ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(

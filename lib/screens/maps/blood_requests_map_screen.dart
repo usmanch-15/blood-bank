@@ -163,8 +163,10 @@ class _BloodRequestsMapScreenState extends State<BloodRequestsMapScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: DashboardPanel(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: GlassSurface(
+              borderRadius: BorderRadius.circular(16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
                   Text(
@@ -284,6 +286,30 @@ class _BloodRequestsMapScreenState extends State<BloodRequestsMapScreen> {
                             ),
                             const SimpleAttributionWidget(
                               source: Text('OpenStreetMap contributors'),
+                            ),
+                            PositionedDirectional(
+                              top: 8,
+                              end: 8,
+                              child: GlassSurface(
+                                borderRadius: BorderRadius.circular(12),
+                                child: IconButton(
+                                  tooltip: dashboardText(
+                                    context,
+                                    'Reset view',
+                                    'نقشہ ری سیٹ کریں',
+                                  ),
+                                  onPressed:
+                                      () => _map.move(
+                                        const LatLng(30.3753, 69.3451),
+                                        6,
+                                      ),
+                                  icon: Icon(
+                                    Icons.my_location_rounded,
+                                    color: c.primary,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
                             ),
                           ],
                         ),

@@ -251,6 +251,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
     final warnTone = AppColors.adaptiveWarning(context);
 
     return Scaffold(
+      extendBody: true,
       appBar: AppBar(
         leading: IconButton(
           tooltip: dashboardText(context, 'Switch mode', 'موڈ تبدیل کریں'),
@@ -276,7 +277,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: FloatingGlassNavBar(
         selectedIndex: 0,
         onDestinationSelected: (i) {
           if (i == 1) _requests();
@@ -303,184 +304,204 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _refresh,
-          child: ListView(
-            padding: dashboardInsets(context),
-            children: [
-              // 1. Personalized welcome + Blood group & availability summary
-              DashboardPanel(
-                tint: c.surfaceContainerLow,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 52,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            gradient: AppColors.primaryGradient,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Center(
-                            child: Text(
-                              user?.bloodGroup ?? '—',
-                              textDirection: TextDirection.ltr,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
+      body: AmbientBackdrop(
+        alignment: AlignmentDirectional.topEnd,
+        child: SafeArea(
+          bottom: false,
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              padding: dashboardInsets(context, bottom: 104),
+              children: [
+                // 1. Personalized welcome hero with ambient light & Blood group priority
+                AmbientHeroCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              gradient: AppColors.primaryGradient,
+                              borderRadius: BorderRadius.circular(
+                                AppSpacing.radiusLg,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.shadowRed,
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Center(
+                              child: Text(
+                                user?.bloodGroup ?? '—',
+                                textDirection: TextDirection.ltr,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
                           ),
+                          const SizedBox(width: AppSpacing.lg),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  dashboardText(
+                                    context,
+                                    name.isEmpty
+                                        ? 'Welcome back'
+                                        : 'Hello, $name',
+                                    name.isEmpty ? 'خوش آمدید' : 'سلام، $name',
+                                  ),
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.headlineSmall?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  dashboardText(
+                                    context,
+                                    'Your next act of kindness starts here.',
+                                    'آپ کی مدد کا اگلا قدم یہیں سے شروع ہوتا ہے۔',
+                                  ),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(color: c.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          StatusBadge(
+                            status: BadgeStatus.custom,
+                            customLabel:
+                                isAvailable
+                                    ? dashboardText(
+                                      context,
+                                      'Available to donate',
+                                      'عطیہ کے لیے دستیاب',
+                                    )
+                                    : dashboardText(
+                                      context,
+                                      'Currently paused',
+                                      'فی الحال غیر دستیاب',
+                                    ),
+                            customColor:
+                                isAvailable ? okTone : c.onSurfaceVariant,
+                            icon:
+                                isAvailable
+                                    ? Icons.check_circle_rounded
+                                    : Icons.pause_circle_outline_rounded,
+                          ),
+                          StatusBadge(
+                            status: BadgeStatus.custom,
+                            customLabel:
+                                isEligible
+                                    ? dashboardText(
+                                      context,
+                                      'Eligible now',
+                                      'ابھی اہل ہیں',
+                                    )
+                                    : dashboardText(
+                                      context,
+                                      'Wait ${daysLeft ?? 0}d',
+                                      '${daysLeft ?? 0} دن باقی',
+                                    ),
+                            customColor: isEligible ? okTone : warnTone,
+                            icon:
+                                isEligible
+                                    ? Icons.health_and_safety_rounded
+                                    : Icons.schedule_rounded,
+                          ),
+                        ],
+                      ),
+                      const Divider(height: AppSpacing.xxl),
+                      // 2. Donor availability switch
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          dashboardText(
+                            context,
+                            'Available to donate',
+                            'عطیہ دینے کے لیے دستیاب',
+                          ),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        subtitle: Text(
+                          dashboardText(
+                            context,
+                            'Let nearby receivers know you can help.',
+                            'قریبی ضرورت مندوں کو اپنی دستیابی بتائیں۔',
+                          ),
+                        ),
+                        value: isAvailable,
+                        onChanged:
+                            _saving || user == null ? null : _availability,
+                      ),
+                      if (user != null &&
+                          user.isAvailable &&
+                          (!user.locationSharingEnabled ||
+                              user.latitude == null ||
+                              user.longitude == null))
+                        Container(
+                          margin: const EdgeInsets.only(top: AppSpacing.sm),
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: c.primaryContainer.withValues(alpha: 0.35),
+                            borderRadius: BorderRadius.circular(
+                              AppSpacing.radiusMd,
+                            ),
+                            border: Border.all(
+                              color: c.primary.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Row(
                             children: [
-                              Text(
-                                dashboardText(
-                                  context,
-                                  name.isEmpty ? 'Welcome back' : 'Hello, $name',
-                                  name.isEmpty ? 'خوش آمدید' : 'سلام، $name',
-                                ),
-                                style: Theme.of(context).textTheme.titleLarge
-                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              Icon(
+                                Icons.location_off_outlined,
+                                color: c.primary,
+                                size: 20,
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                dashboardText(
-                                  context,
-                                  'Your next act of kindness starts here.',
-                                  'آپ کی مدد کا اگلا قدم یہیں سے شروع ہوتا ہے۔',
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  dashboardText(
+                                    context,
+                                    'Share your approximate location to appear on the nearby donor map.',
+                                    'قریبی عطیہ دہندگان کے نقشے پر نظر آنے کے لیے اپنا تقریبی مقام شیئر کریں۔',
+                                  ),
+                                  style: Theme.of(context).textTheme.bodySmall,
                                 ),
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: c.onSurfaceVariant),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              TextButton(
+                                onPressed:
+                                    _saving ? null : _enableLocationSharing,
+                                child: Text(
+                                  dashboardText(context, 'Enable', 'فعال کریں'),
+                                ),
                               ),
                             ],
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        StatusBadge(
-                          status: BadgeStatus.custom,
-                          customLabel:
-                              isAvailable
-                                  ? dashboardText(
-                                    context,
-                                    'Available to donate',
-                                    'عطیہ کے لیے دستیاب',
-                                  )
-                                  : dashboardText(
-                                    context,
-                                    'Currently paused',
-                                    'فی الحال غیر دستیاب',
-                                  ),
-                          customColor: isAvailable ? okTone : c.onSurfaceVariant,
-                          icon:
-                              isAvailable
-                                  ? Icons.check_circle_rounded
-                                  : Icons.pause_circle_outline_rounded,
-                        ),
-                        StatusBadge(
-                          status: BadgeStatus.custom,
-                          customLabel:
-                              isEligible
-                                  ? dashboardText(
-                                    context,
-                                    'Eligible now',
-                                    'ابھی اہل ہیں',
-                                  )
-                                  : dashboardText(
-                                    context,
-                                    'Wait ${daysLeft ?? 0}d',
-                                    '${daysLeft ?? 0} دن باقی',
-                                  ),
-                          customColor: isEligible ? okTone : warnTone,
-                          icon:
-                              isEligible
-                                  ? Icons.health_and_safety_rounded
-                                  : Icons.schedule_rounded,
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 24),
-                    // 2. Donor availability switch
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        dashboardText(
-                          context,
-                          'Available to donate',
-                          'عطیہ دینے کے لیے دستیاب',
-                        ),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        dashboardText(
-                          context,
-                          'Let nearby receivers know you can help.',
-                          'قریبی ضرورت مندوں کو اپنی دستیابی بتائیں۔',
-                        ),
-                      ),
-                      value: isAvailable,
-                      onChanged: _saving || user == null ? null : _availability,
-                    ),
-                    if (user != null &&
-                        user.isAvailable &&
-                        (!user.locationSharingEnabled ||
-                            user.latitude == null ||
-                            user.longitude == null))
-                      Container(
-                        margin: const EdgeInsets.only(top: 10),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: c.primaryContainer.withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: c.primary.withValues(alpha: 0.28),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.location_off_outlined,
-                              color: c.primary,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                dashboardText(
-                                  context,
-                                  'Share your approximate location to appear on the nearby donor map.',
-                                  'قریبی عطیہ دہندگان کے نقشے پر نظر آنے کے لیے اپنا تقریبی مقام شیئر کریں۔',
-                                ),
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            TextButton(
-                              onPressed:
-                                  _saving ? null : _enableLocationSharing,
-                              child: Text(
-                                dashboardText(context, 'Enable', 'فعال کریں'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
 
               // 3. Donation impact summary (Fintech KPI strip)
               LayoutBuilder(
@@ -717,6 +738,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

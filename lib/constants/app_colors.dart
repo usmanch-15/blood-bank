@@ -49,6 +49,16 @@ class AppColors {
   static const Color shadowMedium = Color(0x1A141821);
   static const Color shadowRed = Color(0x2EC81E32);
 
+  // Ambient Light & Selective Glass Tokens
+  static const Color ambientCrimsonLight = Color(0x14C81E32);
+  static const Color ambientCrimsonDark = Color(0x29FF6B7A);
+  static const Color ambientEmergencyLight = Color(0x1ADC2626);
+  static const Color ambientEmergencyDark = Color(0x2EEB445A);
+  static const Color glassLightFill = Color(0xD6FFFFFF);
+  static const Color glassDarkFill = Color(0xCC171E28);
+  static const Color glassLightBorder = Color(0xB3FFFFFF);
+  static const Color glassDarkBorder = Color(0x40FFFFFF);
+
   // Brand & Status Gradients
   static const LinearGradient primaryGradient = LinearGradient(
     colors: [primaryRed, primaryRedDeep],

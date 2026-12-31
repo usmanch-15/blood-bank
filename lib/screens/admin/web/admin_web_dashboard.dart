@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../../constants/app_colors.dart';
+import '../../../constants/app_spacing.dart';
 import '../../../services/auth_service.dart';
 import '../../../utils/feedback.dart';
 import '../../../widgets/premium_states.dart';
@@ -431,20 +432,15 @@ class _TopBar extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final liveColor = AppColors.adaptiveSuccess(context);
-    return Container(
-      height: 68,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(
-        color:
-            Theme.of(context).brightness == Brightness.light
-                ? c.surface
-                : c.surfaceContainerLow,
-        border: Border(
-          bottom: BorderSide(color: c.outlineVariant.withValues(alpha: 0.75)),
-        ),
+    return AdminGlassBar(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xxl,
+        vertical: AppSpacing.sm,
       ),
-      child: Row(
-        children: [
+      child: SizedBox(
+        height: 52,
+        child: Row(
+          children: [
           if (compact) ...[
             IconButton(
               tooltip: 'Open menu',
@@ -533,6 +529,7 @@ class _TopBar extends StatelessWidget {
             ),
           ],
         ],
+        ),
       ),
     );
   }
@@ -629,58 +626,69 @@ class _DashboardHomeState extends State<_DashboardHome> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _sectionHeader(context, 'OVERVIEW', 'At a glance'),
+          AdminAmbientHero(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _sectionHeader(context, 'OVERVIEW', 'At a glance', live: true),
+                FutureBuilder<Map<String, int>>(
+                  future: _fetchStats(),
+                  builder: (context, snap) {
+                    if (snap.connectionState == ConnectionState.waiting) {
+                      return const PremiumLoading(rows: 2);
+                    }
+                    if (snap.hasError) {
+                      return PremiumErrorState(
+                        message: AppFeedback.message(snap.error!),
+                        onRetry: () => setState(() {}),
+                      );
+                    }
+                    final data =
+                        snap.data ??
+                        {
+                          'users': 0,
+                          'requests': 0,
+                          'donations': 0,
+                          'activeUsers': 0,
+                        };
 
-          FutureBuilder<Map<String, int>>(
-            future: _fetchStats(),
-            builder: (context, snap) {
-              if (snap.connectionState == ConnectionState.waiting) {
-                return const PremiumLoading(rows: 2);
-              }
-              if (snap.hasError) {
-                return PremiumErrorState(
-                  message: AppFeedback.message(snap.error!),
-                  onRetry: () => setState(() {}),
-                );
-              }
-              final data =
-                  snap.data ??
-                  {'users': 0, 'requests': 0, 'donations': 0, 'activeUsers': 0};
-
-              return Wrap(
-                spacing: 16,
-                runSpacing: 16,
-                children: [
-                  AdminMetricCard(
-                    label: 'Total Users',
-                    value: '${data['users']}',
-                    icon: Icons.people_alt_rounded,
-                    color: _T.azure,
-                  ),
-                  AdminMetricCard(
-                    label: 'Blood Requests',
-                    value: '${data['requests']}',
-                    icon: Icons.bloodtype_rounded,
-                    color: _T.crimson,
-                  ),
-                  AdminMetricCard(
-                    label: 'Donations',
-                    value: '${data['donations']}',
-                    icon: Icons.favorite_rounded,
-                    color: _T.emerald,
-                  ),
-                  AdminMetricCard(
-                    label: 'Active Users',
-                    value: '${data['activeUsers']}',
-                    icon: Icons.verified_user_rounded,
-                    color: _T.emerald,
-                  ),
-                ],
-              );
-            },
+                    return Wrap(
+                      spacing: 16,
+                      runSpacing: 16,
+                      children: [
+                        AdminMetricCard(
+                          label: 'Total Users',
+                          value: '${data['users']}',
+                          icon: Icons.people_alt_rounded,
+                          color: _T.azure,
+                        ),
+                        AdminMetricCard(
+                          label: 'Blood Requests',
+                          value: '${data['requests']}',
+                          icon: Icons.bloodtype_rounded,
+                          color: _T.crimson,
+                        ),
+                        AdminMetricCard(
+                          label: 'Donations',
+                          value: '${data['donations']}',
+                          icon: Icons.favorite_rounded,
+                          color: _T.emerald,
+                        ),
+                        AdminMetricCard(
+                          label: 'Active Users',
+                          value: '${data['activeUsers']}',
+                          icon: Icons.verified_user_rounded,
+                          color: _T.emerald,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
 
-          const SizedBox(height: 36),
+          const SizedBox(height: 32),
           _sectionHeader(
             context,
             'ACTIVITY',

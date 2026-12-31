@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../../constants/app_spacing.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/workflow_service.dart';
 import '../../utils/feedback.dart';
@@ -519,53 +520,60 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _body,
-                      enabled: !_readOnly && !_blocked,
-                      maxLength: 2000,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      decoration: InputDecoration(
-                        counterText: '',
-                        hintText: dashboardText(
-                          context,
-                          'Type a message…',
-                          'پیغام لکھیں…',
-                        ),
-                        filled: true,
-                        fillColor: c.surfaceContainerLow,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide(
-                            color: c.outlineVariant.withValues(alpha: 0.6),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                AppSpacing.sm,
+              ),
+              child: GlassSurface(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.xs + 2,
+                  AppSpacing.xs + 2,
+                  AppSpacing.xs + 2,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _body,
+                        enabled: !_readOnly && !_blocked,
+                        maxLength: 2000,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _send(),
+                        decoration: InputDecoration(
+                          counterText: '',
+                          hintText: dashboardText(
+                            context,
+                            'Type a message…',
+                            'پیغام لکھیں…',
+                          ),
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xs,
+                            vertical: AppSpacing.sm + 2,
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: IconButton.filled(
-                      onPressed:
-                          _sending || _readOnly || _blocked ? null : _send,
-                      tooltip: dashboardText(context, 'Send', 'بھیجیں'),
-                      icon: const Icon(Icons.send_rounded),
+                    const SizedBox(width: AppSpacing.sm),
+                    SizedBox(
+                      width: AppSpacing.huge,
+                      height: AppSpacing.huge,
+                      child: IconButton.filled(
+                        onPressed:
+                            _sending || _readOnly || _blocked ? null : _send,
+                        tooltip: dashboardText(context, 'Send', 'بھیجیں'),
+                        icon: const Icon(Icons.send_rounded),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
+import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/voice_call_service.dart';
 import '../../utils/app_animations.dart';
@@ -229,7 +231,6 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final c = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
     final hasError = _error != null;
     final statusText =
         _error ??
@@ -276,149 +277,169 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> with WidgetsBindingOb
     );
     return Scaffold(
       appBar: AppBar(title: Text(l.callInApp)),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  !hasError && (_state == 'ringing' || _state == 'connecting')
-                      ? PulseAnimation(child: avatar)
-                      : avatar,
-                  const SizedBox(height: 24),
-                  Text(
-                    statusText,
-                    textAlign: TextAlign.center,
-                    style: t.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: hasError ? c.error : c.onSurface,
+      body: AmbientBackdrop(
+        glowColor:
+            hasError ? AppTheme.ambientEmergency(context) : null,
+        alignment: AlignmentDirectional.center,
+        radius: 1.0,
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.xxl),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    !hasError && (_state == 'ringing' || _state == 'connecting')
+                        ? PulseAnimation(child: avatar)
+                        : avatar,
+                    const SizedBox(height: AppSpacing.xxl),
+                    Text(
+                      statusText,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.display(context).copyWith(
+                        fontSize: 22,
+                        color: hasError ? c.error : c.onSurface,
+                      ),
                     ),
-                  ),
-                  if (_state == 'connected' && !hasError) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: c.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        _formatElapsed(_elapsedSec),
-                        style: t.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: c.onSurface,
+                    if (_state == 'connected' && !hasError) ...[
+                      const SizedBox(height: AppSpacing.sm + 4),
+                      GlassSurface(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusPill,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.lg,
+                          vertical: AppSpacing.xs + 2,
+                        ),
+                        child: Text(
+                          _formatElapsed(_elapsedSec),
+                          style: AppTypography.title(context).copyWith(
+                            fontSize: 15,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                  const SizedBox(height: 28),
-                  if (_incoming && _state == 'ringing') ...[
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(double.infinity, 50),
-                        ),
-                        onPressed: _ending || _answering ? null : _answer,
-                        icon: const Icon(Icons.call_rounded),
-                        label: Text(l.answerCall),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_state == 'connected') ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Column(
-                          children: [
+                    ],
+                    const SizedBox(height: AppSpacing.xxxl),
+                    GlassSurface(
+                      padding: const EdgeInsets.all(AppSpacing.xxl),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_incoming && _state == 'ringing') ...[
                             SizedBox(
-                              width: 56,
-                              height: 56,
-                              child: IconButton.filledTonal(
-                                onPressed:
-                                    _ending
-                                        ? null
-                                        : () async {
-                                          setState(() => _muted = !_muted);
-                                          await _rtc.setMuted(_muted);
-                                        },
-                                icon: Icon(
-                                  _muted
-                                      ? Icons.mic_off_rounded
-                                      : Icons.mic_rounded,
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(double.infinity, 52),
                                 ),
-                                tooltip: _muted ? l.unmuteCall : l.muteCall,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              _muted ? l.unmuteCall : l.muteCall,
-                              style: t.labelSmall?.copyWith(
-                                color: c.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(width: 28),
-                        Column(
-                          children: [
-                            SizedBox(
-                              width: 56,
-                              height: 56,
-                              child: IconButton.filledTonal(
                                 onPressed:
-                                    _ending
-                                        ? null
-                                        : () async {
-                                          setState(() => _speaker = !_speaker);
-                                          await _rtc.setSpeaker(_speaker);
-                                        },
-                                icon: Icon(
-                                  _speaker
-                                      ? Icons.volume_up_rounded
-                                      : Icons.volume_down_rounded,
-                                ),
-                                tooltip: _speaker ? l.speakerOff : l.speakerOn,
+                                    _ending || _answering ? null : _answer,
+                                icon: const Icon(Icons.call_rounded),
+                                label: Text(l.answerCall),
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              _speaker ? l.speakerOff : l.speakerOn,
-                              style: t.labelSmall?.copyWith(
-                                color: c.onSurfaceVariant,
-                              ),
-                            ),
+                            const SizedBox(height: AppSpacing.md),
                           ],
-                        ),
-                      ],
+                          if (_state == 'connected') ...[
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Column(
+                                  children: [
+                                    SizedBox(
+                                      width: 56,
+                                      height: 56,
+                                      child: IconButton.filledTonal(
+                                        onPressed:
+                                            _ending
+                                                ? null
+                                                : () async {
+                                                  setState(
+                                                    () => _muted = !_muted,
+                                                  );
+                                                  await _rtc.setMuted(_muted);
+                                                },
+                                        icon: Icon(
+                                          _muted
+                                              ? Icons.mic_off_rounded
+                                              : Icons.mic_rounded,
+                                        ),
+                                        tooltip:
+                                            _muted ? l.unmuteCall : l.muteCall,
+                                      ),
+                                    ),
+                                    const SizedBox(height: AppSpacing.xs + 2),
+                                    Text(
+                                      _muted ? l.unmuteCall : l.muteCall,
+                                      style: AppTypography.caption(context),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(width: AppSpacing.xxxl),
+                                Column(
+                                  children: [
+                                    SizedBox(
+                                      width: 56,
+                                      height: 56,
+                                      child: IconButton.filledTonal(
+                                        onPressed:
+                                            _ending
+                                                ? null
+                                                : () async {
+                                                  setState(
+                                                    () => _speaker = !_speaker,
+                                                  );
+                                                  await _rtc.setSpeaker(
+                                                    _speaker,
+                                                  );
+                                                },
+                                        icon: Icon(
+                                          _speaker
+                                              ? Icons.volume_up_rounded
+                                              : Icons.volume_down_rounded,
+                                        ),
+                                        tooltip:
+                                            _speaker
+                                                ? l.speakerOff
+                                                : l.speakerOn,
+                                      ),
+                                    ),
+                                    const SizedBox(height: AppSpacing.xs + 2),
+                                    Text(
+                                      _speaker ? l.speakerOff : l.speakerOn,
+                                      style: AppTypography.caption(context),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.xxl),
+                          ],
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: c.error,
+                                foregroundColor: c.onError,
+                                minimumSize: const Size(double.infinity, 52),
+                              ),
+                              onPressed: _ending ? null : _end,
+                              icon: const Icon(Icons.call_end_rounded),
+                              label: Text(
+                                _incoming && _state == 'ringing'
+                                    ? l.rejectCall
+                                    : l.endCall,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 24),
                   ],
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: c.error,
-                        foregroundColor: c.onError,
-                        minimumSize: const Size(double.infinity, 50),
-                      ),
-                      onPressed: _ending ? null : _end,
-                      icon: const Icon(Icons.call_end_rounded),
-                      label: Text(
-                        _incoming && _state == 'ringing'
-                            ? l.rejectCall
-                            : l.endCall,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
