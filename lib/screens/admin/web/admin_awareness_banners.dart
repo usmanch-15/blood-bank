@@ -8,6 +8,7 @@ import '../../../services/workflow_service.dart';
 import '../../../utils/feedback.dart';
 import '../../../widgets/awareness_banner_card.dart';
 import '../../../widgets/premium_states.dart';
+import 'widgets/admin_console_ui.dart';
 
 class AdminAwarenessBanners extends StatefulWidget {
   const AdminAwarenessBanners({super.key});
@@ -84,19 +85,36 @@ class _AdminAwarenessBannersState extends State<AdminAwarenessBanners> {
                           : (d['endAt'] as num) <= now
                           ? 'Ended'
                           : 'Live';
-                  return Card(
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.all(16),
-                      leading: const Icon(Icons.campaign_outlined),
-                      title: Text(
-                        (d['en'] as Map?)?['title']?.toString() ?? 'Banner',
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: AdminPanelCard(
+                      padding: EdgeInsets.zero,
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.all(16),
+                        leading: const Icon(Icons.campaign_outlined),
+                        title: Text(
+                          (d['en'] as Map?)?['title']?.toString() ?? 'Banner',
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              AdminStatusPill(status: state),
+                              Text('Priority ${d['priority']}'),
+                              Text(
+                                '${d['views'] ?? 0} unique views · ${d['clicks'] ?? 0} unique clicks',
+                              ),
+                            ],
+                          ),
+                        ),
+                        trailing: const Icon(Icons.edit_outlined),
+                        onTap: () => _edit(context, {...d, 'id': doc.id}),
                       ),
-                      subtitle: Text(
-                        '$state · Priority ${d['priority']}\n${d['views'] ?? 0} unique views · ${d['clicks'] ?? 0} unique clicks',
-                      ),
-                      isThreeLine: true,
-                      trailing: const Icon(Icons.edit_outlined),
-                      onTap: () => _edit(context, {...d, 'id': doc.id}),
                     ),
                   );
                 },

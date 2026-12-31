@@ -362,88 +362,105 @@ class _HospitalLocationScreenState extends State<HospitalLocationScreen> {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _resolvingAddress
-                            ? 'Resolving address...'
-                            : _address.isEmpty
-                            ? 'Tap the map, drag the pin, or search for a place.'
-                            : _address,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: _locating ? null : _current,
-                      tooltip: AppLocalizations.of(context).useCurrentLocation,
-                      icon:
-                          _locating
-                              ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                              : const Icon(Icons.my_location),
-                    ),
-                  ],
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              border: Border(
+                top: BorderSide(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.outlineVariant.withValues(alpha: 0.65),
                 ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: Text(AppLocalizations.of(context).cancel),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed:
-                            _point == null ||
-                                    !LocationHelper.inPakistan(
-                                      _point!.latitude,
-                                      _point!.longitude,
-                                    ) ||
-                                    _resolvingAddress ||
-                                    _address.isEmpty
-                                ? null
-                                : () => Navigator.pop(
-                                  context,
-                                  LocationSelection(
-                                    point: _point!,
-                                    address: _address,
-                                    hospitalName: _name,
-                                    hospitalId: _hospitalId,
-                                  ),
-                                ),
+              ),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
                         child: Text(
-                          AppLocalizations.of(context).confirmLocation,
+                          _resolvingAddress
+                              ? 'Resolving address...'
+                              : _address.isEmpty
+                              ? 'Tap the map, drag the pin, or search for a place.'
+                              : _address,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filledTonal(
+                        onPressed: _locating ? null : _current,
+                        tooltip:
+                            AppLocalizations.of(context).useCurrentLocation,
+                        icon:
+                            _locating
+                                ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                                : const Icon(Icons.my_location_rounded),
+                      ),
+                    ],
+                  ),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontSize: 12.5,
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: Text(AppLocalizations.of(context).cancel),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed:
+                              _point == null ||
+                                      !LocationHelper.inPakistan(
+                                        _point!.latitude,
+                                        _point!.longitude,
+                                      ) ||
+                                      _resolvingAddress ||
+                                      _address.isEmpty
+                                  ? null
+                                  : () => Navigator.pop(
+                                    context,
+                                    LocationSelection(
+                                      point: _point!,
+                                      address: _address,
+                                      hospitalName: _name,
+                                      hospitalId: _hospitalId,
+                                    ),
+                                  ),
+                          child: Text(
+                            AppLocalizations.of(context).confirmLocation,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ],

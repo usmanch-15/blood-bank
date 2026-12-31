@@ -3,19 +3,6 @@ import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 import 'status_badge.dart';
 
-/// ✅ NEW — general-purpose reusable widgets referenced by the UI polish
-/// checklist. Note: StatusBadge / BloodTypeBadge / UrgencyBadge live in
-/// status_badge.dart, and LoadingShimmer / EmptyState / AppErrorState live
-/// in their own files (loading_shimmer.dart / empty_state.dart) — they are
-/// NOT redefined here to avoid duplicate-class conflicts. Import those
-/// files directly when you need them; this file covers the rest:
-/// PrimaryButton, SecondaryButton, CustomIconButton, ProfileCard,
-/// RequestCard, DonorCard, StatCard.
-
-// ── Buttons ──────────────────────────────────────────────────────────────
-// Thin, semantically-named wrappers around CustomButton (widgets/custom_button.dart)
-// for the common cases, so call sites read clearly.
-
 class PrimaryButton extends StatelessWidget {
   final String text;
   final VoidCallback? onPressed;
@@ -34,46 +21,43 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width ?? double.infinity,
-      height: 52,
-      child: ElevatedButton(
-        onPressed: isLoading ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primaryRed,
-          foregroundColor: Colors.white,
-          elevation: AppSpacing.elevationLow,
-          shadowColor: AppColors.shadowRed,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          ),
-        ),
-        child:
-            isLoading
-                ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-                : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (icon != null) ...[
-                      Icon(icon, size: 18),
-                      const SizedBox(width: 8),
-                    ],
-                    Text(
-                      text,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 50),
+      child: SizedBox(
+        width: width ?? double.infinity,
+        child: FilledButton(
+          onPressed: isLoading ? null : onPressed,
+          child:
+              isLoading
+                  ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
                     ),
-                  ],
-                ),
+                  )
+                  : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (icon != null) ...[
+                        Icon(icon, size: 18),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Text(
+                          text,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+        ),
       ),
     );
   }
@@ -95,38 +79,43 @@ class SecondaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width ?? double.infinity,
-      height: 52,
-      child: OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.primaryRed,
-          side: const BorderSide(color: AppColors.primaryRed),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+    final c = Theme.of(context).colorScheme;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 50),
+      child: SizedBox(
+        width: width ?? double.infinity,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: c.primary,
+            side: BorderSide(color: c.primary.withValues(alpha: 0.6)),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 18),
-              const SizedBox(width: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 18),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ],
-            Text(
-              text,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// A circular icon button with a soft tinted background — used for compact
-/// actions (call, message, edit) inside cards.
 class CustomIconButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onPressed;
@@ -139,22 +128,24 @@ class CustomIconButton extends StatelessWidget {
     required this.icon,
     this.onPressed,
     this.color,
-    this.size = 40,
+    this.size = 48,
     this.tooltip,
   });
 
   @override
   Widget build(BuildContext context) {
-    final resolvedColor = color ?? AppColors.primaryRed;
+    final c = Theme.of(context).colorScheme;
+    final resolvedColor = color ?? c.primary;
+    final effectiveSize = size < 48 ? 48.0 : size;
     return SizedBox(
-      width: size,
-      height: size,
+      width: effectiveSize,
+      height: effectiveSize,
       child: IconButton(
         onPressed: onPressed,
         tooltip: tooltip,
-        icon: Icon(icon, color: resolvedColor, size: size * 0.5),
+        icon: Icon(icon, color: resolvedColor, size: 20),
         style: IconButton.styleFrom(
-          backgroundColor: resolvedColor.withValues(alpha: 0.1),
+          backgroundColor: resolvedColor.withValues(alpha: 0.12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           ),
@@ -164,10 +155,6 @@ class CustomIconButton extends StatelessWidget {
   }
 }
 
-// ── Cards ────────────────────────────────────────────────────────────────
-
-/// A profile summary card — avatar + name + subtitle + trailing widget
-/// (e.g. an edit icon or a badge). Used in donor/receiver profile headers.
 class ProfileCard extends StatelessWidget {
   final String name;
   final String subtitle;
@@ -186,17 +173,14 @@ class ProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
     return Card(
-      elevation: AppSpacing.elevationLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-      ),
       child: ListTile(
         onTap: onTap,
         contentPadding: const EdgeInsets.all(AppSpacing.md),
         leading: CircleAvatar(
           radius: 26,
-          backgroundColor: AppColors.primaryRed.withValues(alpha: 0.15),
+          backgroundColor: c.primaryContainer,
           backgroundImage:
               avatarUrl != null && avatarUrl!.isNotEmpty
                   ? NetworkImage(avatarUrl!)
@@ -205,9 +189,9 @@ class ProfileCard extends StatelessWidget {
               (avatarUrl == null || avatarUrl!.isEmpty)
                   ? Text(
                     name.isNotEmpty ? name[0].toUpperCase() : '?',
-                    style: const TextStyle(
-                      color: AppColors.primaryRed,
-                      fontWeight: FontWeight.bold,
+                    style: TextStyle(
+                      color: c.onPrimaryContainer,
+                      fontWeight: FontWeight.w800,
                       fontSize: 18,
                     ),
                   )
@@ -215,11 +199,15 @@ class ProfileCard extends StatelessWidget {
         ),
         title: Text(
           name,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
           subtitle,
-          style: const TextStyle(color: AppColors.textSecondary),
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
         ),
         trailing: trailing,
       ),
@@ -227,15 +215,11 @@ class ProfileCard extends StatelessWidget {
   }
 }
 
-/// A blood request summary card — bloodGroup + hospital/location + status +
-/// urgency, with an optional tap action. Deliberately takes plain fields
-/// (not a specific model type) so it works regardless of which screen's
-/// BloodRequestModel shape is in use.
 class RequestCard extends StatelessWidget {
   final String bloodGroup;
   final String hospitalName;
   final String location;
-  final String status; // 'pending' | 'fulfilled' | 'rejected' | ...
+  final String status;
   final String? urgency;
   final VoidCallback? onTap;
   final Widget? trailing;
@@ -254,8 +238,10 @@ class RequestCard extends StatelessWidget {
   BadgeStatus get _badgeStatus {
     switch (status.toLowerCase()) {
       case 'fulfilled':
+      case 'completed':
         return BadgeStatus.verified;
       case 'rejected':
+      case 'cancelled':
         return BadgeStatus.rejected;
       default:
         return BadgeStatus.pending;
@@ -264,32 +250,24 @@ class RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
     return Card(
-      elevation: AppSpacing.elevationLow,
       margin: const EdgeInsets.only(bottom: AppSpacing.md),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-      ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Row(
-                    children: [
-                      BloodTypeBadge(bloodGroup: bloodGroup),
-                      if (urgency != null) ...[
-                        const SizedBox(width: AppSpacing.sm),
-                        UrgencyBadge(urgency: urgency!),
-                      ],
-                    ],
-                  ),
+                  BloodTypeBadge(bloodGroup: bloodGroup),
+                  if (urgency != null) UrgencyBadge(urgency: urgency!),
                   StatusBadge(
                     status: _badgeStatus,
                     customLabel: status,
@@ -297,19 +275,21 @@ class RequestCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.sm),
+              const SizedBox(height: AppSpacing.md),
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.local_hospital_outlined,
                     size: AppSpacing.iconSm,
-                    color: AppColors.textSecondary,
+                    color: c.onSurfaceVariant,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       hospitalName,
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: c.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ],
@@ -317,16 +297,18 @@ class RequestCard extends StatelessWidget {
               const SizedBox(height: 4),
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.location_on_outlined,
                     size: AppSpacing.iconSm,
-                    color: AppColors.textSecondary,
+                    color: c.onSurfaceVariant,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       location,
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: c.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ],
@@ -343,12 +325,10 @@ class RequestCard extends StatelessWidget {
   }
 }
 
-/// A matching donor card — name + bloodGroup + optional distance/level,
-/// with a call action.
 class DonorCard extends StatelessWidget {
   final String name;
   final String bloodGroup;
-  final String? subtitle; // e.g. distance, "Level: Gold"
+  final String? subtitle;
   final VoidCallback? onCall;
   final VoidCallback? onTap;
 
@@ -363,38 +343,37 @@ class DonorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
     return Card(
-      elevation: AppSpacing.elevationLow,
       margin: const EdgeInsets.only(bottom: AppSpacing.md),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-      ),
       child: ListTile(
         onTap: onTap,
         contentPadding: const EdgeInsets.all(AppSpacing.md),
         leading: BloodTypeBadge(bloodGroup: bloodGroup, fontSize: 14),
-        title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(
+          name,
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
         subtitle:
             subtitle != null
                 ? Text(
                   subtitle!,
-                  style: const TextStyle(color: AppColors.textSecondary),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
                 )
                 : null,
         trailing:
             onCall != null
-                ? CustomIconButton(
-                  icon: Icons.call,
-                  onPressed: onCall,
-                  size: 40,
-                )
+                ? CustomIconButton(icon: Icons.call_rounded, onPressed: onCall)
                 : null,
       ),
     );
   }
 }
 
-/// A small stat tile for dashboards — big number + label + icon.
 class StatCard extends StatelessWidget {
   final String label;
   final String value;
@@ -411,36 +390,51 @@ class StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resolvedColor = color ?? AppColors.primaryRed;
+    final c = Theme.of(context).colorScheme;
+    final resolvedColor = color ?? c.primary;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadowLight,
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: c.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        border: Border.all(color: c.outlineVariant.withValues(alpha: 0.7)),
+        boxShadow:
+            isLight
+                ? [
+                  BoxShadow(
+                    color: AppColors.shadowLight,
+                    blurRadius: 10,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+                : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: resolvedColor, size: AppSpacing.iconMd),
-          const SizedBox(height: AppSpacing.sm),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: resolvedColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusSm + 2),
+            ),
+            child: Icon(icon, color: resolvedColor, size: 20),
+          ),
+          const SizedBox(height: AppSpacing.md),
           Text(
             value,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
           const SizedBox(height: 2),
           Text(
             label,
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
           ),
         ],
       ),

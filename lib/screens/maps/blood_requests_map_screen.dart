@@ -6,6 +6,8 @@ import '../../models/user_model.dart';
 import '../../services/workflow_service.dart';
 import '../requests/request_tracking_screen.dart';
 import '../../l10n/app_localizations.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
 
 class BloodRequestsMapScreen extends StatefulWidget {
   const BloodRequestsMapScreen({super.key});
@@ -131,56 +133,76 @@ class _BloodRequestsMapScreenState extends State<BloodRequestsMapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
     if (_loading) {
       return Scaffold(
         appBar: AppBar(title: Text(AppLocalizations.of(context).bloodRequests)),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const Padding(
+          padding: EdgeInsets.all(16),
+          child: PremiumLoading(rows: 3),
+        ),
       );
     }
     if (_error != null) {
       return Scaffold(
         appBar: AppBar(title: Text(AppLocalizations.of(context).bloodRequests)),
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_error!),
-              TextButton(
-                onPressed: _load,
-                child: Text(AppLocalizations.of(context).retry),
-              ),
-            ],
-          ),
-        ),
+        body: PremiumErrorState(onRetry: _load, message: _error),
       );
     }
     return Scaffold(
       appBar: AppBar(
         title: Text(AppLocalizations.of(context).bloodRequests),
         actions: [
-          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+          IconButton(
+            onPressed: _load,
+            tooltip: AppLocalizations.of(context).refresh,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
         ],
       ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Text(AppLocalizations.of(context).radius),
-                Expanded(
-                  child: Slider(
-                    value: _radius,
-                    min: 5,
-                    max: 1000,
-                    divisions: 995,
-                    label: '${_radius.round()} km',
-                    onChanged: (v) => setState(() => _radius = v),
-                    onChangeEnd: (_) => _load(),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: DashboardPanel(
+              child: Row(
+                children: [
+                  Text(
+                    AppLocalizations.of(context).radius,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                Text('${_requests.length}'),
-              ],
+                  Expanded(
+                    child: Slider(
+                      value: _radius,
+                      min: 5,
+                      max: 1000,
+                      divisions: 995,
+                      label: '${_radius.round()} km',
+                      onChanged: (v) => setState(() => _radius = v),
+                      onChangeEnd: (_) => _load(),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.primaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${_requests.length}',
+                      style: TextStyle(
+                        color: c.onPrimaryContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           if (_cursor != null)
@@ -191,51 +213,81 @@ class _BloodRequestsMapScreenState extends State<BloodRequestsMapScreen> {
           Expanded(
             child:
                 _requests.isEmpty
-                    ? Center(
-                      child: Text(
-                        AppLocalizations.of(context).noCompatibleRequests,
-                      ),
+                    ? PremiumEmptyState(
+                      icon: Icons.travel_explore_outlined,
+                      title: AppLocalizations.of(context).noCompatibleRequests,
                     )
-                    : FlutterMap(
-                      mapController: _map,
-                      options: const MapOptions(
-                        initialCenter: LatLng(30.3753, 69.3451),
-                        initialZoom: 6,
-                      ),
-                      children: [
-                        TileLayer(
-                          urlTemplate:
-                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                          userAgentPackageName: 'com.usmanch.bloodbank',
-                        ),
-                        MarkerLayer(
-                          markers:
-                              _requests
-                                  .map(
-                                    (request) => Marker(
-                                      point: LatLng(
-                                        (request['latitude'] as num).toDouble(),
-                                        (request['longitude'] as num)
-                                            .toDouble(),
-                                      ),
-                                      width: 56,
-                                      height: 56,
-                                      child: GestureDetector(
-                                        onTap: () => _preview(request),
-                                        child: const Icon(
-                                          Icons.bloodtype,
-                                          color: Colors.red,
-                                          size: 42,
+                    : Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: FlutterMap(
+                          mapController: _map,
+                          options: const MapOptions(
+                            initialCenter: LatLng(30.3753, 69.3451),
+                            initialZoom: 6,
+                          ),
+                          children: [
+                            TileLayer(
+                              urlTemplate:
+                                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                              userAgentPackageName: 'com.usmanch.bloodbank',
+                            ),
+                            MarkerLayer(
+                              markers:
+                                  _requests
+                                      .map(
+                                        (request) => Marker(
+                                          point: LatLng(
+                                            (request['latitude'] as num)
+                                                .toDouble(),
+                                            (request['longitude'] as num)
+                                                .toDouble(),
+                                          ),
+                                          width: 50,
+                                          height: 50,
+                                          child: GestureDetector(
+                                            onTap: () => _preview(request),
+                                            child: Container(
+                                              decoration: BoxDecoration(
+                                                color: c.primary,
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: Colors.white,
+                                                  width: 2,
+                                                ),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withValues(alpha: 0.25),
+                                                    blurRadius: 6,
+                                                  ),
+                                                ],
+                                              ),
+                                              child: Center(
+                                                child: Text(
+                                                  '${request['bloodGroup'] ?? '•'}',
+                                                  textDirection:
+                                                      TextDirection.ltr,
+                                                  style: TextStyle(
+                                                    color: c.onPrimary,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
+                                      )
+                                      .toList(),
+                            ),
+                            const SimpleAttributionWidget(
+                              source: Text('OpenStreetMap contributors'),
+                            ),
+                          ],
                         ),
-                        const SimpleAttributionWidget(
-                          source: Text('OpenStreetMap contributors'),
-                        ),
-                      ],
+                      ),
                     ),
           ),
         ],

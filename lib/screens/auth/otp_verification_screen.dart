@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../constants/app_spacing.dart';
 import '../../l10n/app_localizations.dart';
-import '../../constants/app_colors.dart';
 import '../../services/auth_service.dart';
+import '../../widgets/dashboard_components.dart';
 
 /// Standalone phone-number OTP verification screen.
-/// Firebase Console mein Authentication -> Sign-in method -> Phone
-/// provider enable hona zaroori hai, warna sendOtp() error dega.
 class OtpVerificationScreen extends StatefulWidget {
   final String phoneNumber; // format: +923001234567
 
@@ -83,7 +82,14 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
   Future<void> _verifyCode() async {
     if (_verificationId == null || _codeController.text.trim().length < 6) {
-      setState(() => _error = 'Poora 6-digit code darj karein.');
+      setState(
+        () =>
+            _error = dashboardText(
+              context,
+              'Please enter the complete 6-digit verification code.',
+              'براہ کرم 6 ہندسوں کا مکمل تصدیقی کوڈ درج کریں۔',
+            ),
+      );
       return;
     }
     setState(() {
@@ -115,78 +121,119 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final l = AppLocalizations.of(context);
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context).verifyPhone),
-        backgroundColor: AppColors.primaryRed,
-        foregroundColor: Colors.white,
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 20),
-            Icon(Icons.sms_outlined, size: 56, color: AppColors.primaryRed),
-            const SizedBox(height: 16),
-            Text(
-              _codeSent
-                  ? 'Enter the 6-digit code sent to ${widget.phoneNumber}'
-                  : 'Sending code to ${widget.phoneNumber}...',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 15),
-            ),
-            const SizedBox(height: 24),
-            TextField(
-              controller: _codeController,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              maxLength: 6,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 22, letterSpacing: 8),
-              decoration: InputDecoration(
-                counterText: '',
-                border: OutlineInputBorder(),
-                hintText: AppLocalizations.of(context).verificationCode,
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: Colors.red)),
-            ],
-            const SizedBox(height: 20),
-            ElevatedButton(
-              onPressed: _isLoading ? null : _verifyCode,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryRed,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              child:
-                  _isLoading
-                      ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
+      appBar: AppBar(title: Text(l.verifyPhone)),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: AppSpacing.maxAuthWidth),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: DashboardPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 68,
+                        height: 68,
+                        decoration: BoxDecoration(
+                          color: c.primaryContainer,
+                          shape: BoxShape.circle,
                         ),
-                      )
-                      : const Text(
-                        'Verify',
-                        style: TextStyle(color: Colors.white, fontSize: 16),
+                        child: Icon(
+                          Icons.sms_outlined,
+                          size: 32,
+                          color: c.onPrimaryContainer,
+                        ),
                       ),
-            ),
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: _isLoading || _resendSeconds > 0 ? null : _sendCode,
-              child: Text(
-                _resendSeconds > 0
-                    ? 'Resend in $_resendSeconds s'
-                    : 'Resend Code',
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      _codeSent
+                          ? dashboardText(
+                            context,
+                            'Enter the 6-digit code sent to ${widget.phoneNumber}',
+                            '${widget.phoneNumber} پر بھیجا گیا 6 ہندسوں کا کوڈ درج کریں',
+                          )
+                          : dashboardText(
+                            context,
+                            'Sending verification code to ${widget.phoneNumber}…',
+                            '${widget.phoneNumber} پر تصدیقی کوڈ بھیجا جا رہا ہے…',
+                          ),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
+                    TextField(
+                      controller: _codeController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      maxLength: 6,
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        letterSpacing: 8,
+                        fontWeight: FontWeight.w800,
+                      ),
+                      decoration: InputDecoration(
+                        counterText: '',
+                        hintText: l.verificationCode,
+                      ),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.copyWith(color: c.error),
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.xl),
+                    SizedBox(
+                      height: 50,
+                      child: FilledButton(
+                        onPressed: _isLoading ? null : _verifyCode,
+                        child:
+                            _isLoading
+                                ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                                : Text(l.verify),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    TextButton(
+                      onPressed:
+                          _isLoading || _resendSeconds > 0 ? null : _sendCode,
+                      child: Text(
+                        _resendSeconds > 0
+                            ? dashboardText(
+                              context,
+                              'Resend in ${_resendSeconds}s',
+                              '${_resendSeconds}s میں دوبارہ بھیجیں',
+                            )
+                            : dashboardText(
+                              context,
+                              'Resend Code',
+                              'کوڈ دوبارہ بھیجیں',
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

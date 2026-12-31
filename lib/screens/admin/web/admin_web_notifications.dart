@@ -1,7 +1,11 @@
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../../models/notification_model.dart';
+import 'package:flutter/material.dart';
+
 import '../../../constants/app_colors.dart';
+import '../../../models/notification_model.dart';
+import '../../../utils/feedback.dart';
+import '../../../widgets/premium_states.dart';
+import 'widgets/admin_console_ui.dart';
 
 class AdminWebNotifications extends StatefulWidget {
   const AdminWebNotifications({super.key});
@@ -14,12 +18,10 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
-  // Compose form controllers
   final _titleCtrl = TextEditingController();
   final _bodyCtrl = TextEditingController();
-  String _targetType = 'all'; // all | donor | receiver
-  String _notificationType =
-      'blood_request'; // blood_request | blood_drive | eligibility | reward
+  String _targetType = 'all';
+  String _notificationType = 'blood_request';
   bool _isSending = false;
 
   final List<Map<String, dynamic>> _targetOptions = [
@@ -76,57 +78,31 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Header ───────────────────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
-          child: Row(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Notifications',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1A1A2E),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Send broadcast notifications & view history',
-                    style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-                  ),
-                ],
-              ),
-            ],
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 24, 24, 0),
+          child: AdminPageHeader(
+            eyebrow: 'Communications',
+            title: 'Notifications',
+            subtitle: 'Send broadcast notifications & view history',
           ),
         ),
-
-        const SizedBox(height: 20),
-
-        // ── Tabs ─────────────────────────────────────────────────
+        const SizedBox(height: 18),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade200),
-            ),
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: AdminPanelCard(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: TabBar(
               controller: _tabController,
-              labelColor: Colors.red.shade700,
-              unselectedLabelColor: Colors.grey.shade600,
-              indicatorColor: Colors.red.shade700,
+              labelColor: c.primary,
+              unselectedLabelColor: c.onSurfaceVariant,
+              indicatorColor: c.primary,
               indicatorWeight: 3,
-              labelStyle: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-              ),
+              labelStyle: t.labelLarge?.copyWith(fontWeight: FontWeight.w700),
               tabs: const [
                 Tab(
                   child: Row(
@@ -152,9 +128,7 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
             ),
           ),
         ),
-
         const SizedBox(height: 16),
-
         Expanded(
           child: TabBarView(
             controller: _tabController,
@@ -165,428 +139,145 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
     );
   }
 
-  // ── Compose tab ──────────────────────────────────────────────
   Widget _buildComposeTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 880;
+        final composeCard = _buildComposeCard(context);
+        final previewCard = _buildPreviewCard(context);
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child:
+              wide
+                  ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: composeCard),
+                      const SizedBox(width: 20),
+                      Expanded(flex: 2, child: previewCard),
+                    ],
+                  )
+                  : Column(
+                    children: [
+                      composeCard,
+                      const SizedBox(height: 20),
+                      previewCard,
+                    ],
+                  ),
+        );
+      },
+    );
+  }
+
+  Widget _buildComposeCard(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return AdminPanelCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Compose form
-          Expanded(
-            flex: 3,
-            child: Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.grey.shade200),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Compose Notification',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1A1A2E),
+          Text(
+            'Compose Notification',
+            style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            'Target Audience',
+            style: t.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children:
+                _targetOptions.map((opt) {
+                  final isSelected = _targetType == opt['value'];
+                  return ChoiceChip(
+                    selected: isSelected,
+                    avatar: Icon(
+                      opt['icon'] as IconData,
+                      size: 16,
+                      color: isSelected ? c.primary : c.onSurfaceVariant,
                     ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Target audience
-                  const Text(
-                    'Target Audience',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children:
-                        _targetOptions.map((opt) {
-                          final isSelected = _targetType == opt['value'];
-                          return Expanded(
-                            child: GestureDetector(
-                              onTap:
-                                  () => setState(
-                                    () => _targetType = opt['value'],
-                                  ),
-                              child: Container(
-                                margin: const EdgeInsets.only(right: 10),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                                decoration: BoxDecoration(
-                                  color:
-                                      isSelected
-                                          ? Colors.red.shade50
-                                          : Colors.grey.shade50,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color:
-                                        isSelected
-                                            ? Colors.red.shade400
-                                            : Colors.grey.shade200,
-                                    width: isSelected ? 2 : 1,
-                                  ),
-                                ),
-                                child: Column(
-                                  children: [
-                                    Icon(
-                                      opt['icon'] as IconData,
-                                      color:
-                                          isSelected
-                                              ? Colors.red.shade700
-                                              : Colors.grey.shade500,
-                                      size: 22,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      opt['label'] as String,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight:
-                                            isSelected
-                                                ? FontWeight.w600
-                                                : FontWeight.normal,
-                                        color:
-                                            isSelected
-                                                ? Colors.red.shade700
-                                                : Colors.grey.shade600,
-                                      ),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Notification type
-                  const Text(
-                    'Notification Type',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children:
-                        _typeOptions.map((opt) {
-                          final isSelected = _notificationType == opt['value'];
-                          return GestureDetector(
-                            onTap:
-                                () => setState(
-                                  () => _notificationType = opt['value'],
-                                ),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    isSelected
-                                        ? Colors.red.shade50
-                                        : Colors.white,
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color:
-                                      isSelected
-                                          ? Colors.red.shade400
-                                          : Colors.grey.shade300,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    opt['icon'] as IconData,
-                                    size: 14,
-                                    color:
-                                        isSelected
-                                            ? Colors.red.shade700
-                                            : Colors.grey.shade600,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    opt['label'] as String,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color:
-                                          isSelected
-                                              ? Colors.red.shade700
-                                              : Colors.grey.shade600,
-                                      fontWeight:
-                                          isSelected
-                                              ? FontWeight.w600
-                                              : FontWeight.normal,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Title
-                  const Text(
-                    'Title',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _titleCtrl,
-                    decoration: InputDecoration(
-                      hintText: 'e.g. Urgent Blood Needed in Lahore',
-                      hintStyle: TextStyle(
-                        color: Colors.grey.shade400,
-                        fontSize: 13,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: Colors.grey.shade300),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: Colors.grey.shade300),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: Colors.red.shade400),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // Body
-                  const Text(
-                    'Message Body',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _bodyCtrl,
-                    maxLines: 4,
-                    decoration: InputDecoration(
-                      hintText: 'Write the full notification message here...',
-                      hintStyle: TextStyle(
-                        color: Colors.grey.shade400,
-                        fontSize: 13,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: Colors.grey.shade300),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: Colors.grey.shade300),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: Colors.red.shade400),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // Send button
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      onPressed: _isSending ? null : _sendNotification,
-                      icon:
-                          _isSending
-                              ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                              : const Icon(Icons.send),
-                      label: Text(
-                        _isSending ? 'Sending...' : 'Send Notification',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
+                    label: Text(opt['label'] as String),
+                    onSelected:
+                        (_) => setState(
+                          () => _targetType = opt['value'] as String,
                         ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red.shade700,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 0,
-                      ),
+                  );
+                }).toList(),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'Notification Type',
+            style: t.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children:
+                _typeOptions.map((opt) {
+                  final isSelected = _notificationType == opt['value'];
+                  return ChoiceChip(
+                    selected: isSelected,
+                    avatar: Icon(
+                      opt['icon'] as IconData,
+                      size: 15,
+                      color: isSelected ? c.primary : c.onSurfaceVariant,
                     ),
-                  ),
-                ],
-              ),
+                    label: Text(opt['label'] as String),
+                    onSelected:
+                        (_) => setState(
+                          () => _notificationType = opt['value'] as String,
+                        ),
+                  );
+                }).toList(),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'Title',
+            style: t.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _titleCtrl,
+            decoration: const InputDecoration(
+              hintText: 'e.g. Urgent Blood Needed in Lahore',
             ),
           ),
-
-          const SizedBox(width: 20),
-
-          // Preview panel
-          Expanded(
-            flex: 2,
-            child: Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.grey.shade200),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Preview',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Notification preview card
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade50,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.grey.shade200),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Colors.red.shade100,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Icon(
-                                Icons.bloodtype,
-                                color: Colors.red.shade700,
-                                size: 18,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            const Expanded(
-                              child: Text(
-                                'Blood Connect',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              'now',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.grey.shade400,
-                              ),
-                            ),
-                          ],
+          const SizedBox(height: 16),
+          Text(
+            'Message Body',
+            style: t.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _bodyCtrl,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              hintText: 'Write the full notification message here...',
+            ),
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: FilledButton.icon(
+              onPressed: _isSending ? null : _sendNotification,
+              icon:
+                  _isSending
+                      ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
                         ),
-                        const SizedBox(height: 10),
-                        ListenableBuilder(
-                          listenable: _titleCtrl,
-                          builder:
-                              (_, __) => Text(
-                                _titleCtrl.text.isEmpty
-                                    ? 'Notification Title'
-                                    : _titleCtrl.text,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                  color:
-                                      _titleCtrl.text.isEmpty
-                                          ? Colors.grey.shade400
-                                          : Colors.black,
-                                ),
-                              ),
-                        ),
-                        const SizedBox(height: 4),
-                        ListenableBuilder(
-                          listenable: _bodyCtrl,
-                          builder:
-                              (_, __) => Text(
-                                _bodyCtrl.text.isEmpty
-                                    ? 'Your message will appear here...'
-                                    : _bodyCtrl.text,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color:
-                                      _bodyCtrl.text.isEmpty
-                                          ? Colors.grey.shade400
-                                          : Colors.grey.shade700,
-                                  height: 1.4,
-                                ),
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Send summary
-                  _infoRow(
-                    Icons.people,
-                    'Target',
-                    _targetOptions.firstWhere(
-                          (o) => o['value'] == _targetType,
-                        )['label']
-                        as String,
-                  ),
-                  const SizedBox(height: 8),
-                  _infoRow(
-                    Icons.label,
-                    'Type',
-                    _typeOptions.firstWhere(
-                          (o) => o['value'] == _notificationType,
-                        )['label']
-                        as String,
-                  ),
-                ],
-              ),
+                      )
+                      : const Icon(Icons.send),
+              label: Text(_isSending ? 'Sending...' : 'Send Notification'),
             ),
           ),
         ],
@@ -594,66 +285,165 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
     );
   }
 
+  Widget _buildPreviewCard(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return AdminPanelCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Preview',
+            style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: c.surfaceContainerHighest.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: c.outlineVariant.withValues(alpha: 0.75),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: c.primaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.bloodtype,
+                        color: c.onPrimaryContainer,
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Blood Connect',
+                        style: t.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'now',
+                      style: t.labelSmall?.copyWith(color: c.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ListenableBuilder(
+                  listenable: _titleCtrl,
+                  builder:
+                      (_, _) => Text(
+                        _titleCtrl.text.isEmpty
+                            ? 'Notification Title'
+                            : _titleCtrl.text,
+                        style: t.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color:
+                              _titleCtrl.text.isEmpty
+                                  ? c.onSurfaceVariant
+                                  : c.onSurface,
+                        ),
+                      ),
+                ),
+                const SizedBox(height: 4),
+                ListenableBuilder(
+                  listenable: _bodyCtrl,
+                  builder:
+                      (_, _) => Text(
+                        _bodyCtrl.text.isEmpty
+                            ? 'Your message will appear here...'
+                            : _bodyCtrl.text,
+                        style: t.bodySmall?.copyWith(
+                          color: c.onSurfaceVariant,
+                          height: 1.4,
+                        ),
+                      ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          _infoRow(
+            Icons.people,
+            'Target',
+            _targetOptions.firstWhere((o) => o['value'] == _targetType)['label']
+                as String,
+          ),
+          const SizedBox(height: 8),
+          _infoRow(
+            Icons.label,
+            'Type',
+            _typeOptions.firstWhere(
+                  (o) => o['value'] == _notificationType,
+                )['label']
+                as String,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _infoRow(IconData icon, String label, String value) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     return Row(
       children: [
-        Icon(icon, size: 16, color: Colors.grey.shade400),
+        Icon(icon, size: 16, color: c.onSurfaceVariant),
         const SizedBox(width: 8),
         Text(
           '$label: ',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+          style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
         ),
-        Text(
-          value,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        Expanded(
+          child: Text(
+            value,
+            style: t.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+          ),
         ),
       ],
     );
   }
 
-  // ── History tab ──────────────────────────────────────────────
   Widget _buildHistoryTab() {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     return StreamBuilder<List<NotificationModel>>(
       stream: _getAllNotifications(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(color: AppColors.primaryRed),
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: PremiumLoading(rows: 4),
           );
         }
         if (snapshot.hasError) {
-          return Center(
-            child: Text(
-              'Error: ${snapshot.error}',
-              style: TextStyle(color: Colors.red.shade400),
-            ),
+          return PremiumErrorState(
+            message: AppFeedback.message(snapshot.error!),
+            onRetry: () => setState(() {}),
           );
         }
 
         final notifications = snapshot.data ?? [];
-
         if (notifications.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.notifications_none,
-                  size: 64,
-                  color: Colors.grey.shade300,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'No notifications sent yet',
-                  style: TextStyle(fontSize: 16, color: Colors.grey.shade500),
-                ),
-              ],
-            ),
+          return const PremiumEmptyState(
+            icon: Icons.notifications_none,
+            title: 'No notifications sent yet',
           );
         }
 
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -661,34 +451,25 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
                   '${notifications.length} notification${notifications.length == 1 ? '' : 's'}',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey.shade600,
-                    fontWeight: FontWeight.w500,
+                  style: t.bodySmall?.copyWith(
+                    color: c.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
               Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade200),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.04),
-                        blurRadius: 10,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
+                child: AdminPanelCard(
+                  width: double.infinity,
+                  padding: EdgeInsets.zero,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(16),
                     child: ListView.separated(
                       itemCount: notifications.length,
                       separatorBuilder:
-                          (_, __) =>
-                              Divider(height: 1, color: Colors.grey.shade100),
+                          (_, _) => Divider(
+                            height: 1,
+                            color: c.outlineVariant.withValues(alpha: 0.65),
+                          ),
                       itemBuilder:
                           (_, i) => _buildNotificationTile(notifications[i]),
                     ),
@@ -703,59 +484,65 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
   }
 
   Widget _buildNotificationTile(NotificationModel n) {
-    final typeColor = _notifTypeColor(n.type);
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final typeColor = _notifTypeColor(context, n.type);
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       leading: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: typeColor.withValues(alpha: 0.1),
+          color: typeColor.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Icon(_notifTypeIcon(n.type), color: typeColor, size: 20),
       ),
       title: Text(
         n.title,
-        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+        style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
       ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 2),
+          const SizedBox(height: 3),
           Text(
             n.body,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(height: 4),
-          Row(
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: typeColor.withValues(alpha: 0.1),
+                  color: typeColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  n.type.replaceAll('_', ' '),
-                  style: TextStyle(
-                    fontSize: 10,
+                  AdminStatusPill.formatLabel(n.type),
+                  style: t.labelSmall?.copyWith(
                     color: typeColor,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
               Text(
                 _formatDate(n.createdAt),
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+                style: t.labelSmall?.copyWith(color: c.onSurfaceVariant),
               ),
-              const SizedBox(width: 8),
-              if (n.isRead)
-                Icon(Icons.done_all, size: 14, color: Colors.blue.shade400)
-              else
-                Icon(Icons.done, size: 14, color: Colors.grey.shade400),
+              Icon(
+                n.isRead ? Icons.done_all : Icons.done,
+                size: 14,
+                color:
+                    n.isRead
+                        ? AppColors.adaptiveInfo(context)
+                        : c.onSurfaceVariant,
+              ),
             ],
           ),
         ],
@@ -763,7 +550,6 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
     );
   }
 
-  // ── Send notification to Firestore ────────────────────────────
   Future<void> _sendNotification() async {
     final title = _titleCtrl.text.trim();
     final body = _bodyCtrl.text.trim();
@@ -772,12 +558,8 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Please fill in both title and message'),
-          backgroundColor: Colors.orange,
+          backgroundColor: AppColors.adaptiveWarning(context),
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-          margin: const EdgeInsets.all(16),
         ),
       );
       return;
@@ -815,42 +597,33 @@ class _AdminWebNotificationsState extends State<AdminWebNotifications>
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Announcement queued for server delivery.'),
-            backgroundColor: Colors.green,
+            content: const Text('Announcement queued for server delivery.'),
+            backgroundColor: AppColors.adaptiveSuccess(context),
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-            margin: const EdgeInsets.all(16),
           ),
         );
 
-        // Switch to history tab
         _tabController.animateTo(1);
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSending = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-        );
-      }
+      AppFeedback.error(context, e);
     }
   }
 
-  Color _notifTypeColor(String type) {
+  Color _notifTypeColor(BuildContext context, String type) {
     switch (type) {
       case 'blood_request':
-        return Colors.red;
+        return AppColors.adaptiveError(context);
       case 'blood_drive':
-        return Colors.orange;
+        return AppColors.adaptiveWarning(context);
       case 'eligibility':
-        return Colors.green;
+        return AppColors.adaptiveSuccess(context);
       case 'reward':
-        return Colors.amber;
+        return Theme.of(context).colorScheme.tertiary;
       default:
-        return Colors.blue;
+        return AppColors.adaptiveInfo(context);
     }
   }
 

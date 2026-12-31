@@ -1,17 +1,18 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../widgets/paged_records.dart';
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../constants/app_colors.dart';
-
-import '../../models/donation_model.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/donation_model.dart';
+import '../../services/workflow_service.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/paged_records.dart';
+import '../../widgets/status_badge.dart';
 import 'certificate_preview_screen.dart';
 import 'certificate_verification_screen.dart';
-import '../../services/workflow_service.dart';
 
 /// Donation History Screen - View all past donations
 class DonationHistoryScreen extends StatefulWidget {
@@ -44,7 +45,11 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
       actions: [
         if (user != null)
           IconButton(
-            tooltip: 'Verify certificate',
+            tooltip: dashboardText(
+              context,
+              'Verify certificate',
+              'سند کی تصدیق کریں',
+            ),
             onPressed:
                 () => Navigator.push(
                   context,
@@ -52,7 +57,7 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
                     builder: (_) => const CertificateVerificationScreen(),
                   ),
                 ),
-            icon: const Icon(Icons.qr_code_scanner),
+            icon: const Icon(Icons.qr_code_scanner_rounded),
           ),
       ],
     ),
@@ -68,144 +73,160 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
                   )
                   .orderBy('donationDate', descending: true),
               itemBuilder:
-                  (context, doc) => _buildDonationCard(
-                    DonationModel.fromFirestore(doc.data(), doc.id),
+                  (context, doc) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _buildDonationCard(
+                      DonationModel.fromFirestore(doc.data(), doc.id),
+                    ),
                   ),
             ),
   );
 
   Widget _buildDonationCard(DonationModel donation) {
+    final c = Theme.of(context).colorScheme;
     final dateFormat = DateFormat('MMM dd, yyyy');
+    final warnTone = AppColors.adaptiveWarning(context);
+    final completed = donation.statusLabel == 'completed';
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 15),
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Container(
-              width: 60,
-              height: 60,
-              decoration: BoxDecoration(
-                color: AppColors.primaryRed.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.bloodtype,
-                color: AppColors.primaryRed,
-                size: 30,
-              ),
-            ),
-            const SizedBox(width: 15),
-
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    dateFormat.format(donation.donationDate),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    '${_receiver ? donation.donorName.split(' ').first : donation.location} • ${donation.statusLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    AppLocalizations.of(context).medicalEligibilityDisclaimer,
-                  ),
-                  if (donation.certificateUrl != null)
-                    const Text('Certificate available'),
-                  if (!_receiver && donation.statusLabel == 'completed')
-                    TextButton.icon(
-                      onPressed:
-                          () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder:
-                                  (_) => CertificatePreviewScreen(
-                                    donation: donation,
-                                  ),
-                            ),
-                          ),
-                      icon: const Icon(Icons.workspace_premium_outlined),
-                      label: const Text('View / share certificate'),
-                    ),
-                  if (!_receiver && donation.statusLabel == 'completed')
-                    Wrap(
-                      children: [
-                        TextButton(
-                          onPressed: () => _acknowledge(donation.id),
-                          child: Text(
-                            AppLocalizations.of(context).acknowledgeDonation,
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () => _dispute(donation.id),
-                          child: Text(
-                            AppLocalizations.of(context).disputeDonation,
-                          ),
-                        ),
-                      ],
-                    ),
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.star,
-                        size: 14,
-                        color: AppColors.warning,
+    return DashboardPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              BloodTypeBadge(bloodGroup: donation.bloodGroup, fontSize: 14),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      dateFormat.format(donation.donationDate),
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '${donation.pointsEarned} points earned',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.primaryRed,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                donation.bloodGroup,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${_receiver ? donation.donorName.split(' ').first : donation.location} • ${donation.statusLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                    ),
+                  ],
                 ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: warnTone.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.star_rounded, size: 14, color: warnTone),
+                    const SizedBox(width: 4),
+                    Text(
+                      '+${donation.pointsEarned} pts',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: warnTone,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            AppLocalizations.of(context).medicalEligibilityDisclaimer,
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
+          ),
+          if (donation.certificateUrl != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              dashboardText(
+                context,
+                'Certificate available',
+                'سند دستیاب ہے',
+              ),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: AppColors.adaptiveSuccess(context),
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
-        ),
+          if (!_receiver && completed) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed:
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder:
+                              (_) =>
+                                  CertificatePreviewScreen(donation: donation),
+                        ),
+                      ),
+                  icon: const Icon(Icons.workspace_premium_outlined, size: 18),
+                  label: Text(
+                    dashboardText(
+                      context,
+                      'View / share certificate',
+                      'سند دیکھیں / شیئر کریں',
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _acknowledge(donation.id),
+                  child: Text(
+                    AppLocalizations.of(context).acknowledgeDonation,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _dispute(donation.id),
+                  child: Text(AppLocalizations.of(context).disputeDonation),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
 
-  Future<void> _acknowledge(String id) async =>
-      WorkflowService.call('acknowledgeDonation', {'donationId': id});
+  Future<void> _acknowledge(String id) async {
+    try {
+      await WorkflowService.call('acknowledgeDonation', {'donationId': id});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              dashboardText(
+                context,
+                'Donation acknowledged.',
+                'عطیہ کی تصدیق ہو گئی۔',
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e);
+    }
+  }
+
   Future<void> _dispute(String id) async {
     final c = TextEditingController();
     final reason = await showDialog<String>(
@@ -235,10 +256,27 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
     );
     c.dispose();
     if (reason != null && reason.isNotEmpty) {
-      await WorkflowService.call('disputeDonation', {
-        'donationId': id,
-        'reason': reason,
-      });
+      try {
+        await WorkflowService.call('disputeDonation', {
+          'donationId': id,
+          'reason': reason,
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                dashboardText(
+                  context,
+                  'Dispute submitted.',
+                  'اختلاف جمع کرا دیا گیا۔',
+                ),
+              ),
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) AppFeedback.error(context, e);
+      }
     }
   }
 }

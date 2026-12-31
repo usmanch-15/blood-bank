@@ -177,90 +177,160 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          DropdownButtonFormField<String>(
-            initialValue: _group,
-            decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).bloodGroupNeeded,
-            ),
-            items:
-                ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
-                    .map((g) => DropdownMenuItem(value: g, child: Text(g)))
-                    .toList(),
-            onChanged:
-                _sending || _count > 0
-                    ? null
-                    : (v) => setState(() => _group = v!),
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<String>(
-            initialValue: _urgency,
-            decoration: const InputDecoration(labelText: 'Urgency'),
-            items:
-                ['urgent', 'critical', 'life_threatening']
-                    .map(
-                      (g) => DropdownMenuItem(
-                        value: g,
-                        child: Text(g.replaceAll('_', ' ')),
-                      ),
-                    )
-                    .toList(),
-            onChanged:
-                _sending || _count > 0
-                    ? null
-                    : (v) => setState(() => _urgency = v!),
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _hospital,
-            focusNode: _hospitalFocusNode,
-            inputFormatters: AppInputFormatters.hospitalName,
-            maxLength: 100,
-            decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).hospitalMeetingPoint,
-            ),
-            validator: AppValidators.validateHospitalName,
-            enabled: !_sending && _count == 0,
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _phone,
-            keyboardType: TextInputType.phone,
-            inputFormatters: AppInputFormatters.phone,
-            decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).contactNumber,
-            ),
-            validator: AppValidators.validatePhone,
-            enabled: !_sending && _count == 0,
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _sending || _count > 0 ? null : _pick,
-            icon: const Icon(Icons.pin_drop),
-            label: Text(
-              _point == null
-                  ? 'Select emergency location'
-                  : 'Meeting point confirmed — change',
+          DashboardPanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: _group,
+                  decoration: InputDecoration(
+                    labelText: AppLocalizations.of(context).bloodGroupNeeded,
+                    prefixIcon: const Icon(Icons.bloodtype_outlined),
+                  ),
+                  items:
+                      ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
+                          .map((g) => DropdownMenuItem(value: g, child: Text(g)))
+                          .toList(),
+                  onChanged:
+                      _sending || _count > 0
+                          ? null
+                          : (v) => setState(() => _group = v!),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _urgency,
+                  decoration: InputDecoration(
+                    labelText: AppLocalizations.of(context).urgency,
+                    prefixIcon: const Icon(Icons.priority_high_rounded),
+                  ),
+                  items:
+                      ['urgent', 'critical', 'life_threatening']
+                          .map(
+                            (g) => DropdownMenuItem(
+                              value: g,
+                              child: Text(
+                                g == 'life_threatening'
+                                    ? 'Life threatening'
+                                    : g == 'critical'
+                                    ? 'Critical'
+                                    : 'Urgent',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                  onChanged:
+                      _sending || _count > 0
+                          ? null
+                          : (v) => setState(() => _urgency = v!),
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _hospital,
+                  focusNode: _hospitalFocusNode,
+                  inputFormatters: AppInputFormatters.hospitalName,
+                  maxLength: 100,
+                  decoration: InputDecoration(
+                    labelText:
+                        AppLocalizations.of(context).hospitalMeetingPoint,
+                    prefixIcon: const Icon(Icons.local_hospital_outlined),
+                  ),
+                  validator: AppValidators.validateHospitalName,
+                  enabled: !_sending && _count == 0,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _phone,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: AppInputFormatters.phone,
+                  decoration: InputDecoration(
+                    labelText: AppLocalizations.of(context).contactNumber,
+                    prefixIcon: const Icon(Icons.phone_outlined),
+                  ),
+                  validator: AppValidators.validatePhone,
+                  enabled: !_sending && _count == 0,
+                ),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: _sending || _count > 0 ? null : _pick,
+                  icon: const Icon(Icons.pin_drop_outlined),
+                  label: Text(
+                    _point == null
+                        ? dashboardText(
+                          context,
+                          'Select emergency location',
+                          'ہنگامی مقام منتخب کریں',
+                        )
+                        : dashboardText(
+                          context,
+                          'Meeting point confirmed — change',
+                          'مقام کی تصدیق ہوگئی — تبدیل کریں',
+                        ),
+                  ),
+                ),
+              ],
             ),
           ),
           if (_error != null)
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            DashboardErrorPanel(message: _error!),
+          if (_count > 0)
+            DashboardPanel(
+              tint: Theme.of(
+                context,
+              ).colorScheme.errorContainer.withValues(alpha: 0.35),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    dashboardText(
+                      context,
+                      'Sending SOS in $_count seconds',
+                      '$_count سیکنڈ میں ایس او ایس بھیجا جا رہا ہے',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(value: (10 - _count) / 10.0),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: () {
+                      _timer?.cancel();
+                      setState(() => _count = 0);
+                    },
+                    child: Text(AppLocalizations.of(context).cancel),
+                  ),
+                ],
+              ),
+            )
+          else
+            SizedBox(
+              height: 52,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                ),
+                onPressed: _sending ? null : _start,
+                icon: const Icon(Icons.sos_rounded),
+                label: Text(
+                  _sending
+                      ? dashboardText(
+                        context,
+                        'Saving SOS…',
+                        'ایس او ایس محفوظ ہو رہا ہے…',
+                      )
+                      : dashboardText(
+                        context,
+                        'Start SOS countdown',
+                        'ایس او ایس کاؤنٹ ڈاؤن شروع کریں',
+                      ),
+                ),
+              ),
             ),
-          if (_count > 0) ...[
-            Text('Sending in $_count seconds', textAlign: TextAlign.center),
-            OutlinedButton(
-              onPressed: () {
-                _timer?.cancel();
-                setState(() => _count = 0);
-              },
-              child: Text(AppLocalizations.of(context).cancel),
-            ),
-          ] else
-            FilledButton(
-              onPressed: _sending ? null : _start,
-              child: Text(_sending ? 'Saving SOS…' : 'Start SOS countdown'),
-            ),
+          const SizedBox(height: 8),
           TextButton(
             onPressed:
                 () => Navigator.push(
@@ -269,9 +339,15 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
                     builder: (_) => const RequestListScreen(mode: 'sos'),
                   ),
                 ),
-            child: const Text('My active SOS & history'),
+            child: Text(
+              dashboardText(
+                context,
+                'My active SOS & history',
+                'میرا فعال ایس او ایس اور تاریخ',
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () async {
               try {
@@ -279,15 +355,13 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
                   throw StateError('Dialer unavailable.');
                 }
               } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(AppFeedback.message(e))),
-                  );
-                }
+                if (context.mounted) AppFeedback.error(context, e);
               }
             },
-            icon: const Icon(Icons.call),
-            label: const Text('Call Rescue 1122'),
+            icon: const Icon(Icons.call_outlined),
+            label: Text(
+              dashboardText(context, 'Call Rescue 1122', 'ریسکیو 1122 کو کال کریں'),
+            ),
           ),
         ],
       ),

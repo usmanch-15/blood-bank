@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../models/reward_item_model.dart';
 import '../../../services/rewards_service.dart';
+import '../../../utils/feedback.dart';
+import '../../../widgets/premium_states.dart';
+import 'widgets/admin_console_ui.dart';
 
 class AdminWebRewards extends StatelessWidget {
   const AdminWebRewards({super.key});
@@ -47,7 +50,7 @@ class _RewardCatalogAdminTabState extends State<_RewardCatalogAdminTab> {
       );
       if (mounted) _showMessage('Reward saved.');
     } catch (error) {
-      if (mounted) _showMessage('Could not save reward: $error');
+      if (mounted) _showMessage(AppFeedback.message(error));
     }
   }
 
@@ -75,7 +78,7 @@ class _RewardCatalogAdminTabState extends State<_RewardCatalogAdminTab> {
       await _service.manageRewardItem('delete', itemId: item.id);
       if (mounted) _showMessage('Reward deleted.');
     } catch (error) {
-      if (mounted) _showMessage('Could not delete reward: $error');
+      if (mounted) _showMessage(AppFeedback.message(error));
     }
   }
 
@@ -104,51 +107,71 @@ class _RewardCatalogAdminTabState extends State<_RewardCatalogAdminTab> {
           stream: _catalog,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return Center(
-                child: Text('Could not load catalog: ${snapshot.error}'),
+              return PremiumErrorState(
+                message: AppFeedback.message(snapshot.error!),
+                onRetry: () => setState(() {}),
               );
             }
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
+              return const Padding(
+                padding: EdgeInsets.all(24),
+                child: PremiumLoading(rows: 4),
+              );
             }
             final items = snapshot.data ?? const <RewardItem>[];
             if (items.isEmpty) {
-              return const Center(child: Text('No rewards have been added.'));
+              return const PremiumEmptyState(
+                icon: Icons.redeem_outlined,
+                title: 'No rewards have been added.',
+              );
             }
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-              children: [
-                for (final item in items)
-                  Card(
-                    child: ListTile(
-                      title: Text(item.title),
-                      subtitle: Text(
-                        '${item.costPoints} points · '
-                        '${item.stock == null ? 'Unlimited stock' : '${item.stock} in stock'}'
-                        '${item.description.isEmpty ? '' : '\n${item.description}'}',
-                      ),
-                      isThreeLine: item.description.isNotEmpty,
-                      trailing: Wrap(
-                        spacing: 4,
-                        children: [
-                          Chip(
-                            label: Text(item.active ? 'Active' : 'Inactive'),
-                          ),
-                          IconButton(
-                            tooltip: 'Edit reward',
-                            onPressed: () => _edit(item),
-                            icon: const Icon(Icons.edit_outlined),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete reward',
-                            onPressed: () => _delete(item),
-                            icon: const Icon(Icons.delete_outline),
-                          ),
-                        ],
+            return ListView.separated(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return AdminPanelCard(
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 8,
+                    ),
+                    title: Text(
+                      item.title,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
+                    subtitle: Text(
+                      '${item.costPoints} points · '
+                      '${item.stock == null ? 'Unlimited stock' : '${item.stock} in stock'}'
+                      '${item.description.isEmpty ? '' : '\n${item.description}'}',
+                    ),
+                    isThreeLine: item.description.isNotEmpty,
+                    trailing: Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        AdminStatusPill(
+                          status: item.active ? 'active' : 'inactive',
+                        ),
+                        IconButton(
+                          tooltip: 'Edit reward',
+                          onPressed: () => _edit(item),
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete reward',
+                          onPressed: () => _delete(item),
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      ],
+                    ),
                   ),
-              ],
+                );
+              },
             );
           },
         ),
@@ -336,9 +359,7 @@ class _RedemptionsAdminTabState extends State<_RedemptionsAdminTab> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not update redemption: $error')),
-        );
+        AppFeedback.error(context, error);
       }
     }
   }
@@ -348,48 +369,68 @@ class _RedemptionsAdminTabState extends State<_RedemptionsAdminTab> {
     stream: _redemptions,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
-        return Center(
-          child: Text('Could not load redemptions: ${snapshot.error}'),
+        return PremiumErrorState(
+          message: AppFeedback.message(snapshot.error!),
+          onRetry: () => setState(() {}),
         );
       }
       if (snapshot.connectionState == ConnectionState.waiting) {
-        return const Center(child: CircularProgressIndicator());
+        return const Padding(
+          padding: EdgeInsets.all(24),
+          child: PremiumLoading(rows: 4),
+        );
       }
       final items = snapshot.data ?? const <Redemption>[];
       if (items.isEmpty) {
-        return const Center(child: Text('No redemptions yet.'));
+        return const PremiumEmptyState(
+          icon: Icons.receipt_long_outlined,
+          title: 'No redemptions yet.',
+        );
       }
-      return ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          for (final item in items)
-            Card(
-              child: ListTile(
-                title: Text(item.title),
-                subtitle: Text(
-                  '${item.userName} · ${item.costPoints} points · ${item.status}'
-                  '${item.adminNote.isEmpty ? '' : '\n${item.adminNote}'}',
-                ),
-                trailing:
-                    item.status == Redemption.pending
-                        ? Wrap(
-                          children: [
-                            IconButton(
-                              tooltip: 'Mark fulfilled',
-                              onPressed: () => _update(item, 'fulfilled'),
-                              icon: const Icon(Icons.check_circle_outline),
-                            ),
-                            IconButton(
-                              tooltip: 'Cancel and refund',
-                              onPressed: () => _update(item, 'cancelled'),
-                              icon: const Icon(Icons.cancel_outlined),
-                            ),
-                          ],
-                        )
-                        : null,
+      return ListView.separated(
+        padding: const EdgeInsets.all(24),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          final item = items[index];
+          return AdminPanelCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 8,
               ),
+              title: Text(
+                item.title,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                '${item.userName} · ${item.costPoints} points'
+                '${item.adminNote.isEmpty ? '' : '\n${item.adminNote}'}',
+              ),
+              trailing:
+                  item.status == Redemption.pending
+                      ? Wrap(
+                        spacing: 4,
+                        children: [
+                          IconButton(
+                            tooltip: 'Mark fulfilled',
+                            onPressed: () => _update(item, 'fulfilled'),
+                            icon: const Icon(Icons.check_circle_outline),
+                          ),
+                          IconButton(
+                            tooltip: 'Cancel and refund',
+                            onPressed: () => _update(item, 'cancelled'),
+                            icon: const Icon(Icons.cancel_outlined),
+                          ),
+                        ],
+                      )
+                      : AdminStatusPill(status: item.status),
             ),
-        ],
+          );
+        },
       );
     },
   );

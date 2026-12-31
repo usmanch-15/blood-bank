@@ -1,32 +1,27 @@
-import 'my_reports_screen.dart';
-import 'phone_settings_screen.dart';
-import '../../widgets/change_password_form.dart';
-import '../donor/donor_profile_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+
 import '../../constants/app_colors.dart';
-import '../../controllers/theme_controller.dart';
 import '../../controllers/locale_controller.dart';
-import '../../services/settings_service.dart';
-import '../auth/login_screen.dart';
-import 'help_support_screen.dart';
-import 'about_screen.dart';
-import 'change_email_screen.dart';
+import '../../controllers/theme_controller.dart';
 import '../../l10n/app_localizations.dart';
+import '../../services/settings_service.dart';
 import '../../utils/feedback.dart';
 import '../../utils/location_helper.dart';
+import '../../widgets/change_password_form.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
+import '../auth/login_screen.dart';
+import '../donor/donor_profile_screen.dart';
+import 'about_screen.dart';
+import 'change_email_screen.dart';
+import 'help_support_screen.dart';
+import 'my_reports_screen.dart';
+import 'phone_settings_screen.dart';
 
-/// âœ… PHASE 1 â€” Settings Screen
-///
-/// Covers:
-///  - Profile (name, phone, blood group, address)
-///  - Account & Security (change password, logout, delete account)
-///  - Notifications (master toggle + 3 category toggles)
-///  - Donor availability toggle
-///  - Location sharing toggle
-///
-/// Uses SettingsService for all Firestore/Auth reads & writes.
+/// Settings Screen covering profile, notifications, availability, location,
+/// theme/language appearance, support, and account security.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -44,7 +39,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: isError ? Colors.red : Colors.green,
+        backgroundColor:
+            isError
+                ? AppColors.adaptiveError(context)
+                : AppColors.adaptiveSuccess(context),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -53,43 +51,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(
-          AppLocalizations.of(context).settings,
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: AppColors.primaryGradient),
-        ),
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        foregroundColor: Colors.white,
-        elevation: 0,
-      ),
+      appBar: AppBar(title: Text(AppLocalizations.of(context).settings)),
       body: StreamBuilder<dynamic>(
         stream: _settingsService.profileStream(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return Padding(
+              padding: dashboardInsets(context),
+              child: const PremiumLoading(rows: 4),
+            );
           }
           if (snapshot.hasError) {
-            return Center(child: Text(AppFeedback.message(snapshot.error!)));
+            return PremiumErrorState(
+              message: AppFeedback.message(snapshot.error!),
+              onRetry: () => setState(() {}),
+            );
           }
           if (!snapshot.hasData || !(snapshot.data.exists as bool)) {
-            return const Center(child: Text('Profile not found.'));
+            return PremiumEmptyState(
+              icon: Icons.person_off_outlined,
+              title: dashboardText(
+                context,
+                'Profile not found.',
+                'پروفائل نہیں ملا۔',
+              ),
+            );
           }
 
           final data = Map<String, dynamic>.from(snapshot.data.data() ?? {});
           final isDonor = data['isDonor'] == true || data['role'] == 'donor';
 
           return ListView(
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            padding: dashboardInsets(context),
             children: [
-              _sectionHeader('Profile', Icons.person_outline_rounded),
+              _sectionHeader(
+                dashboardText(context, 'Profile', 'پروفائل'),
+                Icons.person_outline_rounded,
+              ),
               _ProfileTile(data: data, settingsService: _settingsService),
 
               const SizedBox(height: 8),
-              _sectionHeader('Notifications', Icons.notifications_outlined),
+              _sectionHeader(
+                dashboardText(context, 'Notifications', 'اطلاعات'),
+                Icons.notifications_outlined,
+              ),
               _NotificationsTile(
                 data: data,
                 settingsService: _settingsService,
@@ -98,7 +103,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
               if (isDonor) ...[
                 const SizedBox(height: 8),
-                _sectionHeader('Availability', Icons.favorite_outline),
+                _sectionHeader(
+                  dashboardText(context, 'Availability', 'دستیابی'),
+                  Icons.favorite_outline,
+                ),
                 _AvailabilityTile(
                   data: data,
                   settingsService: _settingsService,
@@ -107,7 +115,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
 
               const SizedBox(height: 8),
-              _sectionHeader('Location & Privacy', Icons.location_on_outlined),
+              _sectionHeader(
+                dashboardText(
+                  context,
+                  'Location & Privacy',
+                  'مقام اور رازداری',
+                ),
+                Icons.location_on_outlined,
+              ),
               _LocationSharingTile(
                 data: data,
                 settingsService: _settingsService,
@@ -115,16 +130,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
 
               const SizedBox(height: 8),
-              _sectionHeader('Appearance', Icons.palette_outlined),
+              _sectionHeader(
+                dashboardText(context, 'Appearance', 'ظاہری شکل'),
+                Icons.palette_outlined,
+              ),
               const _AppearanceTile(),
               const _LanguageTile(),
 
               const SizedBox(height: 8),
-              _sectionHeader('Support & About', Icons.help_outline_rounded),
+              _sectionHeader(
+                dashboardText(context, 'Support & About', 'مدد اور معلومات'),
+                Icons.help_outline_rounded,
+              ),
               const _SupportAboutTile(),
 
               const SizedBox(height: 8),
-              _sectionHeader('Account & Security', Icons.lock_outline_rounded),
+              _sectionHeader(
+                dashboardText(
+                  context,
+                  'Account & Security',
+                  'اکاؤنٹ اور سیکیورٹی',
+                ),
+                Icons.lock_outline_rounded,
+              ),
               _AccountSecurityTile(
                 settingsService: _settingsService,
                 onSnack: _showSnack,
@@ -140,22 +168,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // âœ… POLISH â€” icon + bolder label instead of a bare line of red text,
-  // so each section reads as a distinct group at a glance.
   Widget _sectionHeader(String title, IconData icon) {
+    final c = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 16, 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(4, 14, 4, 8),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: AppColors.primaryRed),
+          Icon(icon, size: 16, color: c.primary),
           const SizedBox(width: 8),
           Text(
             title,
-            style: const TextStyle(
-              fontSize: 13,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
               fontWeight: FontWeight.w700,
-              color: AppColors.primaryRed,
-              letterSpacing: 0.4,
+              color: c.primary,
             ),
           ),
         ],
@@ -163,8 +188,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 }
-
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• PROFILE â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 class _ProfileTile extends StatelessWidget {
   final Map<String, dynamic> data;
@@ -174,25 +197,32 @@ class _ProfileTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
+    return DashboardPanel(
       child: Column(
         children: [
           ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const CircleAvatar(child: Icon(Icons.person)),
             title: Text(data['name']?.toString() ?? 'No name set'),
             subtitle: Text(data['email']?.toString() ?? ''),
             trailing: IconButton(
               icon: const Icon(Icons.edit_outlined),
+              tooltip: dashboardText(
+                context,
+                'Edit profile',
+                'پروفائل میں ترمیم',
+              ),
               onPressed: () => _openEditProfileSheet(context),
             ),
           ),
+          const Divider(height: 1),
           StreamBuilder<String?>(
             stream: settingsService.phoneStream(),
             builder: (context, snapshot) {
               return ListTile(
+                contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.phone_outlined),
-                title: const Text('Phone'),
+                title: Text(dashboardText(context, 'Phone', 'فون')),
                 trailing: const Icon(Icons.verified_user_outlined),
                 onTap:
                     () => Navigator.push(
@@ -209,14 +239,18 @@ class _ProfileTile extends StatelessWidget {
               );
             },
           ),
+          const Divider(height: 1),
           ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.water_drop_outlined),
-            title: const Text('Blood Group'),
+            title: Text(dashboardText(context, 'Blood Group', 'بلڈ گروپ')),
             subtitle: Text(data['bloodGroup']?.toString() ?? 'Not set'),
           ),
+          const Divider(height: 1),
           ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.home_outlined),
-            title: const Text('Address'),
+            title: Text(dashboardText(context, 'Address', 'پتہ')),
             subtitle: Text(data['address']?.toString() ?? 'Not set'),
           ),
         ],
@@ -247,35 +281,55 @@ class _NotificationsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final masterEnabled = data['notificationsEnabled'] != false; // default true
+    final masterEnabled = data['notificationsEnabled'] != false;
     final prefs = Map<String, dynamic>.from(data['notificationPrefs'] ?? {});
     final sosAlerts = prefs['sosAlerts'] != false;
     final rewardUpdates = prefs['rewardUpdates'] != false;
     final adminAnnouncements = prefs['adminAnnouncements'] != false;
+    final primary = Theme.of(context).colorScheme.primary;
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
+    return DashboardPanel(
       child: Column(
         children: [
           SwitchListTile(
-            title: const Text('Push Notifications'),
-            subtitle: const Text('Master switch for all notifications'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              dashboardText(
+                context,
+                'Push Notifications',
+                'پش اطلاعات',
+              ),
+            ),
+            subtitle: Text(
+              dashboardText(
+                context,
+                'Master switch for all notifications',
+                'تمام اطلاعات کے لیے بنیادی سوئچ',
+              ),
+            ),
             value: masterEnabled,
-            activeThumbColor: AppColors.primaryRed,
+            activeThumbColor: primary,
             onChanged: (v) async {
               await settingsService.updateNotificationPref(masterEnabled: v);
               onSnack(
                 v
                     ? 'Notifications turned on'
-                    : 'Notifications turned off â€” you will not receive SOS alerts.',
+                    : 'Notifications turned off — you will not receive SOS alerts.',
               );
             },
           ),
           const Divider(height: 1),
           SwitchListTile(
-            title: const Text('SOS Emergency Alerts'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              dashboardText(
+                context,
+                'SOS Emergency Alerts',
+                'ہنگامی SOS الرٹس',
+              ),
+            ),
             value: masterEnabled && sosAlerts,
-            activeThumbColor: AppColors.primaryRed,
+            activeThumbColor: primary,
             onChanged:
                 masterEnabled
                     ? (v) async {
@@ -286,9 +340,12 @@ class _NotificationsTile extends StatelessWidget {
                     : null,
           ),
           SwitchListTile(
-            title: const Text('Reward Updates'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              dashboardText(context, 'Reward Updates', 'انعامات کی اپڈیٹس'),
+            ),
             value: masterEnabled && rewardUpdates,
-            activeThumbColor: AppColors.primaryRed,
+            activeThumbColor: primary,
             onChanged:
                 masterEnabled
                     ? (v) async {
@@ -299,9 +356,16 @@ class _NotificationsTile extends StatelessWidget {
                     : null,
           ),
           SwitchListTile(
-            title: const Text('Admin Announcements'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              dashboardText(
+                context,
+                'Admin Announcements',
+                'ایڈمن اعلانات',
+              ),
+            ),
             value: masterEnabled && adminAnnouncements,
-            activeThumbColor: AppColors.primaryRed,
+            activeThumbColor: primary,
             onChanged:
                 masterEnabled
                     ? (v) async {
@@ -316,8 +380,6 @@ class _NotificationsTile extends StatelessWidget {
     );
   }
 }
-
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• AVAILABILITY â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 class _AvailabilityTile extends StatelessWidget {
   final Map<String, dynamic> data;
@@ -334,17 +396,23 @@ class _AvailabilityTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final isAvailable = data['isAvailable'] == true;
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
+    return DashboardPanel(
       child: SwitchListTile(
-        title: const Text('Available to Donate'),
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          dashboardText(
+            context,
+            'Available to Donate',
+            'عطیہ کے لیے دستیاب',
+          ),
+        ),
         subtitle: Text(
           isAvailable
               ? 'You will appear in nearby donor searches.'
               : 'You are hidden from nearby donor searches.',
         ),
         value: isAvailable,
-        activeThumbColor: AppColors.primaryRed,
+        activeThumbColor: Theme.of(context).colorScheme.primary,
         onChanged: (v) async {
           await settingsService.setAvailability(v);
           onSnack(
@@ -357,8 +425,6 @@ class _AvailabilityTile extends StatelessWidget {
     );
   }
 }
-
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• LOCATION SHARING â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 class _LocationSharingTile extends StatelessWidget {
   final Map<String, dynamic> data;
@@ -374,18 +440,26 @@ class _LocationSharingTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final locationEnabled = data['locationSharingEnabled'] == true;
+    final c = Theme.of(context).colorScheme;
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
+    return DashboardPanel(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SwitchListTile(
-            title: const Text('Share My Location'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              dashboardText(
+                context,
+                'Share My Location',
+                'میرا مقام شیئر کریں',
+              ),
+            ),
             subtitle: const Text(
               'Needed so nearby blood requests can find you during emergencies.',
             ),
             value: locationEnabled,
-            activeThumbColor: AppColors.primaryRed,
+            activeThumbColor: c.primary,
             onChanged: (v) async {
               try {
                 await settingsService.setLocationSharing(v);
@@ -402,16 +476,18 @@ class _LocationSharingTile extends StatelessWidget {
               onSnack(
                 v
                     ? 'Location sharing enabled.'
-                    : 'Location sharing disabled â€” you will not appear in nearby searches until re-enabled.',
+                    : 'Location sharing disabled — you will not appear in nearby searches until re-enabled.',
               );
             },
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
             child: Text(
               'We only use your location to match you with nearby blood '
               'requests during emergencies. You can turn this off anytime.',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
             ),
           ),
         ],
@@ -426,12 +502,12 @@ class _LanguageTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<LocaleController>();
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
+    return DashboardPanel(
       child: ListTile(
+        contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.language_outlined),
-        title: const Text('Language / Ø²Ø¨Ø§Ù†'),
-        subtitle: Text(controller.isUrdu ? 'Ø§Ø±Ø¯Ùˆ' : 'English'),
+        title: const Text('Language / زبان'),
+        subtitle: Text(controller.isUrdu ? 'اردو' : 'English'),
         trailing: const Icon(Icons.chevron_right),
         onTap:
             () => showModalBottomSheet<void>(
@@ -442,9 +518,7 @@ class _LanguageTile extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const ListTile(
-                          title: Text(
-                            'Choose language / Ø²Ø¨Ø§Ù† Ù…Ù†ØªØ®Ø¨ Ú©Ø±ÛŒÚº',
-                          ),
+                          title: Text('Choose language / زبان منتخب کریں'),
                         ),
                         RadioGroup<String>(
                           groupValue: controller.locale.languageCode,
@@ -452,16 +526,16 @@ class _LanguageTile extends StatelessWidget {
                             if (value != null) controller.setLanguage(value);
                             Navigator.pop(sheetContext);
                           },
-                          child: Column(
+                          child: const Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const RadioListTile<String>(
+                              RadioListTile<String>(
                                 value: 'en',
                                 title: Text('English'),
                               ),
-                              const RadioListTile<String>(
+                              RadioListTile<String>(
                                 value: 'ur',
-                                title: Text('Ø§Ø±Ø¯Ùˆ'),
+                                title: Text('اردو'),
                               ),
                             ],
                           ),
@@ -474,8 +548,6 @@ class _LanguageTile extends StatelessWidget {
     );
   }
 }
-
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• APPEARANCE â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 class _AppearanceTile extends StatelessWidget {
   const _AppearanceTile();
@@ -516,7 +588,7 @@ class _AppearanceTile extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
                 child: Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: AlignmentDirectional.centerStart,
                   child: Text(
                     'App Theme',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -528,7 +600,7 @@ class _AppearanceTile extends StatelessWidget {
                   value: mode,
                   // ignore: deprecated_member_use
                   groupValue: controller.themeMode,
-                  activeColor: AppColors.primaryRed,
+                  activeColor: Theme.of(context).colorScheme.primary,
                   secondary: Icon(_icon(mode)),
                   title: Text(_label(mode)),
                   // ignore: deprecated_member_use
@@ -548,11 +620,11 @@ class _AppearanceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final themeController = context.watch<ThemeController>();
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
+    return DashboardPanel(
       child: ListTile(
+        contentPadding: EdgeInsets.zero,
         leading: Icon(_icon(themeController.themeMode)),
-        title: const Text('Theme'),
+        title: Text(dashboardText(context, 'Theme', 'تھیم')),
         subtitle: Text(_label(themeController.themeMode)),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _openPicker(context, themeController),
@@ -561,29 +633,36 @@ class _AppearanceTile extends StatelessWidget {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• SUPPORT & ABOUT â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-
 class _SupportAboutTile extends StatelessWidget {
   const _SupportAboutTile();
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
+    return DashboardPanel(
       child: Column(
         children: [
           ListTile(
-            leading: const Icon(Icons.help_outline),
-            title: const Text('My Reports / Support Status'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.flag_outlined),
+            title: Text(
+              dashboardText(
+                context,
+                'My Reports / Support Status',
+                'میری رپورٹس / سپورٹ اسٹیٹس',
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
             onTap:
                 () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const MyReportsScreen()),
                 ),
           ),
+          const Divider(height: 1),
           ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.help_outline),
-            title: const Text('Help & Support'),
+            title: Text(AppLocalizations.of(context).helpSupport),
             subtitle: const Text('FAQs and contact us'),
             trailing: const Icon(Icons.chevron_right),
             onTap:
@@ -594,8 +673,9 @@ class _SupportAboutTile extends StatelessWidget {
           ),
           const Divider(height: 1),
           ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.info_outline),
-            title: const Text('About'),
+            title: Text(AppLocalizations.of(context).about),
             subtitle: const Text('Version, Terms, Privacy Policy'),
             trailing: const Icon(Icons.chevron_right),
             onTap:
@@ -609,8 +689,6 @@ class _SupportAboutTile extends StatelessWidget {
     );
   }
 }
-
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• ACCOUNT & SECURITY â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 class _AccountSecurityTile extends StatelessWidget {
   final SettingsService settingsService;
@@ -627,20 +705,24 @@ class _AccountSecurityTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12),
+    final c = Theme.of(context).colorScheme;
+    return DashboardPanel(
       child: Column(
         children: [
           ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.lock_outline),
-            title: const Text('Change Password'),
+            title: Text(
+              dashboardText(context, 'Change Password', 'پاس ورڈ تبدیل کریں'),
+            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _openChangePasswordSheet(context),
           ),
           const Divider(height: 1),
           ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.alternate_email),
-            title: const Text('Change Email'),
+            title: Text(AppLocalizations.of(context).changeEmail),
             trailing: const Icon(Icons.chevron_right),
             onTap:
                 () => Navigator.push(
@@ -650,25 +732,37 @@ class _AccountSecurityTile extends StatelessWidget {
           ),
           const Divider(height: 1),
           ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.download_outlined),
-            title: const Text('Download My Data'),
+            title: Text(
+              dashboardText(
+                context,
+                'Download My Data',
+                'میرا ڈیٹا ڈاؤن لوڈ کریں',
+              ),
+            ),
             subtitle: const Text('Export your profile & donation history'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _downloadMyData(context),
           ),
           const Divider(height: 1),
           ListTile(
-            leading: const Icon(Icons.logout, color: Colors.orange),
-            title: const Text('Logout'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              Icons.logout,
+              color: AppColors.adaptiveWarning(context),
+            ),
+            title: Text(dashboardText(context, 'Logout', 'لاگ آؤٹ')),
             onTap: () => _confirmLogout(context),
           ),
           const Divider(height: 1),
           ListTile(
+            contentPadding: EdgeInsets.zero,
             enabled: false,
-            leading: const Icon(Icons.delete_forever, color: Colors.grey),
-            title: const Text(
+            leading: Icon(Icons.delete_forever, color: c.onSurfaceVariant),
+            title: Text(
               'Delete Account (Unavailable)',
-              style: TextStyle(color: Colors.grey),
+              style: TextStyle(color: c.onSurfaceVariant),
             ),
             subtitle: const Text(
               'Requires Firebase Functions backend. Contact support to deactivate.',
@@ -697,12 +791,12 @@ class _AccountSecurityTile extends StatelessWidget {
     );
     try {
       final export = await settingsService.exportUserData();
-      if (context.mounted) Navigator.pop(context); // close loading dialog
-      await Share.share(export, subject: 'My Smart Blood Bank Data');
+      if (context.mounted) Navigator.pop(context);
+      await Share.share(export, subject: 'My Blood Connect Data');
     } catch (e) {
       if (context.mounted) {
-        Navigator.pop(context); // close loading dialog
-        onSnack('Could not export data: $e', isError: true);
+        Navigator.pop(context);
+        onSnack(AppFeedback.message(e), isError: true);
       }
     }
   }
@@ -712,12 +806,12 @@ class _AccountSecurityTile extends StatelessWidget {
       context: context,
       builder:
           (dialogContext) => AlertDialog(
-            title: const Text('Logout?'),
+            title: Text(dashboardText(context, 'Logout?', 'لاگ آؤٹ؟')),
             content: const Text('Are you sure you want to logout?'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
+                child: Text(AppLocalizations.of(context).cancel),
               ),
               TextButton(
                 onPressed: () async {
@@ -731,9 +825,9 @@ class _AccountSecurityTile extends StatelessWidget {
                     );
                   }
                 },
-                child: const Text(
-                  'Logout',
-                  style: TextStyle(color: Colors.red),
+                child: Text(
+                  dashboardText(context, 'Logout', 'لاگ آؤٹ'),
+                  style: TextStyle(color: AppColors.adaptiveError(context)),
                 ),
               ),
             ],

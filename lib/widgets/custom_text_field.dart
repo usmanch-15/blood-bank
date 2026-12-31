@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 
 enum TextFieldVariant { outlined, filled }
@@ -56,6 +55,8 @@ class CustomTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isFilled = variant == TextFieldVariant.filled;
+    final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return TextFormField(
       controller: controller,
@@ -69,7 +70,7 @@ class CustomTextField extends StatelessWidget {
       onChanged: onChanged,
       maxLines: maxLines,
       maxLength: maxLength,
-      style: const TextStyle(fontSize: 15),
+      style: Theme.of(context).textTheme.bodyLarge,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
@@ -80,43 +81,45 @@ class CustomTextField extends StatelessWidget {
                 ? Icon(
                   prefixIcon,
                   size: AppSpacing.iconSm + 4,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: colors.onSurfaceVariant,
                 )
                 : null,
         suffixIcon: suffixIcon,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: BorderSide(color: Theme.of(context).colorScheme.outline),
+          borderSide: BorderSide(color: colors.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: const BorderSide(color: AppColors.textLight),
+          borderSide: BorderSide(color: colors.outlineVariant),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: const BorderSide(color: AppColors.primaryRed, width: 2),
+          borderSide: BorderSide(color: colors.primary, width: 1.8),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: const BorderSide(color: AppColors.error),
+          borderSide: BorderSide(color: colors.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          borderSide: const BorderSide(color: AppColors.error, width: 2),
+          borderSide: BorderSide(color: colors.error, width: 1.8),
         ),
         disabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           borderSide: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant,
+            color: colors.outlineVariant.withValues(alpha: 0.55),
           ),
         ),
         filled: true,
         fillColor:
             enabled
                 ? (isFilled
-                    ? Theme.of(context).colorScheme.surfaceContainerLow
+                    ? (isDark
+                        ? colors.surfaceContainer
+                        : colors.surfaceContainerLowest)
                     : Colors.transparent)
-                : Theme.of(context).colorScheme.surfaceContainerHighest,
+                : colors.surfaceContainerHighest.withValues(alpha: 0.5),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
           vertical: AppSpacing.lg,

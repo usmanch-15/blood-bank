@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../constants/app_colors.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/workflow_service.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
+import '../../widgets/status_badge.dart';
 import '../requests/request_tracking_screen.dart';
 
 /// Receiver-owned SOS status view. It uses the existing authorized callables
@@ -52,27 +57,34 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
       });
       if (mounted) setState(() => _future = _load());
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
-      }
+      if (mounted) AppFeedback.error(context, e);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final c = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: Text(l.sosAlert)),
       body: FutureBuilder<_SosSnapshot>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return Padding(
+              padding: dashboardInsets(context),
+              child: const PremiumLoading(rows: 3),
+            );
           }
           if (snapshot.hasError) {
-            return _message(l.retry, () => setState(() => _future = _load()));
+            return PremiumErrorState(
+              onRetry: () => setState(() => _future = _load()),
+              message: dashboardText(
+                context,
+                'Unable to load SOS status.',
+                'ایس او ایس کی صورتحال لوڈ نہیں ہو سکی۔',
+              ),
+            );
           }
           final value = snapshot.data!;
           final sosStatus = '${value.sos['status'] ?? 'unknown'}';
@@ -93,60 +105,110 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
                 }.contains(status);
               }).toList();
           return ListView(
-            padding: const EdgeInsets.all(20),
+            padding: dashboardInsets(context),
             children: [
               _statusCard(
-                'SOS status',
+                context,
+                dashboardText(context, 'SOS status', 'ایس او ایس صورتحال'),
                 sosStatus,
                 value.sos['isResolved'] == true,
               ),
               _statusCard(
-                'Linked request',
+                context,
+                dashboardText(context, 'Linked request', 'منسلک درخواست'),
                 requestStatus,
                 requestStatus == 'fulfilled',
               ),
-              const SizedBox(height: 12),
-              Text(
-                'Emergency response timeline',
-                style: Theme.of(context).textTheme.titleLarge,
+              DashboardHeading(
+                dashboardText(
+                  context,
+                  'Emergency response timeline',
+                  'ہنگامی ردعمل کی ٹائم لائن',
+                ),
               ),
-              const SizedBox(height: 8),
-              ListTile(
-                leading: const Icon(Icons.emergency),
-                title: const Text('SOS submitted'),
-                subtitle: Text(sosStatus),
-              ),
-              ListTile(
-                leading: const Icon(Icons.people_alt_outlined),
-                title: const Text('Donor responses'),
-                subtitle: Text('${active.length} active donor response(s)'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.bloodtype),
-                title: const Text('Fulfillment progress'),
-                subtitle: Text(
-                  '${value.request['donatedUnits'] ?? 0} of ${value.request['quantity'] ?? 1} unit(s) confirmed',
+              DashboardPanel(
+                child: Column(
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.emergency_rounded, color: c.error),
+                      title: Text(
+                        dashboardText(
+                          context,
+                          'SOS submitted',
+                          'ایس او ایس بھیج دیا گیا',
+                        ),
+                      ),
+                      subtitle: Text(sosStatus),
+                    ),
+                    const Divider(height: 12),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.people_alt_outlined,
+                        color: c.primary,
+                      ),
+                      title: Text(
+                        dashboardText(
+                          context,
+                          'Donor responses',
+                          'عطیہ دہندگان کے جوابات',
+                        ),
+                      ),
+                      subtitle: Text(
+                        dashboardText(
+                          context,
+                          '${active.length} active donor response(s)',
+                          '${active.length} فعال جواب',
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 12),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.bloodtype_outlined,
+                        color: c.primary,
+                      ),
+                      title: Text(
+                        dashboardText(
+                          context,
+                          'Fulfillment progress',
+                          'تکمیل کی پیشرفت',
+                        ),
+                      ),
+                      subtitle: Text(
+                        dashboardText(
+                          context,
+                          '${value.request['donatedUnits'] ?? 0} of ${value.request['quantity'] ?? 1} unit(s) confirmed',
+                          '${value.request['quantity'] ?? 1} میں سے ${value.request['donatedUnits'] ?? 0} یونٹ تصدیق شدہ',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               if (active.isEmpty && !closed)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
+                DashboardPanel(
+                  tint: c.primaryContainer.withValues(alpha: 0.28),
+                  child: Text(
+                    dashboardText(
+                      context,
                       'No eligible donor has responded yet. The SOS remains active.',
+                      'ابھی کسی اہل عطیہ دہندہ نے جواب نہیں دیا۔ ایس او ایس فعال ہے۔',
                     ),
                   ),
                 ),
               if (closed)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
+                DashboardPanel(
+                  child: Text(
+                    dashboardText(
+                      context,
                       'This SOS is ${value.sos['isResolved'] == true ? 'resolved' : requestStatus}.',
+                      'یہ ایس او ایس ${value.sos['isResolved'] == true ? 'مکمل' : requestStatus} ہے۔',
                     ),
                   ),
                 ),
-              const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed:
                     () => Navigator.push(
@@ -159,14 +221,32 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
                       ),
                     ),
                 icon: const Icon(Icons.timeline),
-                label: const Text('Open linked request'),
+                label: Text(
+                  dashboardText(
+                    context,
+                    'Open linked request',
+                    'منسلک درخواست کھولیں',
+                  ),
+                ),
               ),
-              if (!closed)
+              if (!closed) ...[
+                const SizedBox(height: 10),
                 FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.error,
+                    foregroundColor: c.onError,
+                  ),
                   onPressed: _cancel,
                   icon: const Icon(Icons.cancel_outlined),
-                  label: const Text('Cancel SOS'),
+                  label: Text(
+                    dashboardText(
+                      context,
+                      'Cancel SOS',
+                      'ایس او ایس منسوخ کریں',
+                    ),
+                  ),
                 ),
+              ],
             ],
           );
         },
@@ -174,23 +254,40 @@ class _SosStatusScreenState extends State<SosStatusScreen> {
     );
   }
 
-  Widget _statusCard(String title, String status, bool complete) => Card(
-    child: ListTile(
-      leading: Icon(complete ? Icons.check_circle : Icons.pending_actions),
-      title: Text(title),
-      subtitle: Text(status),
-    ),
-  );
-
-  Widget _message(String retry, VoidCallback onRetry) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text('Unable to load SOS status.'),
-        TextButton(onPressed: onRetry, child: Text(retry)),
-      ],
-    ),
-  );
+  Widget _statusCard(
+    BuildContext context,
+    String title,
+    String status,
+    bool complete,
+  ) {
+    final tone =
+        complete
+            ? AppColors.adaptiveSuccess(context)
+            : AppColors.adaptiveWarning(context);
+    return DashboardPanel(
+      child: Row(
+        children: [
+          Icon(
+            complete ? Icons.check_circle_rounded : Icons.pending_actions_rounded,
+            color: tone,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              title,
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+          StatusBadge(
+            status: complete ? BadgeStatus.verified : BadgeStatus.pending,
+            customLabel: status,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SosSnapshot {

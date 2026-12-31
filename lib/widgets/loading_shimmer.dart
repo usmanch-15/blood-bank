@@ -53,11 +53,16 @@ class _LoadingShimmerState extends State<LoadingShimmer>
   Widget build(BuildContext context) {
     final isCircle =
         widget.borderRadius == null && widget.width == widget.height;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final baseColor =
+        isDark ? const Color(0xFF1E2734) : const Color(0xFFE9EDF2);
+    final highlightColor =
+        isDark ? const Color(0xFF2B3748) : const Color(0xFFF6F8FA);
 
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
-        final t = _controller.value; // 0 → 1 looping
+        final t = _controller.value; // 0 -> 1 looping
         return Container(
           width: widget.width,
           height: widget.height,
@@ -66,15 +71,11 @@ class _LoadingShimmerState extends State<LoadingShimmer>
             borderRadius:
                 isCircle
                     ? null
-                    : (widget.borderRadius ?? BorderRadius.circular(6)),
+                    : (widget.borderRadius ?? BorderRadius.circular(8)),
             gradient: LinearGradient(
               begin: Alignment(-1 + t * 2, 0),
               end: Alignment(1 + t * 2, 0),
-              colors: [
-                Colors.grey.shade300,
-                Colors.grey.shade100,
-                Colors.grey.shade300,
-              ],
+              colors: [baseColor, highlightColor, baseColor],
               stops: const [0.2, 0.5, 0.8],
             ),
           ),

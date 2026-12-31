@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/workflow_service.dart';
 import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
 
 class ChatScreen extends StatefulWidget {
   final String conversationId;
@@ -178,21 +180,23 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder:
           (c) => AlertDialog(
-            title: const Text('Report chat'),
+            title: Text(dashboardText(context, 'Report chat', 'چیٹ رپورٹ کریں')),
             content: TextField(
               controller: controller,
               maxLength: 1000,
               maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Reason'),
+              decoration: InputDecoration(
+                labelText: dashboardText(context, 'Reason', 'وجہ'),
+              ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(c),
-                child: const Text('Cancel'),
+                child: Text(AppLocalizations.of(context).cancelAction),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(c, controller.text.trim()),
-                child: const Text('Report'),
+                child: Text(dashboardText(context, 'Report', 'رپورٹ')),
               ),
             ],
           ),
@@ -208,15 +212,21 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder:
           (c) => AlertDialog(
-            title: const Text('Block this person?'),
+            title: Text(
+              dashboardText(
+                context,
+                'Block this person?',
+                'اس صارف کو بلاک کریں؟',
+              ),
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(c, false),
-                child: const Text('Cancel'),
+                child: Text(AppLocalizations.of(context).cancelAction),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(c, true),
-                child: const Text('Block'),
+                child: Text(dashboardText(context, 'Block', 'بلاک کریں')),
               ),
             ],
           ),
@@ -246,18 +256,22 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  String _day(DateTime d) {
+  String _day(BuildContext context, DateTime d) {
     final n = DateTime.now();
     final a = DateTime(n.year, n.month, n.day);
     final b = DateTime(d.year, d.month, d.day);
-    if (a == b) return 'Today';
-    if (a.subtract(const Duration(days: 1)) == b) return 'Yesterday';
-    return '${d.year}-${d.month}-${d.day}';
+    if (a == b) return dashboardText(context, 'Today', 'آج');
+    if (a.subtract(const Duration(days: 1)) == b) {
+      return dashboardText(context, 'Yesterday', 'کل');
+    }
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   }
 
   @override
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title),
@@ -282,20 +296,31 @@ class _ChatScreenState extends State<ChatScreen> {
                   PopupMenuItem(
                     value: 'share',
                     enabled: !_readOnly && !_blocked,
-                    child: const Text('Share my phone number'),
+                    child: Text(
+                      dashboardText(
+                        context,
+                        'Share my phone number',
+                        'اپنا فون نمبر شیئر کریں',
+                      ),
+                    ),
                   ),
                   if (_blockedByMe)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'unblock',
-                      child: Text('Unblock'),
+                      child: Text(
+                        dashboardText(context, 'Unblock', 'ان بلاک کریں'),
+                      ),
                     )
                   else
                     PopupMenuItem(
                       value: 'block',
                       enabled: !_blockedByOther,
-                      child: const Text('Block'),
+                      child: Text(dashboardText(context, 'Block', 'بلاک کریں')),
                     ),
-                  const PopupMenuItem(value: 'report', child: Text('Report')),
+                  PopupMenuItem(
+                    value: 'report',
+                    child: Text(dashboardText(context, 'Report', 'رپورٹ')),
+                  ),
                 ],
           ),
         ],
@@ -303,155 +328,179 @@ class _ChatScreenState extends State<ChatScreen> {
       body: Column(
         children: [
           if (_readOnly)
-            const MaterialBanner(
-              content: Text(
-                'This chat is read-only because the request is closed.',
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              color: c.surfaceContainerHigh,
+              child: Text(
+                dashboardText(
+                  context,
+                  'This chat is read-only because the request is closed.',
+                  'درخواست بند ہونے کی وجہ سے یہ چیٹ صرف پڑھنے کے لیے ہے۔',
+                ),
+                style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
               ),
-              actions: [SizedBox.shrink()],
             ),
           if (_blocked)
-            const MaterialBanner(
-              content: Text('You blocked this user.'),
-              actions: [SizedBox.shrink()],
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              color: c.errorContainer,
+              child: Text(
+                _blockedByMe
+                    ? dashboardText(
+                      context,
+                      'You blocked this user.',
+                      'آپ نے اس صارف کو بلاک کیا ہے۔',
+                    )
+                    : dashboardText(
+                      context,
+                      'Messaging is unavailable for this conversation.',
+                      'اس گفتگو میں پیغام رسانی دستیاب نہیں ہے۔',
+                    ),
+                style: t.bodySmall?.copyWith(color: c.onErrorContainer),
+              ),
             ),
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream:
                   _messages.orderBy('createdAt').limitToLast(30).snapshots(),
-              builder: (c, s) {
+              builder: (context, s) {
                 if (s.hasError) {
-                  return Center(
-                    child: TextButton(
-                      onPressed: () => setState(() {}),
-                      child: Text(AppLocalizations.of(context).retry),
-                    ),
+                  return PremiumErrorState(
+                    onRetry: () => setState(() {}),
+                    message: AppFeedback.message(s.error!),
                   );
                 }
                 if (!s.hasData) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: PremiumLoading(rows: 4),
+                  );
                 }
                 final docs = s.data!.docs;
                 if (docs.isEmpty) {
-                  return Center(
-                    child: Text(AppLocalizations.of(context).noMessages),
+                  return PremiumEmptyState(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: AppLocalizations.of(context).noMessages,
                   );
                 }
-                return ListView(
+                return ListView.builder(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 12,
                   ),
-                  children:
-                      docs.map((m) {
-                        final d = m.data();
-                        final t = (d['createdAt'] as Timestamp?)?.toDate();
-                        final mine = d['senderId'] == uid;
-                        final c = Theme.of(context).colorScheme;
-                        final isPhoneShare = d['type'] == 'phone_share';
-                        final bubbleColor =
-                            isPhoneShare
-                                ? c.surfaceContainerHighest
-                                : mine
-                                ? c.primary
-                                : c.surfaceContainerHigh;
-                        final textColor =
-                            isPhoneShare
-                                ? c.onSurface
-                                : mine
-                                ? c.onPrimary
-                                : c.onSurface;
-                        final timeLabel =
-                            t == null
-                                ? null
-                                : '${t.hour}:${t.minute.toString().padLeft(2, '0')}';
-                        return Column(
-                          children: [
-                            if (t != null)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 6,
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: c.surfaceContainerLow,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    _day(t),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: c.onSurfaceVariant,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
+                  itemCount: docs.length,
+                  itemBuilder: (context, index) {
+                    final d = docs[index].data();
+                    final createdAt = (d['createdAt'] as Timestamp?)?.toDate();
+                    final prevAt =
+                        index > 0
+                            ? (docs[index - 1].data()['createdAt'] as Timestamp?)
+                                ?.toDate()
+                            : null;
+                    final showDayHeader =
+                        createdAt != null &&
+                        (prevAt == null ||
+                            _day(context, createdAt) != _day(context, prevAt));
+                    final mine = d['senderId'] == uid;
+                    final isPhoneShare = d['type'] == 'phone_share';
+                    final bubbleColor =
+                        isPhoneShare
+                            ? c.surfaceContainerHighest
+                            : mine
+                            ? c.primary
+                            : c.surfaceContainerHigh;
+                    final textColor =
+                        isPhoneShare
+                            ? c.onSurface
+                            : mine
+                            ? c.onPrimary
+                            : c.onSurface;
+                    final timeLabel =
+                        createdAt == null
+                            ? null
+                            : '${createdAt.hour}:${createdAt.minute.toString().padLeft(2, '0')}';
+                    return Column(
+                      children: [
+                        if (showDayHeader)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: c.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: c.outlineVariant.withValues(alpha: .5),
                                 ),
                               ),
-                            Align(
-                              alignment:
-                                  mine
-                                      ? Alignment.centerRight
-                                      : Alignment.centerLeft,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth:
-                                      MediaQuery.sizeOf(context).width * 0.76,
-                                ),
-                                child: Container(
-                                  margin: const EdgeInsets.symmetric(
-                                    vertical: 3,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: bubbleColor,
-                                    borderRadius: BorderRadius.only(
-                                      topLeft: const Radius.circular(16),
-                                      topRight: const Radius.circular(16),
-                                      bottomLeft: Radius.circular(
-                                        mine ? 16 : 4,
-                                      ),
-                                      bottomRight: Radius.circular(
-                                        mine ? 4 : 16,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        '${d['body'] ?? ''}',
-                                        style: TextStyle(
-                                          color: textColor,
-                                          fontSize: 15,
-                                        ),
-                                      ),
-                                      if (timeLabel != null) ...[
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          timeLabel,
-                                          style: TextStyle(
-                                            color: textColor.withValues(
-                                              alpha: 0.72,
-                                            ),
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
+                              child: Text(
+                                _day(context, createdAt),
+                                style: t.labelSmall?.copyWith(
+                                  color: c.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
-                          ],
-                        );
-                      }).toList(),
+                          ),
+                        Align(
+                          alignment:
+                              mine
+                                  ? AlignmentDirectional.centerEnd
+                                  : AlignmentDirectional.centerStart,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth:
+                                  MediaQuery.sizeOf(context).width * 0.78,
+                            ),
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(vertical: 3),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: bubbleColor,
+                                borderRadius: BorderRadiusDirectional.only(
+                                  topStart: const Radius.circular(16),
+                                  topEnd: const Radius.circular(16),
+                                  bottomStart: Radius.circular(mine ? 16 : 4),
+                                  bottomEnd: Radius.circular(mine ? 4 : 16),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '${d['body'] ?? ''}',
+                                    style: t.bodyMedium?.copyWith(
+                                      color: textColor,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                  if (timeLabel != null) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      timeLabel,
+                                      style: t.labelSmall?.copyWith(
+                                        color: textColor.withValues(
+                                          alpha: 0.75,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 );
               },
             ),
@@ -459,11 +508,13 @@ class _ChatScreenState extends State<ChatScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: Text(
-              'Share your phone number only if you agree.\nصرف رضامندی کی صورت میں فون نمبر شیئر کریں۔',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              dashboardText(
+                context,
+                'Share your phone number only if you agree.',
+                'صرف رضامندی کی صورت میں فون نمبر شیئر کریں۔',
               ),
+              textAlign: TextAlign.center,
+              style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
             ),
           ),
           SafeArea(
@@ -480,10 +531,13 @@ class _ChatScreenState extends State<ChatScreen> {
                       onSubmitted: (_) => _send(),
                       decoration: InputDecoration(
                         counterText: '',
-                        hintText: 'Type a message…',
+                        hintText: dashboardText(
+                          context,
+                          'Type a message…',
+                          'پیغام لکھیں…',
+                        ),
                         filled: true,
-                        fillColor:
-                            Theme.of(context).colorScheme.surfaceContainerLow,
+                        fillColor: c.surfaceContainerLow,
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16,
                           vertical: 12,
@@ -494,19 +548,22 @@ class _ChatScreenState extends State<ChatScreen> {
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                           borderSide: BorderSide(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.outlineVariant.withValues(alpha: 0.6),
+                            color: c.outlineVariant.withValues(alpha: 0.6),
                           ),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed:
-                        _sending || _readOnly || _blocked ? null : _send,
-                    icon: const Icon(Icons.send_rounded),
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: IconButton.filled(
+                      onPressed:
+                          _sending || _readOnly || _blocked ? null : _send,
+                      tooltip: dashboardText(context, 'Send', 'بھیجیں'),
+                      icon: const Icon(Icons.send_rounded),
+                    ),
                   ),
                 ],
               ),

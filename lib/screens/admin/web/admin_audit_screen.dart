@@ -3,7 +3,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../services/workflow_service.dart';
+import '../../../utils/feedback.dart';
 import '../../../widgets/paged_records.dart';
+import 'widgets/admin_console_ui.dart';
 
 class AdminAuditScreen extends StatefulWidget {
   const AdminAuditScreen({super.key});
@@ -38,9 +40,7 @@ class _AdminAuditScreenState extends State<AdminAuditScreen> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        AppFeedback.error(context, e);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -48,64 +48,100 @@ class _AdminAuditScreenState extends State<AdminAuditScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Admin Audit & Export')),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Wrap(
-            spacing: 16,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              DropdownButton<String>(
-                value: _collection,
-                items:
-                    [
-                          'audit_logs',
-                          'users',
-                          'blood_requests',
-                          'donations',
-                          'sosRequests',
-                          'misuse_reports',
-                          'feedback',
-                        ]
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c,
-                            child: Text(c.replaceAll('_', ' ')),
-                          ),
-                        )
-                        .toList(),
-                onChanged:
-                    _busy ? null : (v) => setState(() => _collection = v!),
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Admin Audit & Export')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+            child: AdminPanelCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  AdminFilterBox(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _collection,
+                        items:
+                            [
+                                  'audit_logs',
+                                  'users',
+                                  'blood_requests',
+                                  'donations',
+                                  'sosRequests',
+                                  'misuse_reports',
+                                  'feedback',
+                                ]
+                                .map(
+                                  (col) => DropdownMenuItem(
+                                    value: col,
+                                    child: Text(
+                                      col.replaceAll('_', ' '),
+                                      style: t.bodySmall,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                        onChanged:
+                            _busy
+                                ? null
+                                : (v) => setState(() => _collection = v!),
+                      ),
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _export,
+                    icon: const Icon(Icons.download),
+                    label: Text(
+                      _busy ? 'Preparing export…' : 'Export all pages',
+                    ),
+                  ),
+                ],
               ),
-              FilledButton.icon(
-                onPressed: _busy ? null : _export,
-                icon: const Icon(Icons.download),
-                label: Text(_busy ? 'Preparing export…' : 'Export all pages'),
-              ),
-            ],
+            ),
           ),
-        ),
-        Expanded(
-          child: PagedRecords(
-            query: FirebaseFirestore.instance
-                .collection('audit_logs')
-                .orderBy('createdAt', descending: true),
-            itemBuilder: (context, doc) {
-              final d = doc.data();
-              return ListTile(
-                title: Text(d['action'] ?? 'Event'),
-                subtitle: Text(
-                  'Actor: ${d['actorId'] ?? d['viewedBy'] ?? 'system'}\n${d['collection'] ?? ''} ${d['recordId'] ?? d['requestId'] ?? ''}',
-                ),
-                isThreeLine: true,
-              );
-            },
+          Expanded(
+            child: PagedRecords(
+              query: FirebaseFirestore.instance
+                  .collection('audit_logs')
+                  .orderBy('createdAt', descending: true),
+              itemBuilder: (context, doc) {
+                final d = doc.data();
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: AdminPanelCard(
+                    padding: EdgeInsets.zero,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
+                      ),
+                      title: Text(
+                        (d['action'] ?? 'Event').toString(),
+                        style: t.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Actor: ${d['actorId'] ?? d['viewedBy'] ?? 'system'}\n${d['collection'] ?? ''} ${d['recordId'] ?? d['requestId'] ?? ''}',
+                        style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                      ),
+                      isThreeLine: true,
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

@@ -2,10 +2,6 @@ import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 
-/// ✅ NEW — reusable colored pill badges used across admin/donor/receiver
-/// screens (donor verification status, request urgency, blood type, etc.)
-/// instead of each screen hand-rolling its own Container+Text combo with
-/// slightly different colors/padding every time.
 enum BadgeStatus { verified, pending, rejected, custom }
 
 class StatusBadge extends StatelessWidget {
@@ -26,21 +22,18 @@ class StatusBadge extends StatelessWidget {
          'BadgeStatus.custom requires both customLabel and customColor',
        );
 
-  /// Verified (green) shortcut.
   const StatusBadge.verified({super.key})
     : status = BadgeStatus.verified,
       customLabel = null,
       customColor = null,
       icon = null;
 
-  /// Pending (orange) shortcut.
   const StatusBadge.pending({super.key})
     : status = BadgeStatus.pending,
       customLabel = null,
       customColor = null,
       icon = null;
 
-  /// Rejected (red) shortcut.
   const StatusBadge.rejected({super.key})
     : status = BadgeStatus.rejected,
       customLabel = null,
@@ -50,24 +43,24 @@ class StatusBadge extends StatelessWidget {
   String get _label {
     switch (status) {
       case BadgeStatus.verified:
-        return 'Verified';
+        return customLabel ?? 'Verified';
       case BadgeStatus.pending:
-        return 'Pending';
+        return customLabel ?? 'Pending';
       case BadgeStatus.rejected:
-        return 'Rejected';
+        return customLabel ?? 'Rejected';
       case BadgeStatus.custom:
         return customLabel!;
     }
   }
 
-  Color get _color {
+  Color _color(BuildContext context) {
     switch (status) {
       case BadgeStatus.verified:
-        return AppColors.success;
+        return AppColors.adaptiveSuccess(context);
       case BadgeStatus.pending:
-        return AppColors.warning;
+        return AppColors.adaptiveWarning(context);
       case BadgeStatus.rejected:
-        return AppColors.error;
+        return AppColors.adaptiveError(context);
       case BadgeStatus.custom:
         return customColor!;
     }
@@ -77,50 +70,59 @@ class StatusBadge extends StatelessWidget {
     if (icon != null) return icon!;
     switch (status) {
       case BadgeStatus.verified:
-        return Icons.check_circle;
+        return Icons.check_circle_rounded;
       case BadgeStatus.pending:
-        return Icons.access_time;
+        return Icons.schedule_rounded;
       case BadgeStatus.rejected:
-        return Icons.cancel;
+        return Icons.cancel_rounded;
       case BadgeStatus.custom:
-        return Icons.label;
+        return Icons.label_rounded;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final color = _color;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm + 2,
-        vertical: AppSpacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(_icon, size: 13, color: color),
-          const SizedBox(width: 4),
-          Text(
-            _label,
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
+    final color = _color(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Semantics(
+      label: _label,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm + 2,
+          vertical: AppSpacing.xs,
+        ),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: isDark ? 0.18 : 0.10),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+          border: Border.all(
+            color: color.withValues(alpha: isDark ? 0.45 : 0.35),
           ),
-        ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_icon, size: 13, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                _label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Blood type badge — A+, O-, etc. — always shown in the app's red theme
-/// since blood type isn't a "status" the way verified/pending/rejected are.
+/// Blood group pill — A+, O-, etc. Locked to LTR so signs never invert in RTL.
 class BloodTypeBadge extends StatelessWidget {
   final String bloodGroup;
   final double fontSize;
@@ -135,7 +137,7 @@ class BloodTypeBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm + 2,
+        horizontal: AppSpacing.sm + 3,
         vertical: 4,
       ),
       decoration: BoxDecoration(
@@ -144,52 +146,88 @@ class BloodTypeBadge extends StatelessWidget {
       ),
       child: Text(
         bloodGroup,
+        textDirection: TextDirection.ltr,
         style: TextStyle(
           color: Colors.white,
           fontSize: fontSize,
-          fontWeight: FontWeight.bold,
+          fontWeight: FontWeight.w800,
         ),
       ),
     );
   }
 }
 
-/// Urgency badge — Critical / Urgent / Normal, color-coded by severity.
+/// Canonical urgency badge shared across cards, forms, and map sheets.
 class UrgencyBadge extends StatelessWidget {
-  final String urgency; // 'Critical' | 'Urgent' | 'Normal' (case-insensitive)
+  final String urgency;
 
   const UrgencyBadge({super.key, required this.urgency});
 
-  Color get _color {
+  Color _color(BuildContext context) {
     switch (urgency.toLowerCase()) {
       case 'critical':
-        return AppColors.error;
+      case 'life_threatening':
+        return AppColors.adaptiveError(context);
       case 'urgent':
-        return AppColors.warning;
+        return AppColors.adaptiveWarning(context);
       default:
-        return AppColors.secondaryGreen;
+        return AppColors.adaptiveSuccess(context);
     }
+  }
+
+  IconData get _icon {
+    switch (urgency.toLowerCase()) {
+      case 'critical':
+      case 'life_threatening':
+        return Icons.priority_high_rounded;
+      case 'urgent':
+        return Icons.warning_amber_rounded;
+      default:
+        return Icons.schedule_rounded;
+    }
+  }
+
+  String get _displayLabel {
+    if (urgency.toLowerCase() == 'life_threatening') return 'Critical';
+    return urgency;
   }
 
   @override
   Widget build(BuildContext context) {
-    final color = _color;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm + 2,
-        vertical: 4,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Text(
-        urgency,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
+    final color = _color(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Semantics(
+      label: _displayLabel,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm + 2,
+          vertical: 4,
+        ),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: isDark ? 0.18 : 0.10),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+          border: Border.all(
+            color: color.withValues(alpha: isDark ? 0.45 : 0.35),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_icon, size: 13, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                _displayLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

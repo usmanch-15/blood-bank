@@ -1,10 +1,14 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../../services/auth_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../../../constants/app_colors.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../../services/auth_service.dart';
+import '../../../utils/feedback.dart';
 import '../../../utils/input_formatters.dart';
 import '../../../utils/validators.dart';
+import 'widgets/admin_console_ui.dart';
 
 class AdminWebLogin extends StatefulWidget {
   const AdminWebLogin({super.key});
@@ -34,23 +38,21 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
     setState(() => _isLoading = true);
 
     try {
-      String email = _emailController.text.trim();
-      String password = _passwordController.text;
+      final email = _emailController.text.trim();
+      final password = _passwordController.text;
 
-      // 🔐 Firebase login
-      UserCredential userCredential = await AuthService()
-          .signInWithEmailPassword(email: email, password: password);
+      final userCredential = await AuthService().signInWithEmailPassword(
+        email: email,
+        password: password,
+      );
 
-      User? user = userCredential.user;
+      final user = userCredential.user;
       if (user == null) {
-        _showError('Login fail ho gaya. Dobara try karo.');
-        setState(() => _isLoading = false);
+        _showError('Sign in could not be completed. Please try again.');
+        if (mounted) setState(() => _isLoading = false);
         return;
       }
 
-      // ✅ FIX (Issue #8): check role + status in Firestore instead of a
-      // hardcoded email list. Only an existing admin can set someone's
-      // role to "admin", so this can't be spoofed by editing client code.
       final userDoc =
           await FirebaseFirestore.instance
               .collection('users')
@@ -61,26 +63,26 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
 
       if (role != 'admin' || status != 'approved') {
         await AuthService().signOut();
-        _showError('❌ Yeh account admin ke liye authorized nahi hai.');
-        setState(() => _isLoading = false);
+        _showError('This account is not authorized for administrator access.');
+        if (mounted) setState(() => _isLoading = false);
         return;
       }
 
-      // ✅ Admin dashboard open karo
       if (mounted) {
         Navigator.pushReplacementNamed(context, '/admin/dashboard');
       }
     } on FirebaseAuthException catch (e) {
-      String msg = 'Login fail ho gaya.';
-      if (e.code == 'user-not-found') msg = 'Yeh email registered nahi hai.';
-      if (e.code == 'wrong-password') msg = 'Password galat hai.';
-      if (e.code == 'invalid-credential') msg = 'Email ya password galat hai.';
-      if (e.code == 'too-many-requests') {
-        msg = 'Zyada attempts. Thodi der baad try karo.';
+      String msg = 'Sign in failed. Please check your credentials and retry.';
+      if (e.code == 'user-not-found') {
+        msg = 'No administrator account was found for that email address.';
+      } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        msg = 'Invalid email or password.';
+      } else if (e.code == 'too-many-requests') {
+        msg = 'Too many attempts. Please wait a moment before trying again.';
       }
       _showError(msg);
     } catch (e) {
-      _showError(e.toString());
+      _showError(AppFeedback.message(e));
     }
 
     if (mounted) setState(() => _isLoading = false);
@@ -88,32 +90,44 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
 
   void _showError(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(msg), backgroundColor: Colors.red));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: AppColors.adaptiveError(context),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final l = AppLocalizations.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Colors.red.shade50, Colors.white, Colors.red.shade50],
-          ),
+          gradient:
+              isLight
+                  ? LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      c.primaryContainer.withValues(alpha: 0.35),
+                      c.surface,
+                      c.primaryContainer.withValues(alpha: 0.25),
+                    ],
+                  )
+                  : AppColors.darkBackgroundGradient,
         ),
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Card(
-              elevation: 8,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Container(
-                width: 450,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: AdminPanelCard(
                 padding: const EdgeInsets.all(32),
                 child: Form(
                   key: _formKey,
@@ -122,65 +136,74 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(16),
+                        width: 68,
+                        height: 68,
                         decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          shape: BoxShape.circle,
+                          gradient: AppColors.primaryGradient,
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.shadowRed,
+                              blurRadius: 16,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
                         ),
-                        child: Icon(
-                          Icons.bloodtype,
-                          size: 60,
-                          color: Colors.red.shade700,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      const Text(
-                        'BloodLink Admin Portal',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.red,
+                        child: const Icon(
+                          Icons.bloodtype_rounded,
+                          size: 36,
+                          color: Colors.white,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Sign in to manage your blood donation platform',
-                        style: TextStyle(fontSize: 14, color: Colors.grey),
+                      const SizedBox(height: 20),
+                      Text(
+                        'Blood Connect Admin',
+                        textAlign: TextAlign.center,
+                        style: t.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Sign in to manage donors, blood requests, and platform safety',
+                        style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
                         textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 28),
                       TextFormField(
                         key: _emailFieldKey,
                         controller: _emailController,
                         inputFormatters: AppInputFormatters.email,
                         decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context).adminEmail,
-                          prefixIcon: const Icon(Icons.email),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
+                          labelText: l.adminEmail,
+                          prefixIcon: const Icon(Icons.email_outlined),
                         ),
                         keyboardType: TextInputType.emailAddress,
                         validator: (value) {
                           final error = AppValidators.validateEmail(value);
                           if (error == null) return null;
                           return value == null || value.trim().isEmpty
-                              ? AppLocalizations.of(context).emailRequired
-                              : AppLocalizations.of(context).validEmailRequired;
+                              ? l.emailRequired
+                              : l.validEmailRequired;
                         },
                       ),
                       const SizedBox(height: 16),
                       TextFormField(
                         controller: _passwordController,
                         obscureText: _obscurePassword,
+                        onFieldSubmitted: (_) => _handleLogin(),
                         decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context).password,
-                          prefixIcon: const Icon(Icons.lock),
+                          labelText: l.password,
+                          prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: IconButton(
+                            tooltip:
+                                _obscurePassword
+                                    ? 'Show password'
+                                    : 'Hide password',
                             icon: Icon(
                               _obscurePassword
-                                  ? Icons.visibility
-                                  : Icons.visibility_off,
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
                             ),
                             onPressed: () {
                               setState(() {
@@ -188,16 +211,11 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
                               });
                             },
                           ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
                         ),
                         validator: (value) {
                           if (AppValidators.validateLoginPassword(value) !=
                               null) {
-                            return AppLocalizations.of(
-                              context,
-                            ).passwordRequired;
+                            return l.passwordRequired;
                           }
                           return null;
                         },
@@ -206,45 +224,47 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
                       SizedBox(
                         width: double.infinity,
                         height: 50,
-                        child: ElevatedButton(
+                        child: FilledButton(
                           onPressed: _isLoading ? null : _handleLogin,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
                           child:
                               _isLoading
-                                  ? const CircularProgressIndicator(
-                                    color: Colors.white,
+                                  ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: Colors.white,
+                                    ),
                                   )
-                                  : Text(
-                                    AppLocalizations.of(context).login,
-                                    style: TextStyle(fontSize: 16),
-                                  ),
+                                  : Text(l.login),
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
                       TextButton(
                         onPressed: () async {
                           if (!_emailFieldKey.currentState!.validate()) return;
-                          String email = _emailController.text.trim();
-                          await FirebaseAuth.instance.sendPasswordResetEmail(
-                            email: email,
-                          );
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Password reset email bhej di ✅'),
-                                backgroundColor: Colors.green,
-                              ),
+                          final email = _emailController.text.trim();
+                          try {
+                            await FirebaseAuth.instance.sendPasswordResetEmail(
+                              email: email,
                             );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: const Text(
+                                    'Password reset email sent.',
+                                  ),
+                                  backgroundColor:
+                                      AppColors.adaptiveSuccess(context),
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            _showError(AppFeedback.message(e));
                           }
                         },
-                        child: Text(
-                          AppLocalizations.of(context).forgotPassword,
-                        ),
+                        child: Text(l.forgotPassword),
                       ),
                     ],
                   ),

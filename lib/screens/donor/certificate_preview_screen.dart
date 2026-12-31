@@ -6,6 +6,8 @@ import 'package:printing/printing.dart';
 
 import '../../models/donation_model.dart';
 import '../../services/certificate_service.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
 
 class CertificatePreviewScreen extends StatefulWidget {
   const CertificatePreviewScreen({required this.donation, super.key});
@@ -39,30 +41,30 @@ class _CertificatePreviewScreenState extends State<CertificatePreviewScreen> {
       await action(await _pdf);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open certificate: $error')),
-      );
+      AppFeedback.error(context, error);
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Donation certificate'),
+      title: Text(
+        dashboardText(context, 'Donation certificate', 'عطیہ کی سند'),
+      ),
       actions: [
         IconButton(
-          tooltip: 'Print certificate',
+          tooltip: dashboardText(context, 'Print certificate', 'پرنٹ کریں'),
           onPressed: () => _runPdfAction(_certificateService.printPdf),
-          icon: const Icon(Icons.print),
+          icon: const Icon(Icons.print_outlined),
         ),
         IconButton(
-          tooltip: 'Share certificate',
+          tooltip: dashboardText(context, 'Share certificate', 'شیئر کریں'),
           onPressed:
               () => _runPdfAction(
                 (bytes) =>
                     _certificateService.sharePdf(bytes, widget.donation.id),
               ),
-          icon: const Icon(Icons.share),
+          icon: const Icon(Icons.share_outlined),
         ),
       ],
     ),

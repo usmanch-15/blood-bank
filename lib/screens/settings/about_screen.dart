@@ -3,6 +3,8 @@ import '../../services/report_service.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_constants.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
 import 'legal/legal_content.dart';
 import 'legal/legal_document_screen.dart';
 import '../../l10n/app_localizations.dart';
@@ -18,9 +20,9 @@ class AboutScreen extends StatelessWidget {
     // No public store link yet — update this once the app is published,
     // e.g. 'Download Smart Blood Bank: https://play.google.com/store/apps/details?id=com.usmanch.bloodbank'
     Share.share(
-      'Check out Smart Blood Bank — an app that connects blood donors '
+      'Check out ${AppConstants.appName} — an app that connects blood donors '
       'with people who need blood, nearby and in emergencies.',
-      subject: 'Smart Blood Bank',
+      subject: AppConstants.appName,
     );
   }
 
@@ -97,13 +99,7 @@ class AboutScreen extends StatelessWidget {
                                     setDialogState(() => saving = false);
                                   }
                                   if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Could not save rating: $e',
-                                        ),
-                                      ),
-                                    );
+                                    AppFeedback.error(context, e);
                                   }
                                 }
                               },
@@ -121,76 +117,46 @@ class AboutScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context).about),
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        foregroundColor: Theme.of(context).colorScheme.onSurface,
-      ),
+      appBar: AppBar(title: Text(AppLocalizations.of(context).about)),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: dashboardInsets(context),
         children: [
-          // ── App identity card ──
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                Container(
-                  width: 76,
-                  height: 76,
-                  decoration: const BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    shape: BoxShape.circle,
+          DashboardPanel(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Column(
+                children: [
+                  Container(
+                    width: 76,
+                    height: 76,
+                    decoration: const BoxDecoration(
+                      gradient: AppColors.primaryGradient,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.bloodtype,
+                      color: Colors.white,
+                      size: 40,
+                    ),
                   ),
-                  child: const Icon(
-                    Icons.bloodtype,
-                    color: Colors.white,
-                    size: 40,
+                  const SizedBox(height: 14),
+                  Text(
+                    AppConstants.appName,
+                    style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800),
                   ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  AppConstants.appName,
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  AppLocalizations.of(context).version(AppConstants.appVersion),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
+                  const SizedBox(height: 4),
+                  Text(
+                    AppLocalizations.of(context).version(AppConstants.appVersion),
+                    style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-
-          const SizedBox(height: 16),
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
+          DashboardPanel(
             child: Column(
               children: [
                 ListTile(
@@ -265,10 +231,7 @@ class AboutScreen extends StatelessWidget {
           Center(
             child: Text(
               'Made with ❤️ by ${AppConstants.developerName}',
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-              ),
+              style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
             ),
           ),
           const SizedBox(height: 24),

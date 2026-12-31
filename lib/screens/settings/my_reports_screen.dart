@@ -2,8 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
+import '../../widgets/dashboard_components.dart';
 import '../../widgets/paged_records.dart';
 import '../../services/workflow_service.dart';
+import '../../utils/feedback.dart';
 import '../../utils/input_formatters.dart';
 import '../../utils/validators.dart';
 
@@ -45,60 +47,93 @@ class MyReportsScreen extends StatelessWidget {
                 query: q.orderBy(FieldPath.documentId),
                 itemBuilder: (context, doc) {
                   final d = doc.data();
-                  return Card(
-                    child: ListTile(
-                      title: Text(d['title'] ?? 'Report'),
-                      subtitle: Text(
-                        '${d['status']}\n${d['description'] ?? ''}',
-                      ),
-                      isThreeLine: true,
-                      trailing:
-                          admin
-                              ? PopupMenuButton<String>(
-                                onSelected: (status) async {
-                                  try {
-                                    await WorkflowService.call('adminAction', {
-                                      'collection': collection,
-                                      'id': doc.id,
-                                      'updates': {'status': status},
-                                    });
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Updated. Refresh the list to see the latest status.',
-                                          ),
+                  final status = (d['status'] ?? 'open').toString();
+                  final c = Theme.of(context).colorScheme;
+                  final t = Theme.of(context).textTheme;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: DashboardPanel(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  (d['title'] ?? 'Report').toString(),
+                                  style: t.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: c.primaryContainer,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    status,
+                                    style: t.labelSmall?.copyWith(
+                                      color: c.onPrimaryContainer,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                if ('${d['description'] ?? ''}'.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '${d['description'] ?? ''}',
+                                    style: t.bodySmall?.copyWith(
+                                      color: c.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          if (admin)
+                            PopupMenuButton<String>(
+                              onSelected: (nextStatus) async {
+                                try {
+                                  await WorkflowService.call('adminAction', {
+                                    'collection': collection,
+                                    'id': doc.id,
+                                    'updates': {'status': nextStatus},
+                                  });
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Updated. Refresh the list to see the latest status.',
                                         ),
-                                      );
-                                    }
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(content: Text('$e')),
-                                      );
-                                    }
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
                                   }
-                                },
-                                itemBuilder:
-                                    (_) =>
-                                        [
-                                              'investigating',
-                                              'resolved',
-                                              'dismissed',
-                                            ]
-                                            .map(
-                                              (s) => PopupMenuItem(
-                                                value: s,
-                                                child: Text(s),
-                                              ),
-                                            )
-                                            .toList(),
-                              )
-                              : null,
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    AppFeedback.error(context, e);
+                                  }
+                                }
+                              },
+                              itemBuilder:
+                                  (_) =>
+                                      ['investigating', 'resolved', 'dismissed']
+                                          .map(
+                                            (s) => PopupMenuItem(
+                                              value: s,
+                                              child: Text(s),
+                                            ),
+                                          )
+                                          .toList(),
+                            ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -177,9 +212,7 @@ class MyReportsScreen extends StatelessWidget {
                                 } catch (e) {
                                   if (c.mounted) {
                                     setState(() => sending = false);
-                                    ScaffoldMessenger.of(c).showSnackBar(
-                                      SnackBar(content: Text('$e')),
-                                    );
+                                    AppFeedback.error(c, e);
                                   }
                                 }
                               },

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../l10n/app_localizations.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../constants/app_colors.dart';
+import '../../../utils/feedback.dart';
 
 class AdminWebAnalytics extends StatefulWidget {
   const AdminWebAnalytics({super.key});
@@ -166,8 +167,8 @@ class _AdminWebAnalyticsState extends State<AdminWebAnalytics> {
             Icon(Icons.error_outline, size: 48, color: Colors.red.shade300),
             const SizedBox(height: 12),
             Text(
-              'Error: $_error',
-              style: TextStyle(color: Colors.red.shade400),
+              AppFeedback.message(_error),
+              style: TextStyle(color: AppColors.adaptiveError(context)),
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(

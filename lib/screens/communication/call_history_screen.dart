@@ -1,76 +1,161 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../constants/app_colors.dart';
+import '../../l10n/app_localizations.dart';
 import '../../services/voice_call_service.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
 
-class CallHistoryScreen extends StatelessWidget {
+class CallHistoryScreen extends StatefulWidget {
   const CallHistoryScreen({super.key});
+
+  @override
+  State<CallHistoryScreen> createState() => _CallHistoryScreenState();
+}
+
+class _CallHistoryScreenState extends State<CallHistoryScreen> {
+  String _formatDuration(int seconds) {
+    final duration = Duration(seconds: seconds);
+    final minutes = duration.inMinutes;
+    final remainingSeconds = duration.inSeconds.remainder(60);
+    return '$minutes:${remainingSeconds.toString().padLeft(2, '0')}';
+  }
+
+  String _formatCallStatus(BuildContext context, String status) {
+    switch (status) {
+      case 'missed':
+        return dashboardText(context, 'Missed', 'مسڈ');
+      case 'rejected':
+        return dashboardText(context, 'Declined', 'مسترد');
+      case 'connected':
+      case 'ended':
+        return dashboardText(context, 'Completed', 'مکمل');
+      case 'ringing':
+        return dashboardText(context, 'Ringing', 'گھنٹی بج رہی ہے');
+      default:
+        return status;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
+    final l = AppLocalizations.of(context);
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Call history')),
+      appBar: AppBar(
+        title: Text(dashboardText(context, 'Call history', 'کال ہسٹری')),
+      ),
       body:
           uid == null
-              ? const Center(child: Text('Sign in to view call history.'))
+              ? PremiumEmptyState(
+                icon: Icons.lock_outline_rounded,
+                title: l.pleaseSignIn,
+              )
               : StreamBuilder<
                 List<QueryDocumentSnapshot<Map<String, dynamic>>>
               >(
                 stream: VoiceCallService.history(uid),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return Center(
-                      child: Text(
-                        'Could not load call history: ${snapshot.error}',
-                      ),
+                    return PremiumErrorState(
+                      message: AppFeedback.message(snapshot.error!),
+                      onRetry: () => setState(() {}),
                     );
                   }
                   if (!snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
+                    return Padding(
+                      padding: dashboardInsets(context),
+                      child: const PremiumLoading(rows: 4),
+                    );
                   }
                   final calls = snapshot.data!;
                   if (calls.isEmpty) {
-                    return const Center(child: Text('No calls yet.'));
+                    return PremiumEmptyState(
+                      icon: Icons.call_outlined,
+                      title: dashboardText(
+                        context,
+                        'No calls yet.',
+                        'ابھی تک کوئی کال نہیں ہے۔',
+                      ),
+                    );
                   }
-                  return ListView.separated(
+                  return ListView.builder(
+                    padding: dashboardInsets(context),
                     itemCount: calls.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, index) {
-                      final document = calls[index];
-                      final call = document.data();
+                      final call = calls[index].data();
                       final outgoing = call['callerId'] == uid;
                       final name =
                           outgoing
                               ? call['calleeName'] as String? ??
-                                  'Blood Connect user'
+                                  dashboardText(
+                                    context,
+                                    'Blood Connect user',
+                                    'بلڈ کنیکٹ صارف',
+                                  )
                               : call['callerName'] as String? ??
-                                  'Blood Connect user';
+                                  dashboardText(
+                                    context,
+                                    'Blood Connect user',
+                                    'بلڈ کنیکٹ صارف',
+                                  );
                       final status = call['status'] as String? ?? 'ended';
                       final createdAt = call['createdAt'];
                       final date =
                           createdAt is Timestamp ? createdAt.toDate() : null;
                       final duration =
                           (call['durationSec'] as num?)?.toInt() ?? 0;
-                      return ListTile(
-                        leading: Icon(
-                          status == 'missed' && !outgoing
-                              ? Icons.call_missed
-                              : outgoing
-                              ? Icons.call_made
-                              : Icons.call_received,
-                          color:
-                              status == 'missed' && !outgoing
-                                  ? Theme.of(context).colorScheme.error
-                                  : null,
-                        ),
-                        title: Text(name),
-                        subtitle: Text(
-                          '${outgoing ? 'Outgoing' : 'Incoming'} · $status'
-                          '${duration > 0 ? ' · ${_formatDuration(duration)}' : ''}'
-                          '${date == null ? '' : ' · ${DateFormat.yMMMd().add_jm().format(date)}'}',
+                      final missed = status == 'missed' && !outgoing;
+                      final iconColor =
+                          missed
+                              ? c.error
+                              : AppColors.adaptiveSuccess(context);
+                      return DashboardPanel(
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 20,
+                              backgroundColor: iconColor.withValues(alpha: .14),
+                              child: Icon(
+                                missed
+                                    ? Icons.call_missed_rounded
+                                    : outgoing
+                                    ? Icons.call_made_rounded
+                                    : Icons.call_received_rounded,
+                                size: 20,
+                                color: iconColor,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
+                                    style: t.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${outgoing ? dashboardText(context, 'Outgoing', 'آؤٹ گوئنگ') : dashboardText(context, 'Incoming', 'ان کمنگ')} · ${_formatCallStatus(context, status)}'
+                                    '${duration > 0 ? ' · ${_formatDuration(duration)}' : ''}'
+                                    '${date == null ? '' : ' · ${DateFormat.yMMMd().add_jm().format(date)}'}',
+                                    style: t.bodySmall?.copyWith(
+                                      color: c.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       );
                     },
@@ -78,12 +163,5 @@ class CallHistoryScreen extends StatelessWidget {
                 },
               ),
     );
-  }
-
-  String _formatDuration(int seconds) {
-    final duration = Duration(seconds: seconds);
-    final minutes = duration.inMinutes;
-    final remainingSeconds = duration.inSeconds.remainder(60);
-    return '$minutes:${remainingSeconds.toString().padLeft(2, '0')}';
   }
 }

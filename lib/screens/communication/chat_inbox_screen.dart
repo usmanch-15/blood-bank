@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/chat_conversation.dart';
 import '../../services/chat_service.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
 import 'call_history_screen.dart';
 import 'chat_screen.dart';
 
@@ -45,7 +48,6 @@ class _ChatInboxScreenState extends State<ChatInboxScreen> {
   @override
   Widget build(BuildContext context) {
     final uid = _uid;
-    final l10n = AppLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(_text(context, 'Chats', 'گفتگوئیں')),
@@ -77,97 +79,144 @@ class _ChatInboxScreenState extends State<ChatInboxScreen> {
                 stream: _inbox,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(l10n.operationFailed),
-                          TextButton(
-                            onPressed: () => setState(_subscribe),
-                            child: Text(l10n.retry),
-                          ),
-                        ],
-                      ),
+                    return PremiumErrorState(
+                      message: AppFeedback.message(snapshot.error!),
+                      onRetry: () => setState(_subscribe),
                     );
                   }
                   if (!snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
+                    return Padding(
+                      padding: dashboardInsets(context),
+                      child: const PremiumLoading(rows: 4),
+                    );
                   }
                   final conversations = snapshot.data!;
                   if (conversations.isEmpty) {
-                    return Center(
-                      child: Text(
-                        _text(
-                          context,
-                          'Your accepted donation conversations will appear here.',
-                          'منظور شدہ عطیات کی گفتگو یہاں نظر آئے گی۔',
-                        ),
-                        textAlign: TextAlign.center,
+                    return PremiumEmptyState(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      title: _text(
+                        context,
+                        'Your accepted donation conversations will appear here.',
+                        'منظور شدہ عطیات کی گفتگو یہاں نظر آئے گی۔',
                       ),
                     );
                   }
-                  return ListView.separated(
+                  final c = Theme.of(context).colorScheme;
+                  final t = Theme.of(context).textTheme;
+                  return ListView.builder(
+                    padding: dashboardInsets(context),
                     itemCount: conversations.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final conversation = conversations[index];
                       final unread = conversation.unreadFor(uid);
                       final title = conversation.otherName(uid);
-                      return ListTile(
-                        leading: CircleAvatar(
-                          child: Text(
-                            title.isEmpty
-                                ? '?'
-                                : title.substring(0, 1).toUpperCase(),
-                          ),
-                        ),
-                        title: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight:
-                                unread > 0 ? FontWeight.bold : FontWeight.w500,
-                          ),
-                        ),
-                        subtitle: Text(
-                          conversation.lastMessage.isEmpty
-                              ? _text(
-                                context,
-                                'Open conversation',
-                                'گفتگو کھولیں',
-                              )
-                              : conversation.lastMessage,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(_date(conversation.updatedAt)),
-                            if (unread > 0) ...[
-                              const SizedBox(height: 4),
-                              CircleAvatar(
-                                radius: 10,
-                                child: Text(
-                                  unread > 99 ? '99+' : '$unread',
-                                  style: const TextStyle(fontSize: 10),
+                      return DashboardPanel(
+                        tint:
+                            unread > 0
+                                ? c.primaryContainer.withValues(alpha: 0.24)
+                                : null,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap:
+                              () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder:
+                                      (_) => ChatScreen(
+                                        conversationId: conversation.id,
+                                        title: title,
+                                      ),
                                 ),
                               ),
-                            ],
-                          ],
-                        ),
-                        onTap:
-                            () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder:
-                                    (_) => ChatScreen(
-                                      conversationId: conversation.id,
-                                      title: title,
-                                    ),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 22,
+                                backgroundColor:
+                                    unread > 0
+                                        ? c.primary
+                                        : c.primaryContainer,
+                                child: Text(
+                                  title.isEmpty
+                                      ? '?'
+                                      : title.substring(0, 1).toUpperCase(),
+                                  style: TextStyle(
+                                    color:
+                                        unread > 0
+                                            ? c.onPrimary
+                                            : c.onPrimaryContainer,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: t.titleSmall?.copyWith(
+                                        fontWeight:
+                                            unread > 0
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      conversation.lastMessage.isEmpty
+                                          ? _text(
+                                            context,
+                                            'Open conversation',
+                                            'گفتگو کھولیں',
+                                          )
+                                          : conversation.lastMessage,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: t.bodySmall?.copyWith(
+                                        color: c.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    _date(conversation.updatedAt),
+                                    style: t.labelSmall?.copyWith(
+                                      color: c.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  if (unread > 0) ...[
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: c.primary,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        unread > 99 ? '99+' : '$unread',
+                                        style: t.labelSmall?.copyWith(
+                                          color: c.onPrimary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
                       );
                     },
                   );

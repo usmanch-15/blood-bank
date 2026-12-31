@@ -83,7 +83,7 @@ class CustomButton extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final resolvedTextStyle =
         textStyle ??
-        TextStyle(fontSize: _fontSize, fontWeight: FontWeight.bold);
+        TextStyle(fontSize: _fontSize, fontWeight: FontWeight.w700);
 
     final content =
         isLoading
@@ -91,11 +91,11 @@ class CustomButton extends StatelessWidget {
               width: 20,
               height: 20,
               child: CircularProgressIndicator(
-                strokeWidth: 2,
+                strokeWidth: 2.2,
                 valueColor: AlwaysStoppedAnimation<Color>(
                   variant == ButtonVariant.primary
                       ? loadingColor
-                      : AppColors.primaryRed,
+                      : colors.primary,
                 ),
               ),
             )
@@ -104,7 +104,7 @@ class CustomButton extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: AppSpacing.iconSm),
+                  Icon(icon, size: AppSpacing.iconSm + 2),
                   const SizedBox(width: AppSpacing.sm),
                 ],
                 Flexible(
@@ -132,7 +132,7 @@ class CustomButton extends StatelessWidget {
       );
     }
 
-    // ── Outlined — transparent background, colored border ──
+    // ── Outlined — transparent background, accessible theme border ──
     if (variant == ButtonVariant.outlined) {
       return Container(
         width: width ?? double.infinity,
@@ -141,7 +141,9 @@ class CustomButton extends StatelessWidget {
           onPressed: isLoading ? null : onPressed,
           style: OutlinedButton.styleFrom(
             foregroundColor: textColor ?? colors.primary,
-            side: BorderSide(color: backgroundColor ?? AppColors.primaryRed),
+            side: BorderSide(
+              color: backgroundColor ?? colors.primary.withValues(alpha: 0.65),
+            ),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(borderRadius.toDouble()),
             ),
@@ -151,7 +153,7 @@ class CustomButton extends StatelessWidget {
       );
     }
 
-    // ── Secondary — light/white background, colored text ──
+    // ── Secondary — tonal surface card button ──
     if (variant == ButtonVariant.secondary) {
       return Container(
         width: width ?? double.infinity,
@@ -160,13 +162,11 @@ class CustomButton extends StatelessWidget {
           onPressed: isLoading ? null : onPressed,
           style: ElevatedButton.styleFrom(
             backgroundColor: backgroundColor ?? colors.surfaceContainerHigh,
-            foregroundColor: textColor ?? colors.primary,
+            foregroundColor: textColor ?? colors.onSurface,
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(borderRadius.toDouble()),
-              side: BorderSide(
-                color: AppColors.primaryRed.withValues(alpha: 0.3),
-              ),
+              side: BorderSide(color: colors.outlineVariant),
             ),
           ),
           child: content,
@@ -174,7 +174,7 @@ class CustomButton extends StatelessWidget {
       );
     }
 
-    // ── Primary (default) — gradient/solid background, white text ──
+    // ── Primary (default) — gradient/solid healthcare crimson, white text ──
     final button = ElevatedButton(
       onPressed: isLoading ? null : onPressed,
       style: ElevatedButton.styleFrom(
@@ -183,8 +183,8 @@ class CustomButton extends StatelessWidget {
                 ? Colors.transparent
                 : (backgroundColor ?? AppColors.primaryRed),
         foregroundColor: textColor ?? Colors.white,
-        shadowColor: AppColors.shadowRed,
-        elevation: gradient != null ? 0 : AppSpacing.elevationLow,
+        shadowColor: Colors.transparent,
+        elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(borderRadius.toDouble()),
         ),

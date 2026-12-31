@@ -154,11 +154,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _uploadingPhoto = false);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not upload photo: $e')));
-      }
+      AppFeedback.error(context, e);
     }
   }
 
@@ -273,7 +269,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
                           });
                           _loadOwnPrivateInfo();
                         },
-                child: Text('Cancel', style: TextStyle(color: Colors.white)),
+                child: Text(AppLocalizations.of(context).cancel),
               ),
           ],
         ),
@@ -336,37 +332,45 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
                           ),
                         ),
                         if (_isEditing)
-                          Positioned(
+                          PositionedDirectional(
                             bottom: 0,
-                            right: 0,
-                            child: GestureDetector(
-                              onTap:
-                                  _uploadingPhoto ? null : _pickAndUploadPhoto,
-                              child: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
+                            end: 0,
+                            child: Semantics(
+                              button: true,
+                              label: 'Change profile photo',
+                              child: Material(
+                                color: Theme.of(context).colorScheme.surface,
+                                shape: CircleBorder(
+                                  side: BorderSide(
                                     color: AppColors.primaryRed,
                                     width: 2,
                                   ),
                                 ),
-                                child:
-                                    _uploadingPhoto
-                                        ? Padding(
-                                          padding: EdgeInsets.all(9),
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: AppColors.primaryRed,
-                                          ),
-                                        )
-                                        : Icon(
-                                          Icons.camera_alt_rounded,
-                                          color: AppColors.primaryRed,
-                                          size: 18,
-                                        ),
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap:
+                                      _uploadingPhoto
+                                          ? null
+                                          : _pickAndUploadPhoto,
+                                  child: SizedBox(
+                                    width: 48,
+                                    height: 48,
+                                    child:
+                                        _uploadingPhoto
+                                            ? const Padding(
+                                              padding: EdgeInsets.all(13),
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: AppColors.primaryRed,
+                                              ),
+                                            )
+                                            : const Icon(
+                                              Icons.camera_alt_rounded,
+                                              color: AppColors.primaryRed,
+                                              size: 20,
+                                            ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -530,7 +534,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
         ),
         if (!phoneVerified && _phoneController.text.trim().isNotEmpty)
           Align(
-            alignment: Alignment.centerRight,
+            alignment: AlignmentDirectional.centerEnd,
             child: TextButton.icon(
               onPressed: _verifyPhone,
               icon: Icon(Icons.verified_user_outlined, size: 16),
@@ -803,33 +807,39 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: c.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadowLight,
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border.all(color: c.outlineVariant.withValues(alpha: 0.7)),
+        boxShadow:
+            isLight
+                ? [
+                  BoxShadow(
+                    color: AppColors.shadowLight,
+                    blurRadius: 12,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+                : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 18, color: AppColors.primaryRed),
+              Icon(icon, size: 18, color: c.primary),
               const SizedBox(width: AppSpacing.sm),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.onSurface,
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -860,6 +870,7 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       decoration: BoxDecoration(
@@ -867,19 +878,22 @@ class _InfoRow extends StatelessWidget {
             isLast
                 ? null
                 : Border(
-                  bottom: BorderSide(color: Colors.grey.shade100, width: 1),
+                  bottom: BorderSide(
+                    color: c.outlineVariant.withValues(alpha: 0.55),
+                    width: 1,
+                  ),
                 ),
       ),
       child: Row(
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
-              color: AppColors.primaryRed.withValues(alpha: 0.08),
+              color: c.primaryContainer.withValues(alpha: 0.7),
               borderRadius: BorderRadius.circular(AppSpacing.radiusSm + 2),
             ),
-            child: Icon(icon, size: 18, color: AppColors.primaryRed),
+            child: Icon(icon, size: 18, color: c.onPrimaryContainer),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
@@ -888,15 +902,16 @@ class _InfoRow extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   value,
-                  style: TextStyle(
-                    fontSize: 14.5,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface,
+                    color: c.onSurface,
                   ),
                 ),
               ],
@@ -916,12 +931,14 @@ class _VerifiedChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final color =
+        verified
+            ? AppColors.adaptiveSuccess(context)
+            : AppColors.adaptiveWarning(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: (verified ? AppColors.success : AppColors.warning).withValues(
-          alpha: 0.1,
-        ),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
       ),
       child: Row(
@@ -930,15 +947,15 @@ class _VerifiedChip extends StatelessWidget {
           Icon(
             verified ? Icons.verified : Icons.error_outline,
             size: 13,
-            color: verified ? AppColors.success : AppColors.warning,
+            color: color,
           ),
           const SizedBox(width: 4),
           Text(
             verified ? 'Verified' : 'Unverified',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: verified ? AppColors.success : AppColors.warning,
+              color: color,
             ),
           ),
         ],

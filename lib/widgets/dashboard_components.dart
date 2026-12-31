@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
+import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 
 String dashboardText(BuildContext context, String en, String ur) =>
@@ -9,13 +10,19 @@ String dashboardText(BuildContext context, String en, String ur) =>
 EdgeInsets dashboardInsets(BuildContext context) {
   final width = MediaQuery.sizeOf(context).width;
   final horizontal = width > 760 ? (width - 720) / 2 : 16.0;
-  return EdgeInsets.fromLTRB(horizontal, 8, horizontal, 24);
+  return EdgeInsets.fromLTRB(horizontal, 12, horizontal, 28);
 }
 
 class DashboardPanel extends StatelessWidget {
   final Widget child;
   final Color? tint;
-  const DashboardPanel({super.key, required this.child, this.tint});
+  final Color? borderColor;
+  const DashboardPanel({
+    super.key,
+    required this.child,
+    this.tint,
+    this.borderColor,
+  });
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
@@ -28,20 +35,106 @@ class DashboardPanel extends StatelessWidget {
         color: tint ?? c.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         border: Border.all(
-          color: c.outlineVariant.withValues(alpha: .55),
+          color: borderColor ?? c.outlineVariant.withValues(alpha: .65),
         ),
         boxShadow:
             isLight
                 ? [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 10,
+                    color: AppColors.shadowLight,
+                    blurRadius: 12,
                     offset: const Offset(0, 2),
                   ),
                 ]
                 : null,
       ),
       child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+}
+
+class MetricStatCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color? accent;
+  final VoidCallback? onTap;
+  const MetricStatCard({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.icon,
+    this.accent,
+    this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final tone = accent ?? c.primary;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    return Material(
+      color: c.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+            border: Border.all(color: c.outlineVariant.withValues(alpha: .65)),
+            boxShadow:
+                isLight
+                    ? [
+                      BoxShadow(
+                        color: AppColors.shadowLight,
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                    : null,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: tone.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: tone, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: c.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -236,6 +329,7 @@ class OpportunityCard extends StatelessWidget {
       _ => dashboardText(context, 'Open request', 'کھلی درخواست'),
     };
     return DashboardPanel(
+      borderColor: urgent ? c.error.withValues(alpha: 0.45) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

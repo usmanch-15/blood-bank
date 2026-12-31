@@ -12,6 +12,7 @@ import '../communication/chat_screen.dart';
 import '../communication/voice_call_screen.dart';
 import '../../l10n/app_localizations.dart';
 import '../../constants/app_constants.dart';
+import '../../widgets/dashboard_components.dart';
 import '../../widgets/premium_ui.dart';
 import '../../widgets/premium_states.dart';
 
@@ -333,6 +334,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
     final visible =
         _donors
             .where(
@@ -353,269 +355,308 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                 _list
                     ? AppLocalizations.of(context).mapViewLabel
                     : AppLocalizations.of(context).listViewLabel,
-            icon: Icon(_list ? Icons.map : Icons.list),
+            icon: Icon(_list ? Icons.map_outlined : Icons.list_rounded),
           ),
           IconButton(
             onPressed: _load,
             tooltip: AppLocalizations.of(context).refresh,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
       body:
           _loading
-              ? const PremiumLoading(rows: 3)
+              ? const Padding(
+                padding: EdgeInsets.all(16),
+                child: PremiumLoading(rows: 3),
+              )
               : _error != null
               ? PremiumErrorState(onRetry: _load, message: _error)
               : Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      children: [
-                        TextField(
-                          decoration: InputDecoration(
-                            labelText:
-                                AppLocalizations.of(context).searchDonorName,
-                            prefixIcon: Icon(Icons.search),
-                          ),
-                          onChanged: (v) => setState(() => _search = v),
-                        ),
-                        if (widget.bloodGroup == null)
-                          DropdownButton<String>(
-                            value: _group,
-                            hint: Text(
-                              AppLocalizations.of(context).anyBloodGroup,
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                    child: DashboardPanel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          TextField(
+                            decoration: InputDecoration(
+                              labelText:
+                                  AppLocalizations.of(context).searchDonorName,
+                              prefixIcon: const Icon(Icons.search),
                             ),
-                            isExpanded: true,
-                            items:
-                                AppConstants.bloodGroups
-                                    .map(
-                                      (g) => DropdownMenuItem(
-                                        value: g,
-                                        child: Text(
-                                          AppLocalizations.of(
-                                            context,
-                                          ).compatibleWith(g),
+                            onChanged: (v) => setState(() => _search = v),
+                          ),
+                          if (widget.bloodGroup == null) ...[
+                            const SizedBox(height: 10),
+                            DropdownButtonFormField<String>(
+                              initialValue: _group,
+                              decoration: InputDecoration(
+                                labelText:
+                                    AppLocalizations.of(context).anyBloodGroup,
+                                prefixIcon: const Icon(Icons.bloodtype_outlined),
+                              ),
+                              isExpanded: true,
+                              items:
+                                  AppConstants.bloodGroups
+                                      .map(
+                                        (g) => DropdownMenuItem(
+                                          value: g,
+                                          child: Text(
+                                            AppLocalizations.of(
+                                              context,
+                                            ).compatibleWith(g),
+                                          ),
                                         ),
-                                      ),
-                                    )
-                                    .toList(),
-                            onChanged: (g) {
-                              setState(() => _group = g);
-                              _load();
-                            },
-                          ),
-                        if (widget.bloodGroup != null &&
-                            widget.bloodGroup!.trim().isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6, bottom: 2),
-                            child: Text(
-                              AppLocalizations.of(
-                                context,
-                              ).compatibleWith(widget.bloodGroup!.trim()),
-                              style: Theme.of(context).textTheme.labelMedium,
+                                      )
+                                      .toList(),
+                              onChanged: (g) {
+                                setState(() => _group = g);
+                                _load();
+                              },
                             ),
-                          ),
-                        Text(
-                          AppLocalizations.of(
-                            context,
-                          ).donorCountWithin(visible.length, _radius.round()),
-                        ),
-                        if (visible.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              'Only available, eligible donors who enabled location sharing in Pakistan appear here.',
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ),
-                        Text(
-                          AppLocalizations.of(context).matchingMedicalNote,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        Slider(
-                          value: _radius,
-                          min: 5,
-                          max: 1000,
-                          divisions: 995,
-                          label: '${_radius.round()} km',
-                          onChanged: (v) => setState(() => _radius = v),
-                          onChangeEnd: (_) => _load(),
-                        ),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
+                          ],
+                          const SizedBox(height: 10),
+                          Row(
                             children: [
-                              for (final radius in _radii)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: ChoiceChip(
-                                    label: Text('${radius.round()} km'),
-                                    selected: _radius == radius,
-                                    onSelected: (_) {
-                                      setState(() => _radius = radius);
-                                      _load();
-                                    },
+                              Expanded(
+                                child: Text(
+                                  AppLocalizations.of(
+                                    context,
+                                  ).donorCountWithin(
+                                    visible.length,
+                                    _radius.round(),
+                                  ),
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              if (widget.bloodGroup != null &&
+                                  widget.bloodGroup!.trim().isNotEmpty)
+                                Text(
+                                  AppLocalizations.of(
+                                    context,
+                                  ).compatibleWith(widget.bloodGroup!.trim()),
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.labelMedium?.copyWith(
+                                    color: c.primary,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                             ],
                           ),
-                        ),
-                      ],
+                          if (visible.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'Only available, eligible donors who enabled location sharing in Pakistan appear here.',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: c.onSurfaceVariant),
+                              ),
+                            ),
+                          const SizedBox(height: 2),
+                          Text(
+                            AppLocalizations.of(context).matchingMedicalNote,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: c.onSurfaceVariant),
+                          ),
+                          Slider(
+                            value: _radius,
+                            min: 5,
+                            max: 1000,
+                            divisions: 995,
+                            label: '${_radius.round()} km',
+                            onChanged: (v) => setState(() => _radius = v),
+                            onChangeEnd: (_) => _load(),
+                          ),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (final radius in _radii)
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      end: 6,
+                                    ),
+                                    child: ChoiceChip(
+                                      label: Text('${radius.round()} km'),
+                                      selected: _radius == radius,
+                                      onSelected: (_) {
+                                        setState(() => _radius = radius);
+                                        _load();
+                                      },
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   Expanded(
                     child: ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       children: [
                         if (!_list) ...[
-                          SizedBox(
-                            height: (MediaQuery.sizeOf(context).height * 0.28)
-                                .clamp(180.0, 260.0),
-                            child:
-                                _center == null
-                                    ? const Center(
-                                      child: Text('Location unavailable.'),
-                                    )
-                                    : FlutterMap(
-                                      mapController: _map,
-                                      options: MapOptions(
-                                        initialCenter: _center!,
-                                        initialZoom: 11,
-                                        onMapReady: _fitRange,
-                                      ),
-                                      children: [
-                                        TileLayer(
-                                          urlTemplate:
-                                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                          userAgentPackageName:
-                                              'com.usmanch.bloodbank',
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: SizedBox(
+                              height: (MediaQuery.sizeOf(context).height * 0.28)
+                                  .clamp(180.0, 260.0),
+                              child:
+                                  _center == null
+                                      ? const Center(
+                                        child: Text('Location unavailable.'),
+                                      )
+                                      : FlutterMap(
+                                        mapController: _map,
+                                        options: MapOptions(
+                                          initialCenter: _center!,
+                                          initialZoom: 11,
+                                          onMapReady: _fitRange,
                                         ),
-                                        CircleLayer(
-                                          circles: [
-                                            CircleMarker(
-                                              point: _center!,
-                                              radius: _radius * 1000,
-                                              useRadiusInMeter: true,
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .primary
-                                                  .withValues(alpha: 0.08),
-                                              borderColor:
-                                                  Theme.of(
-                                                    context,
-                                                  ).colorScheme.primary,
-                                              borderStrokeWidth: 2,
-                                            ),
-                                          ],
-                                        ),
-                                        MarkerLayer(
-                                          markers: [
-                                            Marker(
-                                              point: _center!,
-                                              width: 44,
-                                              height: 44,
-                                              child: Container(
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white,
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                    color: Colors.red.shade700,
-                                                    width: 2.5,
-                                                  ),
-                                                  boxShadow: [
-                                                    BoxShadow(
-                                                      color: Colors.black
-                                                          .withValues(alpha: 0.2),
-                                                      blurRadius: 6,
-                                                    ),
-                                                  ],
-                                                ),
-                                                child: Icon(
-                                                  Icons.local_hospital_rounded,
-                                                  color: Colors.red.shade700,
-                                                  size: 22,
-                                                ),
-                                              ),
-                                            ),
-                                            ...mapMarkers.map(
-                                              (d) => Marker(
-                                                point: LatLng(
-                                                  d.donor.latitude!,
-                                                  d.donor.longitude!,
-                                                ),
-                                                width: 46,
-                                                height: 46,
-                                                child: Tooltip(
-                                                  message: d.donor.name,
-                                                  child: GestureDetector(
-                                                    onTap:
-                                                        () => showModalBottomSheet(
-                                                          context: context,
-                                                          builder:
-                                                              (_) => SafeArea(
-                                                                child: _card(d),
-                                                              ),
-                                                        ),
-                                                    child: Container(
-                                                      alignment:
-                                                          Alignment.center,
-                                                      decoration: BoxDecoration(
-                                                        color:
-                                                            Theme.of(
-                                                              context,
-                                                            ).colorScheme.primary,
-                                                        shape: BoxShape.circle,
-                                                        border: Border.all(
-                                                          color: Colors.white,
-                                                          width: 2,
-                                                        ),
-                                                        boxShadow: [
-                                                          BoxShadow(
-                                                            color: Colors.black
-                                                                .withValues(
-                                                                  alpha: 0.25,
-                                                                ),
-                                                            blurRadius: 6,
-                                                            offset:
-                                                                const Offset(
-                                                                  0,
-                                                                  2,
-                                                                ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                      child: Text(
-                                                        (d.donor.bloodGroup ??
-                                                                '•')
-                                                            .trim(),
-                                                        textDirection:
-                                                            TextDirection.ltr,
-                                                        style: TextStyle(
-                                                          color:
-                                                              Theme.of(context)
-                                                                  .colorScheme
-                                                                  .onPrimary,
-                                                          fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SimpleAttributionWidget(
-                                          source: Text(
-                                            'OpenStreetMap contributors',
+                                        children: [
+                                          TileLayer(
+                                            urlTemplate:
+                                                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                            userAgentPackageName:
+                                                'com.usmanch.bloodbank',
                                           ),
-                                        ),
-                                      ],
-                                    ),
+                                          CircleLayer(
+                                            circles: [
+                                              CircleMarker(
+                                                point: _center!,
+                                                radius: _radius * 1000,
+                                                useRadiusInMeter: true,
+                                                color: c.primary.withValues(
+                                                  alpha: 0.08,
+                                                ),
+                                                borderColor: c.primary,
+                                                borderStrokeWidth: 2,
+                                              ),
+                                            ],
+                                          ),
+                                          MarkerLayer(
+                                            markers: [
+                                              Marker(
+                                                point: _center!,
+                                                width: 44,
+                                                height: 44,
+                                                child: Container(
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.white,
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(
+                                                      color:
+                                                          Colors.red.shade700,
+                                                      width: 2.5,
+                                                    ),
+                                                    boxShadow: [
+                                                      BoxShadow(
+                                                        color: Colors.black
+                                                            .withValues(
+                                                              alpha: 0.2,
+                                                            ),
+                                                        blurRadius: 6,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  child: Icon(
+                                                    Icons
+                                                        .local_hospital_rounded,
+                                                    color: Colors.red.shade700,
+                                                    size: 22,
+                                                  ),
+                                                ),
+                                              ),
+                                              ...mapMarkers.map(
+                                                (d) => Marker(
+                                                  point: LatLng(
+                                                    d.donor.latitude!,
+                                                    d.donor.longitude!,
+                                                  ),
+                                                  width: 48,
+                                                  height: 48,
+                                                  child: Tooltip(
+                                                    message: d.donor.name,
+                                                    child: GestureDetector(
+                                                      onTap:
+                                                          () =>
+                                                              showModalBottomSheet(
+                                                                context:
+                                                                    context,
+                                                                builder:
+                                                                    (
+                                                                      _,
+                                                                    ) => SafeArea(
+                                                                      child: Padding(
+                                                                        padding: const EdgeInsets.all(
+                                                                          16,
+                                                                        ),
+                                                                        child: _card(
+                                                                          d,
+                                                                        ),
+                                                                      ),
+                                                                    ),
+                                                              ),
+                                                      child: Container(
+                                                        alignment:
+                                                            Alignment.center,
+                                                        decoration: BoxDecoration(
+                                                          color: c.primary,
+                                                          shape:
+                                                              BoxShape.circle,
+                                                          border: Border.all(
+                                                            color: Colors.white,
+                                                            width: 2,
+                                                          ),
+                                                          boxShadow: [
+                                                            BoxShadow(
+                                                              color: Colors
+                                                                  .black
+                                                                  .withValues(
+                                                                    alpha: 0.25,
+                                                                  ),
+                                                              blurRadius: 6,
+                                                              offset:
+                                                                  const Offset(
+                                                                    0,
+                                                                    2,
+                                                                  ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                        child: Text(
+                                                          (d.donor.bloodGroup ??
+                                                                  '•')
+                                                              .trim(),
+                                                          textDirection:
+                                                              TextDirection.ltr,
+                                                          style: TextStyle(
+                                                            color: c.onPrimary,
+                                                            fontSize: 12,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SimpleAttributionWidget(
+                                            source: Text(
+                                              'OpenStreetMap contributors',
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                            ),
                           ),
                           const SizedBox(height: 8),
                         ],
@@ -646,52 +687,71 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                       ],
                     ),
                   ),
-                  SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Wrap(
-                        spacing: 12,
-                        children: [
-                          if (_cursor != null)
-                            OutlinedButton(
-                              onPressed:
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: c.surfaceContainerLow,
+                      border: Border(
+                        top: BorderSide(
+                          color: c.outlineVariant.withValues(alpha: 0.65),
+                        ),
+                      ),
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: [
+                            if (_cursor != null)
+                              OutlinedButton(
+                                onPressed:
+                                    _loadingMore
+                                        ? null
+                                        : () => _load(append: true),
+                                child: Text(
                                   _loadingMore
-                                      ? null
-                                      : () => _load(append: true),
-                              child: Text(
-                                _loadingMore ? 'Loading…' : 'Load more donors',
+                                      ? 'Loading…'
+                                      : 'Load more donors',
+                                ),
                               ),
-                            ),
-                          if (widget.requestId != null)
-                            OutlinedButton(
-                              onPressed:
-                                  () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder:
-                                          (_) => RequestTrackingScreen(
-                                            requestId: widget.requestId!,
-                                          ),
+                            if (widget.requestId != null)
+                              OutlinedButton(
+                                onPressed:
+                                    () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder:
+                                            (_) => RequestTrackingScreen(
+                                              requestId: widget.requestId!,
+                                            ),
+                                      ),
                                     ),
-                                  ),
+                                child: Text(
+                                  AppLocalizations.of(context).trackRequest,
+                                ),
+                              ),
+                            FilledButton(
+                              onPressed:
+                                  _sending || visible.isEmpty
+                                      ? null
+                                      : () => _notify(visible),
                               child: Text(
-                                AppLocalizations.of(context).trackRequest,
+                                _sending
+                                    ? AppLocalizations.of(context).queuing
+                                    : AppLocalizations.of(
+                                      context,
+                                    ).notifyMatchingDonors,
                               ),
                             ),
-                          FilledButton(
-                            onPressed:
-                                _sending || visible.isEmpty
-                                    ? null
-                                    : () => _notify(visible),
-                            child: Text(
-                              _sending
-                                  ? AppLocalizations.of(context).queuing
-                                  : AppLocalizations.of(
-                                    context,
-                                  ).notifyMatchingDonors,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),

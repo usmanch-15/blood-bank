@@ -94,8 +94,8 @@ class _SplashScreenState extends State<SplashScreen>
             end: Alignment.bottomCenter,
             colors: [
               AppColors.primaryDarkRed,
-              AppColors.primaryRedDeep,
-              Color(0xFF5A0000),
+              Color(0xFF7B0712),
+              Color(0xFF5A040C),
             ],
           ),
         ),
@@ -110,15 +110,19 @@ class _SplashScreenState extends State<SplashScreen>
                   children: [
                     const Spacer(flex: 2),
                     Container(
-                      width: 136,
-                      height: 136,
+                      width: 128,
+                      height: 128,
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(32),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.3),
+                          width: 1.5,
+                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.28),
+                            color: Colors.black.withValues(alpha: 0.24),
                             blurRadius: 28,
                             offset: const Offset(0, 12),
                           ),
@@ -132,36 +136,36 @@ class _SplashScreenState extends State<SplashScreen>
                         ),
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.xl),
+                    const SizedBox(height: AppSpacing.xxl),
                     const Text(
-                      'Smart Blood Bank',
+                      'Blood Connect',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 28,
+                        fontSize: 30,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 0.4,
+                        letterSpacing: -0.4,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.xs),
+                    const SizedBox(height: AppSpacing.sm),
                     Text(
-                      'Donate Blood, Save Lives',
+                      'Every Drop Matters, Every Life Counts.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.85),
-                        fontSize: 15,
+                        color: Colors.white.withValues(alpha: 0.86),
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w500,
-                        letterSpacing: 0.3,
+                        letterSpacing: 0.2,
                       ),
                     ),
                     const Spacer(flex: 2),
                     SizedBox(
-                      width: 24,
-                      height: 24,
+                      width: 22,
+                      height: 22,
                       child: CircularProgressIndicator(
-                        strokeWidth: 2.4,
+                        strokeWidth: 2.2,
                         valueColor: AlwaysStoppedAnimation<Color>(
-                          Colors.white.withValues(alpha: 0.85),
+                          Colors.white.withValues(alpha: 0.88),
                         ),
                       ),
                     ),

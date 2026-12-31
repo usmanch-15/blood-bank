@@ -2,28 +2,48 @@ import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 
-/// ✅ NEW — small helper functions so screens stop hand-rolling the same
-/// BoxDecoration(boxShadow: [...], borderRadius: ...) blocks with slightly
-/// different values everywhere.
 class AppDecorations {
   AppDecorations._();
 
   static List<BoxShadow> boxShadow({
     Color color = AppColors.shadowLight,
-    double blurRadius = 8,
+    double blurRadius = 10,
     Offset offset = const Offset(0, 2),
   }) {
     return [BoxShadow(color: color, blurRadius: blurRadius, offset: offset)];
   }
 
+  static BoxDecoration panelDecoration(
+    BuildContext context, {
+    Color? backgroundColor,
+    Color? borderColor,
+    double radius = AppSpacing.radiusLg,
+    bool withShadow = true,
+  }) {
+    final c = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    return BoxDecoration(
+      color: backgroundColor ?? c.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: borderColor ?? c.outlineVariant.withValues(alpha: 0.65),
+      ),
+      boxShadow:
+          withShadow && isLight
+              ? boxShadow(color: AppColors.shadowLight, blurRadius: 12)
+              : null,
+    );
+  }
+
   static BoxDecoration cardDecoration({
-    Color backgroundColor = Colors.white,
-    double radius = AppSpacing.radiusMd,
+    Color? backgroundColor,
+    double radius = AppSpacing.radiusLg,
     bool withShadow = true,
   }) {
     return BoxDecoration(
-      color: backgroundColor,
+      color: backgroundColor ?? AppColors.surface,
       borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: AppColors.border.withValues(alpha: 0.85)),
       boxShadow: withShadow ? boxShadow() : null,
     );
   }
@@ -40,7 +60,7 @@ class AppDecorations {
           withShadow
               ? boxShadow(
                 color: AppColors.shadowMedium,
-                blurRadius: 12,
+                blurRadius: 14,
                 offset: const Offset(0, 4),
               )
               : null,

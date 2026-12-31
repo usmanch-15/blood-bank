@@ -117,16 +117,22 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   void _showErrorSnack(String msg) {
+    final c = Theme.of(context).colorScheme;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.error_outline, color: Colors.white, size: 18),
+            Icon(Icons.error_outline_rounded, color: c.onError, size: 18),
             const SizedBox(width: 10),
-            Expanded(child: Text(msg, style: const TextStyle(fontSize: 13))),
+            Expanded(
+              child: Text(
+                msg,
+                style: TextStyle(fontSize: 13.5, color: c.onError),
+              ),
+            ),
           ],
         ),
-        backgroundColor: const Color(0xFFC62828),
+        backgroundColor: c.error,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(AppSpacing.lg),
         shape: RoundedRectangleBorder(
@@ -145,78 +151,56 @@ class _LoginScreenState extends State<LoginScreen>
     showDialog(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black87,
-      builder:
-          (ctx) => Dialog(
-            backgroundColor: const Color(0xFF1A1A1A),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: iconColor.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: iconColor.withValues(alpha: 0.3),
-                        width: 2,
-                      ),
-                    ),
-                    child: Icon(icon, size: 36, color: iconColor),
+      builder: (ctx) {
+        final c = Theme.of(ctx).colorScheme;
+        return Dialog(
+          backgroundColor: c.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+            side: BorderSide(color: c.outlineVariant.withValues(alpha: 0.65)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.xxl + 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    color: iconColor.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
                   ),
-                  const SizedBox(height: 20),
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      letterSpacing: 0.3,
-                    ),
+                  child: Icon(icon, size: 34, color: iconColor),
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                    color: c.onSurfaceVariant,
+                    height: 1.5,
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFF9E9E9E),
-                      height: 1.6,
-                    ),
+                ),
+                const SizedBox(height: AppSpacing.xxl),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: Text(AppLocalizations.of(ctx).understood),
                   ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: iconColor,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: Text(
-                        AppLocalizations.of(context).understood,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
+        );
+      },
     );
   }
 
@@ -225,16 +209,18 @@ class _LoginScreenState extends State<LoginScreen>
     final l = AppLocalizations.of(context);
     final c = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Blood Connect')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
+            constraints: const BoxConstraints(maxWidth: AppSpacing.maxAuthWidth),
             child: AutofillGroup(
               child: SingleChildScrollView(
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 24,
+                ),
                 child: FadeTransition(
                   opacity: _fadeAnim,
                   child: SlideTransition(
@@ -245,77 +231,137 @@ class _LoginScreenState extends State<LoginScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: Icon(
-                              Icons.bloodtype_outlined,
-                              size: 40,
-                              color: c.primary,
-                            ),
+                          Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(12),
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFC81E32),
+                                      Color(0xFF9E1324),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.water_drop_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Blood Connect',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                    Text(
+                                      dashboardText(
+                                        context,
+                                        'Donor & Patient Network',
+                                        'عطیہ دہندگان اور مریضوں کا نیٹ ورک',
+                                      ),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: c.onSurfaceVariant),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 28),
                           Text(
                             l.welcomeBack,
-                            style: Theme.of(context).textTheme.headlineSmall,
+                            style: Theme.of(context).textTheme.headlineMedium,
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 6),
                           Text(
                             dashboardText(
                               context,
                               'Sign in to manage your requests and donations.',
                               'اپنی درخواستیں اور عطیات دیکھنے کے لیے سائن ان کریں۔',
                             ),
-                            style: TextStyle(color: c.onSurfaceVariant),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: c.onSurfaceVariant),
                           ),
-                          const SizedBox(height: 28),
-                          _buildField(
-                            controller: _emailController,
-                            hint: l.emailHint,
-                            icon: Icons.email_outlined,
-                            keyboardType: TextInputType.emailAddress,
-                            inputFormatters: AppInputFormatters.email,
-                            textInputAction: TextInputAction.next,
-                            autofillHints: const [AutofillHints.email],
-                            validator: AppValidators.validateEmail,
-                          ),
-                          const SizedBox(height: 20),
-                          _buildField(
-                            controller: _passwordController,
-                            hint: dashboardText(context, 'Password', 'پاس ورڈ'),
-                            icon: Icons.lock_outline,
-                            obscureText: _obscurePassword,
-                            textInputAction: TextInputAction.done,
-                            autofillHints: const [AutofillHints.password],
-                            onSubmitted: (_) => _handleLogin(),
-                            suffix: IconButton(
-                              tooltip: dashboardText(
-                                context,
-                                'Show or hide password',
-                                'پاس ورڈ دکھائیں یا چھپائیں',
-                              ),
-                              onPressed:
-                                  () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
+                          const SizedBox(height: 24),
+                          DashboardPanel(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildField(
+                                  controller: _emailController,
+                                  hint: l.emailHint,
+                                  icon: Icons.email_outlined,
+                                  keyboardType: TextInputType.emailAddress,
+                                  inputFormatters: AppInputFormatters.email,
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const [AutofillHints.email],
+                                  validator: AppValidators.validateEmail,
+                                ),
+                                const SizedBox(height: 16),
+                                _buildField(
+                                  controller: _passwordController,
+                                  hint: dashboardText(
+                                    context,
+                                    'Password',
+                                    'پاس ورڈ',
                                   ),
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                              ),
+                                  icon: Icons.lock_outline,
+                                  obscureText: _obscurePassword,
+                                  textInputAction: TextInputAction.done,
+                                  autofillHints: const [AutofillHints.password],
+                                  onSubmitted: (_) => _handleLogin(),
+                                  suffix: IconButton(
+                                    tooltip: dashboardText(
+                                      context,
+                                      'Show or hide password',
+                                      'پاس ورڈ دکھائیں یا چھپائیں',
+                                    ),
+                                    onPressed:
+                                        () => setState(
+                                          () =>
+                                              _obscurePassword =
+                                                  !_obscurePassword,
+                                        ),
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                    ),
+                                  ),
+                                  validator:
+                                      AppValidators.validateLoginPassword,
+                                ),
+                                const SizedBox(height: 6),
+                                Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: TextButton(
+                                    onPressed: _showForgotPassword,
+                                    child: Text(l.resetPassword),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                _buildLoginButton(),
+                              ],
                             ),
-                            validator: AppValidators.validateLoginPassword,
                           ),
-                          Align(
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: TextButton(
-                              onPressed: _showForgotPassword,
-                              child: Text(l.resetPassword),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _buildLoginButton(),
-                          const SizedBox(height: 20),
-                          TextButton(
+                          const SizedBox(height: 16),
+                          OutlinedButton(
                             onPressed:
                                 _isLoading
                                     ? null
@@ -355,9 +401,9 @@ class _LoginScreenState extends State<LoginScreen>
     TextInputType? keyboardType,
     String? Function(String?)? validator,
     List<TextInputFormatter>? inputFormatters,
-    TextInputAction? textInputAction, // ✅ NEW
-    Iterable<String>? autofillHints, // ✅ NEW
-    void Function(String)? onSubmitted, // ✅ NEW
+    TextInputAction? textInputAction,
+    Iterable<String>? autofillHints,
+    void Function(String)? onSubmitted,
   }) {
     return TextFormField(
       controller: controller,
@@ -377,16 +423,22 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget _buildLoginButton() => FilledButton(
-    onPressed: _isLoading ? null : _handleLogin,
-    child:
-        _isLoading
-            ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-            : Text(dashboardText(context, 'Login', 'لاگ ان')),
+  Widget _buildLoginButton() => SizedBox(
+    height: 50,
+    child: FilledButton(
+      onPressed: _isLoading ? null : _handleLogin,
+      child:
+          _isLoading
+              ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+              : Text(dashboardText(context, 'Login', 'لاگ ان')),
+    ),
   );
 
   void _showForgotPassword() {
@@ -394,140 +446,107 @@ class _LoginScreenState extends State<LoginScreen>
     final emailFieldKey = GlobalKey<FormFieldState<String>>();
     showDialog(
       context: context,
-      barrierColor: Colors.black87,
-      builder:
-          (ctx) => Dialog(
-            backgroundColor: const Color(0xFF1A1A1A),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.lock_reset_outlined,
-                      color: Color(0xFFEF5350),
-                      size: 40,
+      builder: (ctx) {
+        final c = Theme.of(ctx).colorScheme;
+        final l = AppLocalizations.of(ctx);
+        return Dialog(
+          backgroundColor: c.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+            side: BorderSide(color: c.outlineVariant.withValues(alpha: 0.65)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: c.primaryContainer,
+                      shape: BoxShape.circle,
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      AppLocalizations.of(context).resetPassword,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    child: Icon(
+                      Icons.lock_reset_rounded,
+                      color: c.onPrimaryContainer,
+                      size: 28,
                     ),
-                    const SizedBox(height: 10),
-                    Text(
-                      AppLocalizations.of(context).resetPasswordHint,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Color(0xFF757575), fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    l.resetPassword,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(ctx).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    l.resetPasswordHint,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                      color: c.onSurfaceVariant,
                     ),
-                    const SizedBox(height: 20),
-                    TextFormField(
-                      key: emailFieldKey,
-                      controller: emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      inputFormatters: AppInputFormatters.email,
-                      validator: AppValidators.validateEmail,
-                      autovalidateMode: AutovalidateMode.onUserInteraction,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: InputDecoration(
-                        hintText: AppLocalizations.of(context).emailHint,
-                        hintStyle: const TextStyle(color: Color(0xFF3D3D3D)),
-                        filled: true,
-                        fillColor: const Color(0xFF111111),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: Color(0xFF2A2A2A),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: Color(0xFF2A2A2A),
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFB71C1C),
-                            width: 1.5,
-                          ),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 16,
+                  ),
+                  const SizedBox(height: 20),
+                  TextFormField(
+                    key: emailFieldKey,
+                    controller: emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    inputFormatters: AppInputFormatters.email,
+                    validator: AppValidators.validateEmail,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    style: Theme.of(ctx).textTheme.bodyLarge,
+                    decoration: InputDecoration(
+                      labelText: l.emailHint,
+                      prefixIcon: const Icon(Icons.email_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: Text(l.cancelAction),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            child: Text(
-                              AppLocalizations.of(context).cancelAction,
-                              style: TextStyle(color: Color(0xFF757575)),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFB71C1C),
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            onPressed: () async {
-                              if (!emailFieldKey.currentState!.validate()) {
-                                return;
-                              }
-                              Navigator.pop(ctx);
-                              try {
-                                await _authService.resetPassword(
-                                  emailCtrl.text.trim(),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () async {
+                            if (!emailFieldKey.currentState!.validate()) {
+                              return;
+                            }
+                            Navigator.pop(ctx);
+                            try {
+                              await _authService.resetPassword(
+                                emailCtrl.text.trim(),
+                              );
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(l.resetLinkSent),
+                                    backgroundColor: Colors.green.shade700,
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
                                 );
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        AppLocalizations.of(
-                                          context,
-                                        ).resetLinkSent,
-                                      ),
-                                      backgroundColor: Color(0xFF2E7D32),
-                                      behavior: SnackBarBehavior.floating,
-                                    ),
-                                  );
-                                }
-                              } catch (e) {
-                                if (mounted) _showErrorSnack(e.toString());
                               }
-                            },
-                            child: Text(
-                              AppLocalizations.of(context).sendLink,
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                          ),
+                            } catch (e) {
+                              if (mounted) _showErrorSnack(e.toString());
+                            }
+                          },
+                          child: Text(l.sendLink),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
+        );
+      },
     );
   }
 }

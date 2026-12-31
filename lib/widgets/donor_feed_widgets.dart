@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'dashboard_components.dart';
+import 'premium_states.dart';
+
 class DonorFeedStateView extends StatelessWidget {
   final bool loading;
   final Object? error;
@@ -14,20 +17,33 @@ class DonorFeedStateView extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Center(child: CircularProgressIndicator());
-    if (error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Unable to load requests'),
-            TextButton(onPressed: onRetry, child: const Text('Retry')),
-          ],
+    if (loading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: CircularProgressIndicator(),
         ),
       );
     }
+    if (error != null) {
+      return PremiumErrorState(
+        message: dashboardText(
+          context,
+          'Unable to load requests',
+          'درخواستیں لوڈ نہیں ہو سکیں',
+        ),
+        onRetry: onRetry ?? () {},
+      );
+    }
     if (children.isEmpty) {
-      return const Center(child: Text('No blood requests nearby.'));
+      return PremiumEmptyState(
+        icon: Icons.bloodtype_outlined,
+        title: dashboardText(
+          context,
+          'No blood requests nearby.',
+          'قریب میں خون کی کوئی درخواست نہیں ہے۔',
+        ),
+      );
     }
     return Column(children: children);
   }
@@ -38,10 +54,23 @@ class DonorMarkerAvatar extends StatelessWidget {
   final String bloodGroup;
   const DonorMarkerAvatar({super.key, this.imageUrl, required this.bloodGroup});
   @override
-  Widget build(BuildContext context) => CircleAvatar(
-    radius: 22,
-    backgroundImage:
-        imageUrl == null || imageUrl!.isEmpty ? null : NetworkImage(imageUrl!),
-    child: imageUrl == null || imageUrl!.isEmpty ? Text(bloodGroup) : null,
-  );
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return CircleAvatar(
+      radius: 22,
+      backgroundColor: c.primaryContainer,
+      backgroundImage:
+          imageUrl == null || imageUrl!.isEmpty ? null : NetworkImage(imageUrl!),
+      child:
+          imageUrl == null || imageUrl!.isEmpty
+              ? Text(
+                bloodGroup,
+                style: TextStyle(
+                  color: c.onPrimaryContainer,
+                  fontWeight: FontWeight.w800,
+                ),
+              )
+              : null,
+    );
+  }
 }

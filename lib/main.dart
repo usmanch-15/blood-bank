@@ -36,7 +36,7 @@ import 'screens/admin/web/admin_web_dashboard.dart';
 import 'screens/admin/web/admin_web_users.dart';
 import 'screens/admin/web/admin_web_requests.dart';
 import 'screens/admin/web/admin_web_donations.dart';
-import 'screens/admin/web/admin_web_analytics.dart';
+import 'screens/admin/web/admin_analytics_g2_screen.dart';
 import 'screens/admin/web/admin_web_reports.dart';
 import 'screens/admin/web/admin_web_notifications.dart';
 
@@ -93,7 +93,7 @@ class BloodBankApp extends StatelessWidget {
       child: Consumer2<ThemeController, LocaleController>(
         builder:
             (context, themeController, localeController, _) => MaterialApp(
-              title: 'Blood Bank',
+              title: 'Blood Connect',
               debugShowCheckedModeBanner: false,
 
               // ✅ NEW — lets PushNavigationService navigate from outside the
@@ -181,7 +181,7 @@ class BloodBankApp extends StatelessWidget {
                 '/admin/analytics':
                     (context) => const AccountAccessGuard(
                       role: 'admin',
-                      child: AdminWebAnalytics(),
+                      child: AdminAnalyticsG2Screen(),
                     ),
                 '/admin/reports':
                     (context) => const AccountAccessGuard(

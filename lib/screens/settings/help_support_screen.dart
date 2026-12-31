@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_constants.dart';
+import '../../widgets/dashboard_components.dart';
 
 /// ✅ NEW — Help & Support screen: FAQ + Contact Us.
 class HelpSupportScreen extends StatelessWidget {
@@ -102,9 +103,8 @@ class HelpSupportScreen extends StatelessWidget {
         foregroundColor: Theme.of(context).colorScheme.onSurface,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: dashboardInsets(context),
         children: [
-          // ── Contact card ──
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -119,9 +119,9 @@ class HelpSupportScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Need help?',
-                        style: TextStyle(
+                      Text(
+                        dashboardText(context, 'Need help?', 'مدد چاہیے؟'),
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -142,64 +142,50 @@ class HelpSupportScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: () => _contactUs(context),
             icon: const Icon(Icons.email_outlined),
             label: Text(AppLocalizations.of(context).contactUs),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryRed,
-              foregroundColor: Colors.white,
+            style: FilledButton.styleFrom(
               minimumSize: const Size(double.infinity, 48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
             ),
           ),
 
-          const SizedBox(height: 24),
-          const Padding(
-            padding: EdgeInsets.only(left: 4, bottom: 8),
+          const SizedBox(height: 20),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
             child: Text(
-              'Frequently Asked Questions',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+              dashboardText(
+                context,
+                'Frequently Asked Questions',
+                'اکثر پوچھے جانے والے سوالات',
+              ),
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
+          DashboardPanel(
             child: Column(
               children: [
                 for (int i = 0; i < _faqs.length; i++) ...[
                   ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
                     title: Text(
                       _faqs[i].question,
-                      style: const TextStyle(
-                        fontSize: 14,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    childrenPadding: const EdgeInsets.only(bottom: 14),
                     expandedCrossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         _faqs[i].answer,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
-                          height: 1.4,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant,
+                          height: 1.45,
                         ),
                       ),
                     ],

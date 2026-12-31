@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../maps/hospital_location_screen.dart';
 import '../../services/appointment_service.dart';
 import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
 
 class AppointmentsScreen extends StatefulWidget {
   const AppointmentsScreen({super.key});
@@ -190,41 +192,63 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Donation appointments')),
-    body:
-        _loadingProfile
-            ? const Center(child: CircularProgressIndicator())
-            : _profileError != null
-            ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'Could not load your donor profile: $_profileError',
-                  textAlign: TextAlign.center,
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          dashboardText(context, 'Donation appointments', 'عطیہ کے اوقات'),
+        ),
+      ),
+      body:
+          _loadingProfile
+              ? Padding(
+                padding: dashboardInsets(context),
+                child: const PremiumLoading(rows: 3),
+              )
+              : _profileError != null
+              ? PremiumErrorState(
+                onRetry: () {
+                  setState(() {
+                    _loadingProfile = true;
+                    _profileError = null;
+                  });
+                  _loadLastDonation();
+                },
+                message: dashboardText(
+                  context,
+                  'Could not load your donor profile.',
+                  'آپ کی پروفائل لوڈ نہیں ہو سکی۔',
                 ),
-              ),
-            )
-            : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
+              )
+              : ListView(
+                padding: dashboardInsets(context),
+                children: [
+                  DashboardPanel(
                     child: Form(
                       key: _formKey,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Schedule a donation',
+                            dashboardText(
+                              context,
+                              'Schedule a donation',
+                              'عطیہ کا وقت طے کریں',
+                            ),
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Your age and weight are a self-check only. Hospital staff make the final eligibility decision.',
+                          const SizedBox(height: 6),
+                          Text(
+                            dashboardText(
+                              context,
+                              'Your age and weight are a self-check only. Hospital staff make the final eligibility decision.',
+                              'عمر اور وزن صرف ابتدائی جانچ ہے۔ حتمی فیصلہ ہسپتال کا عملہ کرتا ہے۔',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: c.onSurfaceVariant),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 16),
                           OutlinedButton.icon(
                             onPressed: _chooseLocation,
                             icon: const Icon(Icons.location_on_outlined),
@@ -232,36 +256,56 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
                               _location?.hospitalName.isNotEmpty == true
                                   ? _location!.hospitalName
                                   : _location?.address ??
-                                      'Choose hospital and location',
+                                      dashboardText(
+                                        context,
+                                        'Choose hospital and location',
+                                        'ہسپتال اور مقام منتخب کریں',
+                                      ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          const SizedBox(height: 10),
                           OutlinedButton.icon(
                             onPressed: _chooseDateTime,
                             icon: const Icon(Icons.calendar_month_outlined),
                             label: Text(
                               _scheduledAt == null
-                                  ? 'Choose date and time'
+                                  ? dashboardText(
+                                    context,
+                                    'Choose date and time',
+                                    'تاریخ اور وقت منتخب کریں',
+                                  )
                                   : MaterialLocalizations.of(
                                     context,
                                   ).formatFullDate(_scheduledAt!),
                             ),
                           ),
                           if (_scheduledAt != null)
-                            Text(
-                              MaterialLocalizations.of(context).formatTimeOfDay(
-                                TimeOfDay.fromDateTime(_scheduledAt!),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                MaterialLocalizations.of(
+                                  context,
+                                ).formatTimeOfDay(
+                                  TimeOfDay.fromDateTime(_scheduledAt!),
+                                ),
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(color: c.primary),
                               ),
-                              textAlign: TextAlign.center,
                             ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 14),
                           TextFormField(
                             controller: _ageController,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Age in years',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: dashboardText(
+                                context,
+                                'Age in years',
+                                'عمر (سالوں میں)',
+                              ),
+                              prefixIcon: const Icon(Icons.cake_outlined),
                             ),
                             validator: validateAge,
                           ),
@@ -271,13 +315,19 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            decoration: const InputDecoration(
-                              labelText: 'Weight in kg',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: dashboardText(
+                                context,
+                                'Weight in kg',
+                                'وزن (کلوگرام میں)',
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.monitor_weight_outlined,
+                              ),
                             ),
                             validator: validateWeight,
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 18),
                           FilledButton.icon(
                             onPressed: _saving ? null : _book,
                             icon:
@@ -287,76 +337,144 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
                                       height: 18,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
+                                        color: Colors.white,
                                       ),
                                     )
                                     : const Icon(
                                       Icons.event_available_outlined,
                                     ),
                             label: Text(
-                              _saving ? 'Booking...' : 'Book appointment',
+                              _saving
+                                  ? dashboardText(
+                                    context,
+                                    'Booking…',
+                                    'بکنگ ہو رہی ہے…',
+                                  )
+                                  : dashboardText(
+                                    context,
+                                    'Book appointment',
+                                    'وقت بک کریں',
+                                  ),
                             ),
                           ),
                         ],
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Your appointments',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                StreamBuilder<List<AppointmentModel>>(
-                  stream: _appointments,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          'Could not load appointments: ${snapshot.error}',
-                        ),
-                      );
-                    }
-                    if (!snapshot.hasData) {
-                      return const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    }
-                    final appointments = upcomingAppointments(snapshot.data!);
-                    if (appointments.isEmpty) {
-                      return const ListTile(
-                        leading: Icon(Icons.event_busy_outlined),
-                        title: Text('No upcoming appointments.'),
-                      );
-                    }
-                    return Column(
-                      children:
-                          appointments
-                              .map(
-                                (appointment) => Card(
-                                  child: ListTile(
-                                    leading: const Icon(
-                                      Icons.bloodtype_outlined,
-                                    ),
-                                    title: Text(appointment.hospitalName),
-                                    subtitle: Text(
-                                      '${MaterialLocalizations.of(context).formatFullDate(appointment.scheduledAt)} · '
-                                      '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(appointment.scheduledAt))}',
-                                    ),
-                                    trailing: IconButton(
-                                      tooltip: 'Cancel appointment',
-                                      onPressed: () => _cancel(appointment),
-                                      icon: const Icon(Icons.cancel_outlined),
-                                    ),
+                  DashboardHeading(
+                    dashboardText(
+                      context,
+                      'Your appointments',
+                      'آپ کے طے شدہ اوقات',
+                    ),
+                  ),
+                  StreamBuilder<List<AppointmentModel>>(
+                    stream: _appointments,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return DashboardErrorPanel(
+                          message: AppFeedback.message(snapshot.error!),
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const PremiumLoading(rows: 1);
+                      }
+                      final appointments = upcomingAppointments(snapshot.data!);
+                      if (appointments.isEmpty) {
+                        return DashboardPanel(
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.event_busy_outlined,
+                                color: c.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  dashboardText(
+                                    context,
+                                    'No upcoming appointments.',
+                                    'ابھی کوئی آنے والی ملاقات نہیں۔',
                                   ),
                                 ),
-                              )
-                              .toList(),
-                    );
-                  },
-                ),
-              ],
-            ),
-  );
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                      return Column(
+                        children:
+                            appointments
+                                .map(
+                                  (appointment) => DashboardPanel(
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 42,
+                                          height: 42,
+                                          decoration: BoxDecoration(
+                                            color: c.primaryContainer,
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            Icons.bloodtype_outlined,
+                                            color: c.onPrimaryContainer,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                appointment.hospitalName,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '${MaterialLocalizations.of(context).formatFullDate(appointment.scheduledAt)} · '
+                                                '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(appointment.scheduledAt))}',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.copyWith(
+                                                      color: c.onSurfaceVariant,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: dashboardText(
+                                            context,
+                                            'Cancel appointment',
+                                            'وقت منسوخ کریں',
+                                          ),
+                                          onPressed: () => _cancel(appointment),
+                                          icon: Icon(
+                                            Icons.cancel_outlined,
+                                            color: c.error,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                      );
+                    },
+                  ),
+                ],
+              ),
+    );
+  }
 }

@@ -100,7 +100,9 @@ class NotificationHistoryScreen extends StatelessWidget {
                                         Container(
                                           width: 8,
                                           height: 8,
-                                          margin: const EdgeInsets.only(left: 6),
+                                          margin: const EdgeInsetsDirectional.only(
+                                            start: 6,
+                                          ),
                                           decoration: BoxDecoration(
                                             color: c.primary,
                                             shape: BoxShape.circle,

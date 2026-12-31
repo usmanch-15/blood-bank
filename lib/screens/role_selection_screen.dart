@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../services/auth_service.dart';
+import '../constants/app_colors.dart';
+import '../constants/app_spacing.dart';
 import '../l10n/app_localizations.dart';
+import '../services/auth_service.dart';
 import '../utils/feedback.dart';
+import '../widgets/dashboard_components.dart';
 
 class RoleSelectionScreen extends StatefulWidget {
   const RoleSelectionScreen({super.key});
@@ -28,21 +31,21 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
     super.initState();
     _fadeController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: const Duration(milliseconds: 500),
     );
     _slideController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 450),
     );
     _fadeAnim = CurvedAnimation(parent: _fadeController, curve: Curves.easeOut);
     _slideAnim = Tween<Offset>(
-      begin: const Offset(0, 0.12),
+      begin: const Offset(0, 0.06),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(parent: _slideController, curve: Curves.easeOutCubic),
     );
 
-    Future.delayed(const Duration(milliseconds: 100), () {
+    Future.delayed(const Duration(milliseconds: 60), () {
       if (!mounted) return;
       _fadeController.forward();
       _slideController.forward();
@@ -91,26 +94,29 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
 
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final c = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final donorAccent = c.primary;
+    final receiverAccent = c.secondary;
 
     return PopScope(
       canPop: false,
       child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        backgroundColor: c.surface,
         body: Stack(
           children: [
-            // ── Background blobs ──
             Positioned(
               top: -80,
               right: -60,
               child: Container(
-                width: 300,
-                height: 300,
+                width: 280,
+                height: 280,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      const Color(0xFFB71C1C).withValues(alpha: 0.35),
+                      donorAccent.withValues(alpha: isDark ? 0.20 : 0.08),
                       Colors.transparent,
                     ],
                   ),
@@ -118,33 +124,31 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
               ),
             ),
             Positioned(
-              bottom: 60,
+              bottom: 40,
               left: -80,
               child: Container(
-                width: 260,
-                height: 260,
+                width: 240,
+                height: 240,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      const Color(0xFF1565C0).withValues(alpha: 0.25),
+                      receiverAccent.withValues(alpha: isDark ? 0.16 : 0.07),
                       Colors.transparent,
                     ],
                   ),
                 ),
               ),
             ),
-
-            // ── Grid lines ──
             CustomPaint(
               size: Size(
-                MediaQuery.of(context).size.width,
-                MediaQuery.of(context).size.height,
+                MediaQuery.sizeOf(context).width,
+                MediaQuery.sizeOf(context).height,
               ),
-              painter: _GridPainter(),
+              painter: _GridPainter(
+                color: c.outlineVariant.withValues(alpha: isDark ? 0.18 : 0.28),
+              ),
             ),
-
-            // ── Main content ──
             SafeArea(
               child: FadeTransition(
                 opacity: _fadeAnim,
@@ -153,75 +157,56 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                   child: SingleChildScrollView(
                     physics: const ClampingScrollPhysics(),
                     padding: EdgeInsets.symmetric(
-                      horizontal: 28,
-                      vertical: screenHeight * 0.05,
+                      horizontal: 24,
+                      vertical: (screenHeight * 0.04).clamp(16.0, 40.0),
                     ),
                     child: Center(
                       child: ConstrainedBox(
-                        // ✅ Cards capped at ~960px on desktop instead of
-                        // stretching edge-to-edge with a lot of dead space;
-                        // shrinks naturally to full width on mobile.
                         constraints: const BoxConstraints(maxWidth: 960),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // ✅ NEW — small brand mark (icon + wordmark)
-                            // above the status badge, so this screen reads
-                            // as part of the same product as Login/Signup
-                            // instead of a disconnected "step 3" screen.
                             Row(
                               children: [
                                 Container(
-                                  width: 34,
-                                  height: 34,
+                                  width: 38,
+                                  height: 38,
                                   decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(9),
-                                    gradient: const LinearGradient(
-                                      colors: [
-                                        Color(0xFFEF5350),
-                                        Color(0xFFB71C1C),
-                                      ],
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                    ),
+                                    borderRadius: BorderRadius.circular(11),
+                                    gradient: AppColors.primaryGradient,
                                   ),
                                   child: const Icon(
                                     Icons.water_drop_rounded,
                                     color: Colors.white,
-                                    size: 18,
+                                    size: 20,
                                   ),
                                 ),
                                 const SizedBox(width: 10),
-                                const Text(
-                                  'BloodConnect',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.2,
-                                  ),
+                                Text(
+                                  'Blood Connect',
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w800),
                                 ),
                               ],
                             ),
 
-                            SizedBox(height: screenHeight * 0.03),
+                            const SizedBox(height: 22),
 
-                            // Badge
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 7,
+                                horizontal: 12,
+                                vertical: 6,
                               ),
                               decoration: BoxDecoration(
                                 border: Border.all(
-                                  color: const Color(
-                                    0xFFB71C1C,
-                                  ).withValues(alpha: 0.6),
+                                  color: donorAccent.withValues(alpha: 0.35),
                                 ),
-                                borderRadius: BorderRadius.circular(30),
-                                color: const Color(
-                                  0xFFB71C1C,
-                                ).withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(
+                                  AppSpacing.radiusFull,
+                                ),
+                                color: c.primaryContainer.withValues(
+                                  alpha: 0.55,
+                                ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -229,54 +214,46 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                                   Container(
                                     width: 6,
                                     height: 6,
-                                    decoration: const BoxDecoration(
+                                    decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: Color(0xFFEF5350),
+                                      color: donorAccent,
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Text(
-                                    'Blood Connect',
+                                  Text(
+                                    dashboardText(
+                                      context,
+                                      'SELECT MODE',
+                                      'موڈ منتخب کریں',
+                                    ),
                                     style: TextStyle(
-                                      color: Color(0xFFEF5350),
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 1.2,
+                                      color: c.onPrimaryContainer,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.0,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
 
-                            SizedBox(height: screenHeight * 0.035),
+                            const SizedBox(height: 20),
 
-                            // ✅ Action-first heading — covers both donor
-                            // and receiver naturally, instead of "How will
-                            // you help?" which read oddly for someone who
-                            // just needs blood, not to give it.
                             Text(
                               AppLocalizations.of(context).howCanHelp,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 38,
-                                fontWeight: FontWeight.w800,
-                                height: 1.15,
-                                letterSpacing: -1,
-                              ),
+                              style: Theme.of(context).textTheme.displaySmall
+                                  ?.copyWith(color: c.onSurface),
                             ),
 
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 8),
 
                             Text(
                               AppLocalizations.of(context).chooseContinue,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.45),
-                                fontSize: 15,
-                                height: 1.5,
-                              ),
+                              style: Theme.of(context).textTheme.bodyLarge
+                                  ?.copyWith(color: c.onSurfaceVariant),
                             ),
 
-                            SizedBox(height: screenHeight * 0.045),
+                            const SizedBox(height: 28),
 
                             LayoutBuilder(
                               builder: (context, constraints) {
@@ -293,13 +270,27 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                                       width: cardWidth,
                                       child: _RoleCard(
                                         icon: Icons.volunteer_activism_rounded,
-                                        badge: 'SAVE A LIFE',
-                                        title: 'Donate Blood',
-                                        description:
-                                            'Register as a donor and help someone in need.',
-                                        ctaLabel: 'Continue as Donor',
-                                        accentColor: const Color(0xFFEF5350),
-                                        glowColor: const Color(0xFFB71C1C),
+                                        badge: dashboardText(
+                                          context,
+                                          'SAVE A LIFE',
+                                          'زندگی بچائیں',
+                                        ),
+                                        title: dashboardText(
+                                          context,
+                                          'Donate Blood',
+                                          'خون عطیہ کریں',
+                                        ),
+                                        description: dashboardText(
+                                          context,
+                                          'Share availability and respond to nearby requests.',
+                                          'اپنی دستیابی بتائیں اور قریبی درخواستوں پر مدد کریں۔',
+                                        ),
+                                        ctaLabel: dashboardText(
+                                          context,
+                                          'Continue as Donor',
+                                          'بطور عطیہ دہندہ جاری رکھیں',
+                                        ),
+                                        accentColor: donorAccent,
                                         isLoading:
                                             _isLoading &&
                                             _selectedRole == 'donor',
@@ -312,13 +303,27 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                                       width: cardWidth,
                                       child: _RoleCard(
                                         icon: Icons.local_hospital_rounded,
-                                        badge: 'FIND A DONOR',
-                                        title: 'Request Blood',
-                                        description:
-                                            'Find compatible blood donors near you.',
-                                        ctaLabel: 'Continue as Receiver',
-                                        accentColor: const Color(0xFF42A5F5),
-                                        glowColor: const Color(0xFF1565C0),
+                                        badge: dashboardText(
+                                          context,
+                                          'FIND A DONOR',
+                                          'عطیہ دہندہ تلاش کریں',
+                                        ),
+                                        title: dashboardText(
+                                          context,
+                                          'Request Blood',
+                                          'خون کی درخواست کریں',
+                                        ),
+                                        description: dashboardText(
+                                          context,
+                                          'Find compatible blood donors near your hospital.',
+                                          'قریبی ہسپتال کے لیے موزوں عطیہ دہندگان تلاش کریں۔',
+                                        ),
+                                        ctaLabel: dashboardText(
+                                          context,
+                                          'Continue as Receiver',
+                                          'بطور وصول کنندہ جاری رکھیں',
+                                        ),
+                                        accentColor: receiverAccent,
                                         isLoading:
                                             _isLoading &&
                                             _selectedRole == 'receiver',
@@ -334,39 +339,19 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                               },
                             ),
 
-                            SizedBox(height: screenHeight * 0.04),
+                            const SizedBox(height: 28),
 
-                            // ✅ Back-to-login moved to the bottom as a
-                            // quiet closing line, outlined-button style,
-                            // instead of competing with the heading at
-                            // the top of the screen.
                             Center(
                               child: OutlinedButton.icon(
-                                onPressed: _backToLogin,
+                                onPressed: _isLoading ? null : _backToLogin,
                                 icon: Icon(
-                                  Icons.arrow_back_rounded,
-                                  size: 16,
-                                  color: Colors.white.withValues(alpha: 0.55),
+                                  Icons.logout_rounded,
+                                  size: 18,
+                                  color: c.onSurfaceVariant,
                                 ),
                                 label: Text(
-                                  'Already registered?  Back to Login',
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.55),
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  side: BorderSide(
-                                    color: Colors.white.withValues(alpha: 0.12),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
-                                    vertical: 12,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
+                                  AppLocalizations.of(context).backToLogin,
+                                  style: TextStyle(color: c.onSurfaceVariant),
                                 ),
                               ),
                             ),
@@ -387,12 +372,6 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
   }
 }
 
-// ─── Role Card ────────────────────────────────────────────────────────────
-// ✅ Redesigned per spec: fixed compact height (~168px, no more sprawling
-// empty space), left-aligned icon + copy, an explicit CTA pill with label
-// text (not just a bare arrow circle) on the right, and a hover lift on
-// desktop/web (translateY + border/shadow intensify) in addition to the
-// existing tap-press feedback.
 class _RoleCard extends StatefulWidget {
   final IconData icon;
   final String badge;
@@ -400,7 +379,6 @@ class _RoleCard extends StatefulWidget {
   final String description;
   final String ctaLabel;
   final Color accentColor;
-  final Color glowColor;
   final bool isSelected;
   final bool isLoading;
   final VoidCallback onTap;
@@ -412,7 +390,6 @@ class _RoleCard extends StatefulWidget {
     required this.description,
     required this.ctaLabel,
     required this.accentColor,
-    required this.glowColor,
     required this.isSelected,
     required this.isLoading,
     required this.onTap,
@@ -431,20 +408,13 @@ class _RoleCardState extends State<_RoleCard> {
     height: 56,
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(16),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          widget.accentColor.withValues(alpha: 0.25),
-          widget.glowColor.withValues(alpha: 0.1),
-        ],
-      ),
-      border: Border.all(color: widget.accentColor.withValues(alpha: 0.2)),
+      color: widget.accentColor.withValues(alpha: 0.12),
+      border: Border.all(color: widget.accentColor.withValues(alpha: 0.28)),
     ),
-    child: Icon(widget.icon, color: widget.accentColor, size: 26),
+    child: Icon(widget.icon, color: widget.accentColor, size: 28),
   );
 
-  Widget _copy() => Column(
+  Widget _copy(ColorScheme c) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisSize: MainAxisSize.min,
     children: [
@@ -460,9 +430,9 @@ class _RoleCardState extends State<_RoleCard> {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: widget.accentColor,
-            fontSize: 10,
+            fontSize: 10.5,
             fontWeight: FontWeight.w700,
-            letterSpacing: 1.3,
+            letterSpacing: 1.0,
           ),
         ),
       ),
@@ -471,30 +441,28 @@ class _RoleCardState extends State<_RoleCard> {
         widget.title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 21,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.3,
-        ),
+        style: Theme.of(
+          context,
+        ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
       ),
       const SizedBox(height: 4),
       Text(
         widget.description,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: Colors.white.withValues(alpha: 0.45),
-          fontSize: 13,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: c.onSurfaceVariant,
           height: 1.4,
         ),
       ),
     ],
   );
 
-  Widget _cta({required bool compact}) => SizedBox(
-    width: compact ? double.infinity : 170,
-    height: 42,
+  Widget _cta({required bool compact}) => ConstrainedBox(
+    constraints: BoxConstraints(
+      minHeight: 48,
+      minWidth: compact ? double.infinity : 176,
+    ),
     child: Center(
       child:
           widget.isLoading
@@ -507,19 +475,21 @@ class _RoleCardState extends State<_RoleCard> {
                 ),
               )
               : Container(
+                width: compact ? double.infinity : null,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 10,
+                  vertical: 12,
                 ),
                 decoration: BoxDecoration(
-                  color: widget.accentColor.withValues(alpha: 0.1),
+                  color: widget.accentColor.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: widget.accentColor.withValues(alpha: 0.3),
+                    color: widget.accentColor.withValues(alpha: 0.35),
                   ),
                 ),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Flexible(
                       child: Text(
@@ -528,7 +498,7 @@ class _RoleCardState extends State<_RoleCard> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: widget.accentColor,
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -537,7 +507,7 @@ class _RoleCardState extends State<_RoleCard> {
                     Icon(
                       Icons.arrow_forward_rounded,
                       color: widget.accentColor,
-                      size: 15,
+                      size: 16,
                     ),
                   ],
                 ),
@@ -547,7 +517,10 @@ class _RoleCardState extends State<_RoleCard> {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final active = widget.isSelected || _pressed || _hovering;
+
     return MouseRegion(
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
@@ -564,28 +537,34 @@ class _RoleCardState extends State<_RoleCard> {
           curve: Curves.easeOut,
           transform: Matrix4.translationValues(
             0,
-            _hovering && !_pressed ? -4 : 0,
+            _hovering && !_pressed ? -3 : 0,
             0,
           ),
-          constraints: const BoxConstraints(minHeight: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+          constraints: const BoxConstraints(minHeight: 156),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
-            color: const Color(0xFF13131A),
+            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+            color: c.surfaceContainerLow,
             border: Border.all(
               color:
                   active
-                      ? widget.accentColor.withValues(alpha: 0.55)
-                      : Colors.white.withValues(alpha: 0.07),
-              width: 1,
+                      ? widget.accentColor.withValues(alpha: 0.65)
+                      : c.outlineVariant.withValues(alpha: 0.7),
+              width: active ? 1.5 : 1,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: widget.glowColor.withValues(alpha: active ? 0.28 : 0.1),
-                blurRadius: active ? 28 : 14,
-                offset: Offset(0, active ? 12 : 6),
-              ),
-            ],
+            boxShadow:
+                isLight || active
+                    ? [
+                      BoxShadow(
+                        color:
+                            active
+                                ? widget.accentColor.withValues(alpha: 0.14)
+                                : AppColors.shadowLight,
+                        blurRadius: active ? 20 : 12,
+                        offset: Offset(0, active ? 8 : 3),
+                      ),
+                    ]
+                    : null,
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -598,11 +577,11 @@ class _RoleCardState extends State<_RoleCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _iconBox(),
-                        const SizedBox(width: 18),
-                        Expanded(child: _copy()),
+                        const SizedBox(width: 16),
+                        Expanded(child: _copy(c)),
                       ],
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
                     _cta(compact: true),
                   ],
                 );
@@ -611,156 +590,32 @@ class _RoleCardState extends State<_RoleCard> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   _iconBox(),
-                  const SizedBox(width: 18),
-                  Expanded(child: _copy()),
+                  const SizedBox(width: 16),
+                  Expanded(child: _copy(c)),
                   const SizedBox(width: 16),
                   _cta(compact: false),
                 ],
               );
             },
           ),
-          /*
-             The compact and wide layouts above deliberately keep the CTA's
-             footprint stable while loading. This prevents selection from
-             changing the text column's constraints and moving the card.
-           */
-          /* children: [
-              // Icon box
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      widget.accentColor.withValues(alpha: 0.25),
-                      widget.glowColor.withValues(alpha: 0.1),
-                    ],
-                  ),
-                  border: Border.all(
-                    color: widget.accentColor.withValues(alpha: 0.2),
-                  ),
-                ),
-                child: Icon(widget.icon, color: widget.accentColor, size: 26),
-              ),
-
-              const SizedBox(width: 18),
-
-              // Copy
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: widget.accentColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        widget.badge,
-                        style: TextStyle(
-                          color: widget.accentColor,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.3,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      widget.title,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      widget.description,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.45),
-                        fontSize: 13,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(width: 16),
-
-              // CTA — explicit label + arrow, not just a bare icon circle
-              widget.isLoading
-                  ? SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: widget.accentColor,
-                    ),
-                  )
-                  : Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: widget.accentColor.withValues(
-                        alpha: active ? 0.18 : 0.1,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: widget.accentColor.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          widget.ctaLabel,
-                          style: TextStyle(
-                            color: widget.accentColor,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          color: widget.accentColor,
-                          size: 15,
-                        ),
-                      ],
-                    ),
-                  ),
-            ],
-          ),
-          */
         ),
       ),
     );
   }
 }
 
-// ─── Grid background painter ───────────────────────────────────────────
 class _GridPainter extends CustomPainter {
+  final Color color;
+  const _GridPainter({required this.color});
+
   @override
   void paint(Canvas canvas, Size size) {
     final paint =
         Paint()
-          ..color = Colors.white.withValues(alpha: 0.03)
-          ..strokeWidth = 0.8;
+          ..color = color
+          ..strokeWidth = 0.7;
 
-    const spacing = 40.0;
+    const spacing = 42.0;
 
     for (double x = 0; x < size.width; x += spacing) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
@@ -771,5 +626,5 @@ class _GridPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_) => false;
+  bool shouldRepaint(_GridPainter oldDelegate) => oldDelegate.color != color;
 }

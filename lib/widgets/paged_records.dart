@@ -80,7 +80,7 @@ class _PagedRecordsState extends State<PagedRecords> {
       children: [
         if (!widget.shrinkWrap)
           Align(
-            alignment: Alignment.centerRight,
+            alignment: AlignmentDirectional.centerEnd,
             child: TextButton.icon(
               onPressed: _loading ? null : () => _load(refresh: true),
               icon: const Icon(Icons.refresh),

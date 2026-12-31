@@ -26,13 +26,13 @@ class AppLocalizations {
   String get retry => _t('Retry', 'دوبارہ کوشش کریں');
   String get matchingMedicalNote => _t(
     'Compatible blood is not medical clearance. Qualified healthcare staff confirm final eligibility.',
-    'Qualified healthcare staff confirm final eligibility.',
+    'مطابقت رکھنے والا خون طبی منظوری نہیں ہے۔ حتمی اہلیت کی تصدیق مستند طبی عملہ کرتا ہے۔',
   );
   String get callUnavailableUntilAcceptance => _t(
-    'In-app calling before donor acceptance will be available in Stage F.',
-    'In-app calling before donor acceptance will be available in Stage F.',
+    'In-app calling is available once the donor accepts your request.',
+    'عطیہ دہندہ کے درخواست قبول کرنے کے بعد ایپ میں کال دستیاب ہوگی۔',
   );
-  String get sendRequest => _t('Send request', 'Send request');
+  String get sendRequest => _t('Send request', 'درخواست بھیجیں');
   String get chatUnavailable =>
       _t('Chat is unavailable right now.', 'چیٹ دستیاب نہیں ہے');
   String get noMessages => _t(

@@ -128,93 +128,118 @@ class _RequestListScreenState extends State<RequestListScreen> {
         onRefresh: () => _load(refresh: true),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(20),
+          padding: dashboardInsets(context),
           children: [
             if (discover) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      dashboardText(
-                        context,
-                        'Find a request near you',
-                        'اپنے قریب درخواست تلاش کریں',
-                      ),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: dashboardText(context, 'Map view', 'نقشہ'),
-                    onPressed:
-                        () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const BloodRequestsMapScreen(),
+              DashboardPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            dashboardText(
+                              context,
+                              'Find a request near you',
+                              'اپنے قریب درخواست تلاش کریں',
+                            ),
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                         ),
-                    icon: const Icon(Icons.map_outlined),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final r in [
-                    5.0,
-                    10.0,
-                    25.0,
-                    50.0,
-                    100.0,
-                    250.0,
-                    500.0,
-                    1000.0,
-                  ])
-                    ChoiceChip(
-                      label: Text('${r.round()} km'),
-                      selected: _radius == r,
-                      onSelected:
-                          _loading
-                              ? null
-                              : (_) {
-                                setState(() => _radius = r);
-                                _load(refresh: true);
-                              },
+                        IconButton.filledTonal(
+                          tooltip: dashboardText(context, 'Map view', 'نقشہ'),
+                          onPressed:
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const BloodRequestsMapScreen(),
+                                ),
+                              ),
+                          icon: const Icon(Icons.map_outlined),
+                        ),
+                      ],
                     ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: _urgency ?? 'all',
-                decoration: InputDecoration(
-                  labelText: dashboardText(context, 'Urgency', 'ضرورت کی شدت'),
+                    const SizedBox(height: 10),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final r in [
+                            5.0,
+                            10.0,
+                            25.0,
+                            50.0,
+                            100.0,
+                            250.0,
+                            500.0,
+                            1000.0,
+                          ])
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 8),
+                              child: ChoiceChip(
+                                label: Text('${r.round()} km'),
+                                selected: _radius == r,
+                                onSelected:
+                                    _loading
+                                        ? null
+                                        : (_) {
+                                          setState(() => _radius = r);
+                                          _load(refresh: true);
+                                        },
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: _urgency ?? 'all',
+                      decoration: InputDecoration(
+                        labelText: dashboardText(
+                          context,
+                          'Urgency',
+                          'ضرورت کی شدت',
+                        ),
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'all',
+                          child: Text(
+                            dashboardText(
+                              context,
+                              'All requests',
+                              'تمام درخواستیں',
+                            ),
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'critical',
+                          child: Text(
+                            dashboardText(context, 'Critical', 'انتہائی فوری'),
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'urgent',
+                          child: Text(
+                            dashboardText(context, 'Urgent', 'فوری'),
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'normal',
+                          child: Text(
+                            dashboardText(context, 'Normal', 'معمول'),
+                          ),
+                        ),
+                      ],
+                      onChanged:
+                          (v) =>
+                              setState(() => _urgency = v == 'all' ? null : v),
+                    ),
+                  ],
                 ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'all',
-                    child: Text(
-                      dashboardText(context, 'All requests', 'تمام درخواستیں'),
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'critical',
-                    child: Text(
-                      dashboardText(context, 'Critical', 'انتہائی فوری'),
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'urgent',
-                    child: Text(dashboardText(context, 'Urgent', 'فوری')),
-                  ),
-                  DropdownMenuItem(
-                    value: 'normal',
-                    child: Text(dashboardText(context, 'Normal', 'معمول')),
-                  ),
-                ],
-                onChanged:
-                    (v) => setState(() => _urgency = v == 'all' ? null : v),
               ),
-              const SizedBox(height: 16),
             ] else if (widget.mode == 'invitations')
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),

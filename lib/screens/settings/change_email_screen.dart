@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../../utils/feedback.dart';
 import '../../utils/input_formatters.dart';
 import '../../utils/validators.dart';
+import '../../widgets/dashboard_components.dart';
 
 /// ✅ NEW — Change Email screen.
 /// Sends a confirmation link to the new address; the email only actually
@@ -83,32 +84,27 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
   @override
   Widget build(BuildContext context) {
     final currentEmail = FirebaseAuth.instance.currentUser?.email ?? '';
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context).changeEmail),
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        foregroundColor: Theme.of(context).colorScheme.onSurface,
-      ),
+      appBar: AppBar(title: Text(AppLocalizations.of(context).changeEmail)),
       body:
           _sent
               ? _buildConfirmationSent(context)
               : SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Form(
-                  key: _formKey,
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        AppLocalizations.of(context).currentEmail(currentEmail),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
+                padding: dashboardInsets(context),
+                child: DashboardPanel(
+                  child: Form(
+                    key: _formKey,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppLocalizations.of(context).currentEmail(currentEmail),
+                          style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
                         ),
-                      ),
                       const SizedBox(height: 20),
                       TextFormField(
                         controller: _newEmailController,
@@ -168,24 +164,14 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
                       const SizedBox(height: 8),
                       Text(
                         AppLocalizations.of(context).emailChangeSecurityNote,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
+                        style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
                       ),
                       const SizedBox(height: 24),
                       SizedBox(
                         width: double.infinity,
                         height: 50,
-                        child: ElevatedButton(
+                        child: FilledButton(
                           onPressed: _isLoading ? null : _submit,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryRed,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
                           child:
                               _isLoading
                                   ? const SizedBox(
@@ -207,44 +193,46 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
                   ),
                 ),
               ),
+              ),
     );
   }
 
   Widget _buildConfirmationSent(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.mark_email_read_outlined,
-              size: 64,
-              color: AppColors.success,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              AppLocalizations.of(context).confirmationLinkSent,
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              AppLocalizations.of(
-                context,
-              ).emailChangeConfirmation(_newEmailController.text.trim()),
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryRed,
-                foregroundColor: Colors.white,
+        padding: dashboardInsets(context),
+        child: DashboardPanel(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.mark_email_read_outlined,
+                size: 64,
+                color: AppColors.adaptiveSuccess(context),
               ),
-              child: Text(AppLocalizations.of(context).done),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Text(
+                AppLocalizations.of(context).confirmationLinkSent,
+                style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                AppLocalizations.of(
+                  context,
+                ).emailChangeConfirmation(_newEmailController.text.trim()),
+                textAlign: TextAlign.center,
+                style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant),
+              ),
+              const SizedBox(height: 24),
+              FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(AppLocalizations.of(context).done),
+              ),
+            ],
+          ),
         ),
       ),
     );

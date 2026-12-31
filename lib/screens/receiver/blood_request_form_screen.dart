@@ -7,7 +7,7 @@ import '../../controllers/auth_controller.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import '../../models/blood_request_model.dart';
 import '../../services/firestore_service.dart';
 
@@ -17,6 +17,7 @@ import '../../utils/input_formatters.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart';
 import '../../widgets/custom_text_field.dart';
+import '../../widgets/dashboard_components.dart';
 import '../../widgets/status_badge.dart';
 // ✅ NEW — post-submit map redirect
 
@@ -240,22 +241,15 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final l = AppLocalizations.of(context);
     return UnsavedChangesGuard(
       dirty: _dirty,
       busy: _isLoading,
       onDiscard: () => setState(() => _dirty = false),
       child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         resizeToAvoidBottomInset: true,
-        appBar: AppBar(
-          title: Text(
-            'Blood Request Form',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          backgroundColor: AppColors.primaryRed,
-          foregroundColor: Colors.white,
-          elevation: 0,
-        ),
+        appBar: AppBar(title: Text(l.createBloodRequest)),
         body: Form(
           key: _formKey,
           autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -266,240 +260,280 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
             controller: _formScrollController,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.lg,
-              AppSpacing.lg,
-              AppSpacing.xl + MediaQuery.viewInsetsOf(context).bottom,
+              16,
+              12,
+              16,
+              28 + MediaQuery.viewInsetsOf(context).bottom,
             ),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
+                constraints: const BoxConstraints(maxWidth: 720),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // ── Gradient hint banner ──
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      decoration: BoxDecoration(
-                        gradient: AppColors.primaryGradient,
-                        borderRadius: BorderRadius.circular(
-                          AppSpacing.radiusLg,
-                        ),
-                      ),
+                    DashboardPanel(
+                      tint: c.primaryContainer.withValues(alpha: 0.4),
+                      borderColor: c.primary.withValues(alpha: 0.25),
                       child: Row(
                         children: [
-                          Icon(
-                            Icons.info_outline,
-                            color: Colors.white,
-                            size: 22,
-                          ),
-                          SizedBox(width: AppSpacing.sm + 2),
+                          Icon(Icons.info_outline_rounded, color: c.primary),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              'Nearby matching donors will be notified automatically once you submit.',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
+                              dashboardText(
+                                context,
+                                'Nearby matching donors will be notified automatically once you submit.',
+                                'درخواست جمع کرانے پر قریبی موزوں عطیہ دہندگان کو خودکار اطلاع مل جائے گی۔',
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    DashboardPanel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _sectionTitle(
+                            dashboardText(
+                              context,
+                              'Patient Information',
+                              'مریض کی معلومات',
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          CustomTextField(
+                            controller: _patientNameController,
+                            label: dashboardText(
+                              context,
+                              'Patient Name',
+                              'مریض کا نام',
+                            ),
+                            prefixIcon: Icons.person_outline,
+                            inputFormatters: AppInputFormatters.name,
+                            validator: AppValidators.validateName,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          CustomTextField(
+                            controller: _patientAgeController,
+                            label: dashboardText(context, 'Age', 'عمر'),
+                            prefixIcon: Icons.cake_outlined,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: AppInputFormatters.age,
+                            validator: AppValidators.validateAge,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          _genderSelector(),
+                        ],
+                      ),
+                    ),
+
+                    DashboardPanel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _sectionTitle(
+                            dashboardText(
+                              context,
+                              'Blood Requirement',
+                              'خون کی ضرورت',
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            dashboardText(
+                              context,
+                              'Blood Group',
+                              'خون کا گروپ',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: c.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          _bloodGroupSelector(),
+                          const SizedBox(height: AppSpacing.lg),
+                          Text(
+                            dashboardText(
+                              context,
+                              'Urgency Level',
+                              'ضرورت کی شدت',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: c.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          _urgencySelector(),
+                          const SizedBox(height: AppSpacing.md),
+                          CustomTextField(
+                            controller: _unitsRequiredController,
+                            label: dashboardText(
+                              context,
+                              'Units Required',
+                              'مطلوبہ یونٹس',
+                            ),
+                            prefixIcon: Icons.bloodtype_outlined,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: AppInputFormatters.units,
+                            validator: AppValidators.validateUnitsRequired,
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    DashboardPanel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _sectionTitle(
+                            dashboardText(
+                              context,
+                              'Hospital & Schedule',
+                              'ہسپتال اور وقت',
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            dashboardText(
+                              context,
+                              'Select a hospital by name to set the meeting location on the map.',
+                              'نقشے پر مقام متعین کرنے کے لیے ہسپتال منتخب کریں۔',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: c.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          OutlinedButton.icon(
+                            onPressed: _pickHospital,
+                            icon: const Icon(Icons.pin_drop_outlined),
+                            label: Text(
+                              _currentLat == null
+                                  ? dashboardText(
+                                    context,
+                                    'Select hospital on map',
+                                    'نقشے پر ہسپتال منتخب کریں',
+                                  )
+                                  : dashboardText(
+                                    context,
+                                    'Change selected hospital',
+                                    'منتخب ہسپتال تبدیل کریں',
+                                  ),
+                            ),
+                          ),
+                          if (_hospitalSelectionError)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                l.selectHospitalPoint,
+                                style: TextStyle(color: c.error, fontSize: 12.5),
+                              ),
+                            ),
+                          const SizedBox(height: AppSpacing.md),
+                          CustomTextField(
+                            controller: _hospitalNameController,
+                            label: dashboardText(
+                              context,
+                              'Hospital Name',
+                              'ہسپتال کا نام',
+                            ),
+                            prefixIcon: Icons.local_hospital_outlined,
+                            validator: AppValidators.validateHospitalName,
+                            focusNode: _hospitalNameFocusNode,
+                            inputFormatters: AppInputFormatters.hospitalName,
+                            onChanged: (_) => _hospitalId = null,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          CustomTextField(
+                            controller: _hospitalAddressController,
+                            label: dashboardText(
+                              context,
+                              'Hospital Address',
+                              'ہسپتال کا پتہ',
+                            ),
+                            prefixIcon: Icons.location_on_outlined,
+                            validator: (v) => AppValidators.validateAddress(v),
+                            inputFormatters: AppInputFormatters.address,
+                            onChanged: (_) => _hospitalId = null,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          CustomTextField(
+                            controller: _contactNumberController,
+                            label: l.contactNumber,
+                            prefixIcon: Icons.phone_outlined,
+                            keyboardType: TextInputType.phone,
+                            inputFormatters: AppInputFormatters.phone,
+                            validator: AppValidators.validatePhone,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          CustomTextField(
+                            controller: _reasonController,
+                            label: dashboardText(
+                              context,
+                              'Reason / Notes (optional)',
+                              'وجہ / نوٹ (اختیاری)',
+                            ),
+                            prefixIcon: Icons.notes_outlined,
+                            maxLines: 3,
+                            inputFormatters: AppInputFormatters.notes,
+                            validator: AppValidators.validateNotes,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          InkWell(
+                            onTap: _selectDate,
+                            borderRadius: BorderRadius.circular(
+                              AppSpacing.radiusMd,
+                            ),
+                            child: InputDecorator(
+                              decoration: InputDecoration(
+                                labelText: l.requiredByDate,
+                                prefixIcon: const Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 20,
+                                ),
+                              ),
+                              child: Text(
+                                _requiredByDate == null
+                                    ? dashboardText(
+                                      context,
+                                      'Select Date',
+                                      'تاریخ منتخب کریں',
+                                    )
+                                    : DateFormat(
+                                      'dd MMM yyyy',
+                                    ).format(_requiredByDate!),
                               ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.xl),
 
-                    _sectionTitle('Patient Information'),
-                    const SizedBox(height: AppSpacing.sm + 2),
-                    CustomTextField(
-                      controller: _patientNameController,
-                      label: 'Patient Name',
-                      prefixIcon: Icons.person_outline,
-                      inputFormatters: AppInputFormatters.name,
-                      validator: AppValidators.validateName,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    CustomTextField(
-                      controller: _patientAgeController,
-                      label: 'Age',
-                      prefixIcon: Icons.cake_outlined,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: AppInputFormatters.age,
-                      validator: AppValidators.validateAge,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    _genderSelector(),
-
-                    const SizedBox(height: AppSpacing.xl),
-                    const Divider(),
-                    const SizedBox(height: AppSpacing.md),
-
-                    _sectionTitle('Blood Requirement'),
-                    const SizedBox(height: AppSpacing.sm + 2),
-                    Text(
-                      'Blood Group',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
                     const SizedBox(height: AppSpacing.sm),
-                    _bloodGroupSelector(),
-                    const SizedBox(height: AppSpacing.lg),
-                    Text(
-                      'Urgency Level',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _urgencySelector(),
-                    const SizedBox(height: AppSpacing.md),
-                    CustomTextField(
-                      controller: _unitsRequiredController,
-                      label: 'Units Required',
-                      prefixIcon: Icons.bloodtype_outlined,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: AppInputFormatters.units,
-                      validator: AppValidators.validateUnitsRequired,
-                    ),
-
-                    const SizedBox(height: AppSpacing.xl),
-                    const Divider(),
-                    const SizedBox(height: AppSpacing.md),
-
-                    _sectionTitle('Hospital Information'),
-                    const SizedBox(height: AppSpacing.sm + 2),
-                    const Text(
-                      'Select a hospital by name to view its location and area on the map.',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    OutlinedButton.icon(
-                      onPressed: _pickHospital,
-                      icon: const Icon(Icons.pin_drop),
-                      label: Text(
-                        _currentLat == null
-                            ? 'Select hospital on map'
-                            : 'Change selected hospital',
-                      ),
-                    ),
-                    if (_hospitalSelectionError)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          'Select a hospital location before submitting.',
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: AppSpacing.md),
-                    CustomTextField(
-                      controller: _hospitalNameController,
-                      label: 'Hospital Name',
-                      prefixIcon: Icons.local_hospital_outlined,
-                      validator: AppValidators.validateHospitalName,
-                      focusNode: _hospitalNameFocusNode,
-                      inputFormatters: AppInputFormatters.hospitalName,
-                      onChanged: (_) => _hospitalId = null,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    CustomTextField(
-                      controller: _hospitalAddressController,
-                      label: 'Hospital Address',
-                      prefixIcon: Icons.location_on_outlined,
-                      validator: (v) => AppValidators.validateAddress(v),
-                      inputFormatters: AppInputFormatters.address,
-                      onChanged: (_) => _hospitalId = null,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    CustomTextField(
-                      controller: _contactNumberController,
-                      label: 'Contact Number',
-                      prefixIcon: Icons.phone_outlined,
-                      keyboardType: TextInputType.phone,
-                      inputFormatters: AppInputFormatters.phone,
-                      validator: AppValidators.validatePhone,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    CustomTextField(
-                      controller: _reasonController,
-                      label: 'Reason / Notes (optional)',
-                      prefixIcon: Icons.notes_outlined,
-                      maxLines: 3,
-                      inputFormatters: AppInputFormatters.notes,
-                      validator: AppValidators.validateNotes,
-                    ),
-
-                    const SizedBox(height: AppSpacing.lg),
-                    InkWell(
-                      onTap: _selectDate,
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                      child: InputDecorator(
-                        decoration: InputDecoration(
-                          labelText:
-                              AppLocalizations.of(context).requiredByDate,
-                          prefixIcon: Icon(
-                            Icons.calendar_today_outlined,
-                            size: AppSpacing.iconSm + 4,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(
-                              AppSpacing.radiusMd,
-                            ),
-                          ),
-                          filled: true,
-                          fillColor: Theme.of(context).colorScheme.surface,
-                        ),
-                        child: Text(
-                          _requiredByDate == null
-                              ? 'Select Date'
-                              : DateFormat(
-                                'dd MMM yyyy',
-                              ).format(_requiredByDate!),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: AppSpacing.xxl),
-
                     SizedBox(
-                      width: double.infinity,
-                      height: 54,
-                      child: ElevatedButton(
+                      height: 52,
+                      child: FilledButton.icon(
                         onPressed: _isLoading ? null : _submitRequest,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryRed,
-                          foregroundColor: Colors.white,
-                          elevation: AppSpacing.elevationLow,
-                          shadowColor: AppColors.shadowRed,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              AppSpacing.radiusMd,
-                            ),
-                          ),
-                        ),
-                        child:
+                        icon:
                             _isLoading
                                 ? const SizedBox(
-                                  width: 22,
-                                  height: 22,
+                                  width: 20,
+                                  height: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                     color: Colors.white,
                                   ),
                                 )
-                                : Text(
-                                  'Submit Request',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
+                                : const Icon(Icons.send_rounded, size: 18),
+                        label: Text(
+                          dashboardText(
+                            context,
+                            'Submit Request',
+                            'درخواست جمع کریں',
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.lg),
                   ],
                 ),
               ),
@@ -512,14 +546,13 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
 
   Widget _sectionTitle(String text) => Text(
     text,
-    style: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.bold,
-      color: Theme.of(context).colorScheme.onSurface,
-    ),
+    style: Theme.of(
+      context,
+    ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
   );
 
   Widget _genderSelector() {
+    final c = Theme.of(context).colorScheme;
     return Wrap(
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.sm,
@@ -534,16 +567,13 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
                     _selectedGender = g;
                     _dirty = true;
                   }),
-              selectedColor: AppColors.primaryRed.withValues(alpha: 0.15),
+              selectedColor: c.primaryContainer,
               labelStyle: TextStyle(
-                color:
-                    selected
-                        ? AppColors.primaryRed
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                color: selected ? c.onPrimaryContainer : c.onSurfaceVariant,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               ),
               side: BorderSide(
-                color: selected ? AppColors.primaryRed : Colors.grey.shade300,
+                color: selected ? c.primary : c.outlineVariant,
               ),
             );
           }).toList(),
@@ -551,40 +581,41 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
   }
 
   Widget _bloodGroupSelector() {
+    final c = Theme.of(context).colorScheme;
     return Wrap(
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.sm,
       children:
           _bloodGroups.map((bg) {
             final selected = _selectedBloodGroup == bg;
-            return GestureDetector(
+            return InkWell(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
               onTap:
                   () => setState(() {
                     _selectedBloodGroup = bg;
                     _dirty = true;
                   }),
               child: Container(
+                constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm + 2,
+                  vertical: AppSpacing.sm,
                 ),
                 decoration: BoxDecoration(
                   gradient: selected ? AppColors.primaryGradient : null,
-                  color:
-                      selected ? null : Theme.of(context).colorScheme.surface,
+                  color: selected ? null : c.surfaceContainer,
                   borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
                   border: Border.all(
-                    color: selected ? Colors.transparent : Colors.grey.shade300,
+                    color: selected ? Colors.transparent : c.outlineVariant,
                   ),
                 ),
                 child: Text(
                   bg,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    color:
-                        selected
-                            ? Colors.white
-                            : Theme.of(context).colorScheme.onSurface,
-                    fontWeight: FontWeight.bold,
+                    color: selected ? Colors.white : c.onSurface,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -600,14 +631,15 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
       children:
           _urgencyLevels.map((u) {
             final selected = _selectedUrgency == u;
-            return GestureDetector(
+            return InkWell(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
               onTap:
                   () => setState(() {
                     _selectedUrgency = u;
                     _dirty = true;
                   }),
               child: Opacity(
-                opacity: selected ? 1 : 0.55,
+                opacity: selected ? 1.0 : 0.48,
                 child: UrgencyBadge(urgency: u),
               ),
             );

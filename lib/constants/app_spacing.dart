@@ -35,4 +35,9 @@ class AppSpacing {
   static const double elevationLow = 2;
   static const double elevationMedium = 4;
   static const double elevationHigh = 8;
+
+  // ── Accessibility & Layout constraints ────────────────────────────────
+  static const double touchTargetMin = 48;
+  static const double maxAuthWidth = 480;
+  static const double maxContentWidth = 720;
 }

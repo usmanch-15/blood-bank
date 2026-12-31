@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
-import '../../l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../../controllers/reward_controller.dart';
-import '../../models/reward_model.dart';
-import 'reward_catalog_section.dart';
-import '../../constants/app_colors.dart';
-import '../../utils/reward_tiers.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../constants/app_colors.dart';
+import '../../constants/app_spacing.dart';
+import '../../controllers/reward_controller.dart';
+import '../../l10n/app_localizations.dart';
+import '../../models/reward_model.dart';
+import '../../utils/feedback.dart';
+import '../../utils/reward_tiers.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
+import 'reward_catalog_section.dart';
 
 class RewardsScreen extends StatefulWidget {
   const RewardsScreen({super.key});
@@ -29,7 +33,6 @@ class _RewardsScreenState extends State<RewardsScreen> {
     });
   }
 
-  // Tier config: color, icon, label, min points
   static const _tiers = {
     'bronze': _TierConfig(
       label: 'Bronze',
@@ -39,60 +42,44 @@ class _RewardsScreenState extends State<RewardsScreen> {
     'silver': _TierConfig(
       label: 'Silver',
       icon: Icons.military_tech,
-      color: Color(0xFF9E9E9E),
+      color: Color(0xFF94A3B8),
     ),
     'gold': _TierConfig(
       label: 'Gold',
       icon: Icons.military_tech,
-      color: Color(0xFFFFD700),
+      color: Color(0xFFEAB308),
     ),
     'platinum': _TierConfig(
       label: 'Platinum',
       icon: Icons.workspace_premium,
-      color: Color(0xFF00BCD4),
+      color: Color(0xFF06B6D4),
     ),
   };
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
-        title: const Text(
-          'My Rewards',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
-        flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: AppColors.primaryGradient),
-        ),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
+        title: Text(dashboardText(context, 'My Rewards', 'میرے انعامات')),
       ),
       body: Consumer<RewardController>(
         builder: (context, controller, _) {
           if (controller.isLoading) {
-            return const Center(
-              child: CircularProgressIndicator(color: AppColors.primaryRed),
+            return Padding(
+              padding: dashboardInsets(context),
+              child: const PremiumLoading(rows: 3),
             );
           }
 
           final reward = controller.reward;
           if (controller.error != null) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(controller.error!),
-                  TextButton(
-                    onPressed: () {
-                      final uid = FirebaseAuth.instance.currentUser?.uid;
-                      if (uid != null) controller.loadReward(uid);
-                    },
-                    child: Text(AppLocalizations.of(context).retry),
-                  ),
-                ],
-              ),
+            return PremiumErrorState(
+              message: controller.error!,
+              onRetry: () {
+                final uid = FirebaseAuth.instance.currentUser?.uid;
+                if (uid != null) controller.loadReward(uid);
+              },
             );
           }
           final points = controller.totalPoints;
@@ -101,26 +88,17 @@ class _RewardsScreenState extends State<RewardsScreen> {
           final config = _tiers[tier] ?? _tiers['bronze']!;
 
           return RefreshIndicator(
-            color: AppColors.primaryRed,
             onRefresh: () async {
               final uid = FirebaseAuth.instance.currentUser?.uid;
               if (uid != null) await controller.loadReward(uid);
             },
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: dashboardInsets(context),
               children: [
-                // ── Points & Tier Card ──
                 _PointsCard(points: points, tier: tier, config: config),
-                const SizedBox(height: 16),
-
-                // ── Tier Progress ──
+                const SizedBox(height: 12),
                 _TierProgressCard(points: lifetimePoints, config: config),
-                const SizedBox(height: 16),
-
-                // ── How to Earn ──
                 _HowToEarnCard(),
-                const SizedBox(height: 16),
-
                 RewardCatalogSection(
                   points: points,
                   onBalanceChanged: () async {
@@ -128,18 +106,10 @@ class _RewardsScreenState extends State<RewardsScreen> {
                     if (uid != null) await controller.loadReward(uid);
                   },
                 ),
-                const SizedBox(height: 16),
-
-                // ── Certificates ──
+                DashboardHeading(
+                  dashboardText(context, 'My Certificates', 'میری اسناد'),
+                ),
                 if (reward != null && reward.certificates.isNotEmpty) ...[
-                  Text(
-                    'My Certificates',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
                   ...reward.certificates.map(
                     (cert) => _CertificateCard(certificate: cert),
                   ),
@@ -147,29 +117,30 @@ class _RewardsScreenState extends State<RewardsScreen> {
                   _EmptyCertificates(),
                 ],
                 if (controller.hasMore)
-                  TextButton(
-                    onPressed:
-                        controller.loadingMore
-                            ? null
-                            : () async {
-                              try {
-                                await controller.loadMore();
-                              } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        'Could not load older certificates: $e',
-                                      ),
-                                    ),
-                                  );
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: OutlinedButton(
+                      onPressed:
+                          controller.loadingMore
+                              ? null
+                              : () async {
+                                try {
+                                  await controller.loadMore();
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    AppFeedback.error(context, e);
+                                  }
                                 }
-                              }
-                            },
-                    child: Text(
-                      controller.loadingMore
-                          ? 'Loading…'
-                          : 'Load older certificates',
+                              },
+                      child: Text(
+                        controller.loadingMore
+                            ? dashboardText(
+                              context,
+                              'Loading…',
+                              'لوڈ ہو رہا ہے…',
+                            )
+                            : l.loadMore,
+                      ),
                     ),
                   ),
               ],
@@ -181,7 +152,6 @@ class _RewardsScreenState extends State<RewardsScreen> {
   }
 }
 
-// ── Points Card ──────────────────────────────────────────────
 class _PointsCard extends StatelessWidget {
   final int points;
   final String tier;
@@ -198,16 +168,12 @@ class _PointsCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.primaryRed, AppColors.primaryDarkRed],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
+        gradient: AppColors.primaryGradient,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryRed.withValues(alpha: 0.3),
-            blurRadius: 12,
+            color: AppColors.shadowRed,
+            blurRadius: 16,
             offset: const Offset(0, 6),
           ),
         ],
@@ -217,10 +183,10 @@ class _PointsCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Flexible(
+              Flexible(
                 child: Text(
-                  'Total Points',
-                  style: TextStyle(color: Colors.white70, fontSize: 14),
+                  dashboardText(context, 'Total Points', 'کل پوائنٹس'),
+                  style: const TextStyle(color: Colors.white70, fontSize: 14),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -228,21 +194,22 @@ class _PointsCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 4,
+                  vertical: 5,
                 ),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
                 ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(config.icon, color: config.color, size: 16),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 5),
                     Text(
                       config.label,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         fontSize: 13,
                       ),
                     ),
@@ -259,15 +226,16 @@ class _PointsCard extends StatelessWidget {
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 52,
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w800,
                 height: 1,
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
           ),
           const SizedBox(height: 4),
           const Text(
             'pts',
-            style: TextStyle(color: Colors.white60, fontSize: 16),
+            style: TextStyle(color: Colors.white70, fontSize: 15),
           ),
         ],
       ),
@@ -275,7 +243,6 @@ class _PointsCard extends StatelessWidget {
   }
 }
 
-// ── Tier Progress Card ────────────────────────────────────────
 class _TierProgressCard extends StatelessWidget {
   final int points;
   final _TierConfig config;
@@ -284,46 +251,29 @@ class _TierProgressCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
     final tierProgress = TierProgress.forPoints(points);
     final currentTier = tierProgress.tier.value;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return DashboardPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.trending_up,
-                color: AppColors.primaryRed,
-                size: 20,
-              ),
+              Icon(Icons.trending_up_rounded, color: c.primary, size: 20),
               const SizedBox(width: 8),
-              const Text(
-                'Tier Progress',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: AppColors.textPrimary,
+              Expanded(
+                child: Text(
+                  dashboardText(context, 'Tier Progress', 'درجے کی پیشرفت'),
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          // Tier steps row — connecting line + circular badges instead of
-          // bare icons, so it reads as a proper progress stepper.
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children:
@@ -341,21 +291,21 @@ class _TierProgressCard extends StatelessWidget {
                           shape: BoxShape.circle,
                           color:
                               isActive
-                                  ? tc.color.withValues(alpha: 0.15)
-                                  : Colors.grey[100],
+                                  ? tc.color.withValues(alpha: 0.16)
+                                  : c.surfaceContainer,
                           border: Border.all(
                             color:
                                 isCurrent
                                     ? tc.color
                                     : (isActive
-                                        ? tc.color.withValues(alpha: 0.4)
-                                        : Colors.grey[300]!),
+                                        ? tc.color.withValues(alpha: 0.45)
+                                        : c.outlineVariant),
                             width: isCurrent ? 2 : 1,
                           ),
                         ),
                         child: Icon(
                           tc.icon,
-                          color: isActive ? tc.color : Colors.grey[400],
+                          color: isActive ? tc.color : c.onSurfaceVariant,
                           size: 20,
                         ),
                       ),
@@ -363,10 +313,10 @@ class _TierProgressCard extends StatelessWidget {
                       Text(
                         tc.label,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 11.5,
                           fontWeight:
                               isCurrent ? FontWeight.w700 : FontWeight.w500,
-                          color: isActive ? tc.color : Colors.grey[400],
+                          color: isActive ? tc.color : c.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -378,24 +328,33 @@ class _TierProgressCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             child: LinearProgressIndicator(
               value: tierProgress.fraction,
-              minHeight: 10,
-              backgroundColor: Colors.grey[200],
+              minHeight: 9,
+              backgroundColor: c.surfaceContainerHighest,
               valueColor: AlwaysStoppedAnimation<Color>(config.color),
             ),
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              Icon(Icons.flag_rounded, size: 14, color: Colors.grey[500]),
+              Icon(Icons.flag_rounded, size: 15, color: c.onSurfaceVariant),
               const SizedBox(width: 6),
-              Text(
-                tierProgress.nextTier == null
-                    ? 'You have reached the highest tier!'
-                    : '${tierProgress.pointsToNext} more points to ${tierProgress.nextTier!.label}',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary,
+              Expanded(
+                child: Text(
+                  tierProgress.nextTier == null
+                      ? dashboardText(
+                        context,
+                        'You have reached the highest tier!',
+                        'آپ اعلیٰ ترین درجے تک پہنچ چکے ہیں!',
+                      )
+                      : dashboardText(
+                        context,
+                        '${tierProgress.pointsToNext} more points to ${tierProgress.nextTier!.label}',
+                        '${tierProgress.nextTier!.label} کے لیے ${tierProgress.pointsToNext} مزید پوائنٹس',
+                      ),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: c.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
@@ -406,40 +365,33 @@ class _TierProgressCard extends StatelessWidget {
   }
 }
 
-// ── How to Earn Card ──────────────────────────────────────────
 class _HowToEarnCard extends StatelessWidget {
   final _perks = const [
-    _Perk(icon: Icons.bloodtype, label: 'Donate Blood', points: '+50 pts'),
+    _Perk(icon: Icons.bloodtype_outlined, label: 'Donate Blood', points: '+50 pts'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    final c = Theme.of(context).colorScheme;
+    final okTone = AppColors.adaptiveSuccess(context);
+    return DashboardPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.emoji_events, color: AppColors.primaryRed, size: 20),
-              SizedBox(width: 8),
-              Text(
-                'How to Earn Points',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: AppColors.textPrimary,
+              Icon(Icons.emoji_events_outlined, color: c.primary, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  dashboardText(
+                    context,
+                    'How to Earn Points',
+                    'پوائنٹس کیسے حاصل کریں',
+                  ),
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -447,41 +399,42 @@ class _HowToEarnCard extends StatelessWidget {
           const SizedBox(height: 12),
           ..._perks.map(
             (p) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppColors.primaryRed.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(8),
+                      color: c.primaryContainer.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(p.icon, color: AppColors.primaryRed, size: 18),
+                    child: Icon(p.icon, color: c.onPrimaryContainer, size: 18),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      p.label,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textPrimary,
+                      dashboardText(context, p.label, 'خون عطیہ کریں'),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
-                      vertical: 3,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.success.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
+                      color: okTone.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.radiusFull,
+                      ),
                     ),
                     child: Text(
                       p.points,
-                      style: const TextStyle(
-                        color: AppColors.success,
-                        fontWeight: FontWeight.w600,
+                      style: TextStyle(
+                        color: okTone,
+                        fontWeight: FontWeight.w700,
                         fontSize: 12,
                       ),
                     ),
@@ -496,7 +449,6 @@ class _HowToEarnCard extends StatelessWidget {
   }
 }
 
-// ── Certificate Card ──────────────────────────────────────────
 class _CertificateCard extends StatelessWidget {
   final Certificate certificate;
 
@@ -504,36 +456,20 @@ class _CertificateCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.primaryRed.withValues(alpha: 0.15)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    final c = Theme.of(context).colorScheme;
+    return DashboardPanel(
+      borderColor: c.primary.withValues(alpha: 0.25),
       child: Row(
         children: [
           Container(
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppColors.primaryRed, AppColors.primaryDarkRed],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(10),
+              gradient: AppColors.primaryGradient,
+              borderRadius: BorderRadius.circular(12),
             ),
             child: const Icon(
-              Icons.workspace_premium,
+              Icons.workspace_premium_rounded,
               color: Colors.white,
               size: 26,
             ),
@@ -545,39 +481,40 @@ class _CertificateCard extends StatelessWidget {
               children: [
                 Text(
                   certificate.title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   certificate.description,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   _formatDate(certificate.issuedDate),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textLight,
-                  ),
+                  textDirection: TextDirection.ltr,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: c.onSurfaceVariant),
                 ),
               ],
             ),
           ),
           if (certificate.imageUrl == null)
             IconButton(
-              tooltip: 'Generate certificate',
+              tooltip: dashboardText(
+                context,
+                'Generate certificate',
+                'سند تیار کریں',
+              ),
               icon:
                   context.watch<RewardController>().generating(certificate.id)
                       ? const SizedBox(
-                        width: 22,
-                        height: 22,
+                        width: 20,
+                        height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                       : const Icon(Icons.description_outlined),
@@ -589,26 +526,16 @@ class _CertificateCard extends StatelessWidget {
                           await context
                               .read<RewardController>()
                               .generateCertificate(certificate.id);
-                        } catch (_) {
+                        } catch (e) {
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Unable to create the certificate. Please try again.',
-                                ),
-                              ),
-                            );
+                            AppFeedback.error(context, e);
                           }
                         }
                       },
             ),
           if (certificate.imageUrl != null)
             IconButton(
-              icon: const Icon(
-                Icons.download,
-                color: AppColors.primaryRed,
-                size: 22,
-              ),
+              icon: Icon(Icons.download_rounded, color: c.primary, size: 22),
               onPressed: () async {
                 final url = Uri.parse(certificate.imageUrl!);
                 if (!await launchUrl(
@@ -617,14 +544,24 @@ class _CertificateCard extends StatelessWidget {
                 )) {
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Could not open certificate.'),
+                      SnackBar(
+                        content: Text(
+                          dashboardText(
+                            context,
+                            'Could not open certificate.',
+                            'سند کھولی نہیں جا سکی۔',
+                          ),
+                        ),
                       ),
                     );
                   }
                 }
               },
-              tooltip: 'Download Certificate',
+              tooltip: dashboardText(
+                context,
+                'Download Certificate',
+                'سند ڈاؤن لوڈ کریں',
+              ),
             ),
         ],
       ),
@@ -636,60 +573,58 @@ class _CertificateCard extends StatelessWidget {
   }
 }
 
-// ── Empty Certificates ─────────────────────────────────────────
 class _EmptyCertificates extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: AppColors.primaryRed.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
+    final c = Theme.of(context).colorScheme;
+    return DashboardPanel(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Column(
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: c.primaryContainer.withValues(alpha: 0.55),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.card_membership_outlined,
+                size: 30,
+                color: c.primary,
+              ),
             ),
-            child: Icon(
-              Icons.card_membership,
-              size: 34,
-              color: AppColors.primaryRed.withValues(alpha: 0.6),
+            const SizedBox(height: 12),
+            Text(
+              dashboardText(
+                context,
+                'No certificates yet',
+                'ابھی کوئی سند موجود نہیں',
+              ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'No certificates yet',
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 15,
-              color: AppColors.textSecondary,
+            const SizedBox(height: 4),
+            Text(
+              dashboardText(
+                context,
+                'Donate blood to earn your first certificate!',
+                'اپنی پہلی سند حاصل کرنے کے لیے خون عطیہ کریں!',
+              ),
+              textAlign: TextAlign.center,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
             ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Donate blood to earn your first certificate!',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppColors.textLight),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-// ── Helper structs ─────────────────────────────────────────────
 class _TierConfig {
   final String label;
   final IconData icon;
@@ -708,8 +643,6 @@ class _Perk {
   const _Perk({required this.icon, required this.label, required this.points});
 }
 
-// Allow _PointsCard / _TierProgressCard to access _tiers map
-// (moved to top-level for cleanliness in real project)
 class _RewardsScreen {
   static const _tiers = _RewardsScreenState._tiers;
 }

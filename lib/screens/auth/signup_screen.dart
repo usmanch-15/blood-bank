@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../constants/app_spacing.dart'; // ✅ light-touch polish
+import '../../constants/app_colors.dart';
 import '../../constants/app_constants.dart';
+import '../../constants/app_spacing.dart';
+import '../../l10n/app_localizations.dart';
 import '../../services/auth_service.dart';
+import '../../utils/feedback.dart';
 import '../../utils/input_formatters.dart';
 import '../../utils/validators.dart';
-import '../../l10n/app_localizations.dart';
+import '../../widgets/dashboard_components.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -20,7 +23,7 @@ class _SignUpScreenState extends State<SignUpScreen>
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
-  final _cnicController = TextEditingController(); // ✅ NEW
+  final _cnicController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   final _authService = AuthService();
@@ -41,19 +44,19 @@ class _SignUpScreenState extends State<SignUpScreen>
     super.initState();
     _fadeCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 500),
     );
     _slideCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 450),
     );
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
     _slideAnim = Tween<Offset>(
-      begin: const Offset(0, 0.06),
+      begin: const Offset(0, 0.05),
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _slideCtrl, curve: Curves.easeOutCubic));
     _fadeCtrl.forward();
-    Future.delayed(const Duration(milliseconds: 100), () {
+    Future.delayed(const Duration(milliseconds: 80), () {
       if (mounted) _slideCtrl.forward();
     });
   }
@@ -63,7 +66,7 @@ class _SignUpScreenState extends State<SignUpScreen>
     _nameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
-    _cnicController.dispose(); // ✅ NEW
+    _cnicController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     _fadeCtrl.dispose();
@@ -84,26 +87,27 @@ class _SignUpScreenState extends State<SignUpScreen>
         role: _selectedRole,
         phoneNumber: _phoneController.text.trim(),
         bloodGroup: _selectedBloodGroup,
-        cnic: _cnicController.text.trim(), // ✅ NEW
+        cnic: _cnicController.text.trim(),
       );
       if (mounted) _showSuccessDialog();
     } catch (e) {
       if (mounted) {
+        final c = Theme.of(context).colorScheme;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.error_outline, color: Colors.white, size: 18),
+                Icon(Icons.error_outline_rounded, color: c.onError, size: 18),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    e.toString().replaceFirst('Exception: ', ''),
-                    style: const TextStyle(fontSize: 13),
+                    AppFeedback.message(e),
+                    style: TextStyle(fontSize: 13.5, color: c.onError),
                   ),
                 ),
               ],
             ),
-            backgroundColor: const Color(0xFFC62828),
+            backgroundColor: c.error,
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.all(AppSpacing.lg),
             shape: RoundedRectangleBorder(
@@ -121,526 +125,423 @@ class _SignUpScreenState extends State<SignUpScreen>
     showDialog(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black87,
-      builder:
-          (ctx) => Dialog(
-            backgroundColor: const Color(0xFF1A1A1A),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 78,
-                    height: 78,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: const Color(0xFFFFB300).withValues(alpha: 0.1),
-                      border: Border.all(
-                        color: const Color(0xFFFFB300).withValues(alpha: 0.3),
-                        width: 2,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.check_circle_outline_rounded,
-                      size: 38,
-                      color: Color(0xFFFFB300),
+      builder: (ctx) {
+        final c = Theme.of(ctx).colorScheme;
+        final l = AppLocalizations.of(ctx);
+        final okColor = AppColors.adaptiveSuccess(ctx);
+        return Dialog(
+          backgroundColor: c.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+            side: BorderSide(color: c.outlineVariant.withValues(alpha: 0.65)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.xxl + 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: okColor.withValues(alpha: 0.14),
+                  ),
+                  child: Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 38,
+                    color: okColor,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  l.registrationSuccessful,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  l.accountReady,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                    color: c.onSurfaceVariant,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: FilledButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      Navigator.of(context).pop();
+                    },
+                    child: Text(
+                      dashboardText(ctx, 'Go to Login', 'لاگ ان پر جائیں'),
                     ),
                   ),
-                  const SizedBox(height: 22),
-                  Text(
-                    AppLocalizations.of(context).registrationSuccessful,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    AppLocalizations.of(context).accountReady,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFF9E9E9E),
-                      height: 1.6,
-                    ),
-                  ),
-                  const SizedBox(height: 26),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        Navigator.of(context).pop();
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFB71C1C),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: const Text(
-                        'Go to Login',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-      ),
-    );
-
+    final c = Theme.of(context).colorScheme;
+    final l = AppLocalizations.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFF0D0D0D),
-      body: Stack(
-        children: [
-          // Background glow blobs
-          Positioned(
-            top: -60,
-            left: -60,
-            child: _glowBlob(220, const Color(0xFFB71C1C), 0.25),
-          ),
-          Positioned(
-            bottom: 0,
-            right: -80,
-            child: _glowBlob(200, const Color(0xFF7B0000), 0.18),
-          ),
+      appBar: AppBar(
+        title: Text(dashboardText(context, 'Create Account', 'اکاؤنٹ بنائیں')),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: AutofillGroup(
+              child: FadeTransition(
+                opacity: _fadeAnim,
+                child: SlideTransition(
+                  position: _slideAnim,
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                    child: Form(
+                      key: _formKey,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              _buildMiniLogo(),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      dashboardText(
+                                        context,
+                                        'Join Blood Connect',
+                                        'بلڈ کنیکٹ میں شامل ہوں',
+                                      ),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .headlineSmall,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      dashboardText(
+                                        context,
+                                        'Save lives across Pakistan with verified donor matching.',
+                                        'پاکستان بھر میں تصدیق شدہ عطیہ نیٹ ورک کا حصہ بنیں۔',
+                                      ),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: c.onSurfaceVariant),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
 
-          // Content
-          SafeArea(
-            child: FadeTransition(
-              opacity: _fadeAnim,
-              child: Column(
-                children: [
-                  // ── Top bar ──────────────────────────────────────
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                    child: Row(
-                      children: [
-                        _backButton(),
-                        const Spacer(),
-                        // Step indicator dots
-                        Row(
-                          children: [
-                            _dot(true),
-                            const SizedBox(width: 5),
-                            _dot(false),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.symmetric(
-                        horizontal:
-                            MediaQuery.sizeOf(context).width > 560
-                                ? (MediaQuery.sizeOf(context).width - 504) / 2
-                                : 24,
-                      ),
-                      child: SlideTransition(
-                        position: _slideAnim,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const SizedBox(height: 24),
-
-                            // Header
-                            Row(
+                          DashboardPanel(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                _buildMiniLogo(),
-                                const SizedBox(width: 16),
-                                const Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Create Account',
-                                        style: TextStyle(
-                                          fontSize: 26,
-                                          fontWeight: FontWeight.w800,
-                                          color: Colors.white,
-                                          letterSpacing: -0.5,
-                                        ),
-                                      ),
-                                      SizedBox(height: 4),
-                                      Text(
-                                        'Join the lifesaving community',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: Color(0xFFBFC6CC),
-                                        ),
-                                      ),
-                                    ],
+                                _sectionLabel(
+                                  context,
+                                  dashboardText(
+                                    context,
+                                    'Personal details',
+                                    'ذاتی تفصیلات',
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                _buildField(
+                                  controller: _nameController,
+                                  label: dashboardText(
+                                    context,
+                                    'Full Name',
+                                    'پورا نام',
+                                  ),
+                                  hint: 'Muhammad Ali',
+                                  icon: Icons.person_outline,
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const [AutofillHints.name],
+                                  inputFormatters: AppInputFormatters.name,
+                                  validator: AppValidators.validateName,
+                                ),
+                                const SizedBox(height: 16),
+                                _buildField(
+                                  controller: _emailController,
+                                  label: dashboardText(
+                                    context,
+                                    'Email Address',
+                                    'ای میل پتہ',
+                                  ),
+                                  hint: l.emailHint,
+                                  icon: Icons.email_outlined,
+                                  keyboardType: TextInputType.emailAddress,
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const [AutofillHints.email],
+                                  inputFormatters: AppInputFormatters.email,
+                                  validator: AppValidators.validateEmail,
+                                ),
+                                const SizedBox(height: 16),
+                                _buildField(
+                                  controller: _phoneController,
+                                  label: dashboardText(
+                                    context,
+                                    'Phone Number',
+                                    'فون نمبر',
+                                  ),
+                                  hint: '03XX-XXXXXXX',
+                                  icon: Icons.phone_outlined,
+                                  keyboardType: TextInputType.phone,
+                                  inputFormatters: AppInputFormatters.phone,
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const [
+                                    AutofillHints.telephoneNumber,
+                                  ],
+                                  validator: AppValidators.validatePhone,
+                                ),
+                                const SizedBox(height: 16),
+                                _buildField(
+                                  controller: _cnicController,
+                                  label: dashboardText(
+                                    context,
+                                    'CNIC (National ID)',
+                                    'شناختی کارڈ نمبر',
+                                  ),
+                                  hint: '12345-1234567-1',
+                                  icon: Icons.badge_outlined,
+                                  keyboardType: TextInputType.number,
+                                  textInputAction: TextInputAction.next,
+                                  inputFormatters: AppInputFormatters.cnic,
+                                  validator: AppValidators.validateCnic,
+                                  helperText: dashboardText(
+                                    context,
+                                    'Used only for identity verification — kept private.',
+                                    'صرف شناخت کی تصدیق کے لیے — مکمل طور پر نجی رکھا جاتا ہے۔',
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 32),
+                          ),
 
-                            // Form
-                            Form(
-                              key: _formKey,
-                              autovalidateMode:
-                                  AutovalidateMode.onUserInteraction,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  // Full Name
-                                  _buildLabel('Full Name'),
-                                  const SizedBox(height: 8),
-                                  _buildField(
-                                    controller: _nameController,
-                                    hint: 'Muhammad Ali',
-                                    icon: Icons.person_outline,
-                                    textInputAction: TextInputAction.next,
-                                    autofillHints: const [AutofillHints.name],
-                                    inputFormatters: AppInputFormatters.name,
-                                    validator: AppValidators.validateName,
+                          DashboardPanel(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _sectionLabel(
+                                  context,
+                                  dashboardText(
+                                    context,
+                                    'Role & Blood profile',
+                                    'کردار اور خون کا گروپ',
                                   ),
-                                  const SizedBox(height: 18),
-
-                                  // Email
-                                  _buildLabel('Email Address'),
-                                  const SizedBox(height: 8),
-                                  _buildField(
-                                    controller: _emailController,
-                                    hint: 'your@email.com',
-                                    icon: Icons.email_outlined,
-                                    keyboardType: TextInputType.emailAddress,
-                                    textInputAction: TextInputAction.next,
-                                    autofillHints: const [AutofillHints.email],
-                                    inputFormatters: AppInputFormatters.email,
-                                    validator: AppValidators.validateEmail,
-                                  ),
-                                  const SizedBox(height: 18),
-
-                                  // Phone
-                                  _buildLabel('Phone Number'),
-                                  const SizedBox(height: 8),
-                                  _buildField(
-                                    controller: _phoneController,
-                                    hint: '03XX-XXXXXXX',
-                                    icon: Icons.phone_outlined,
-                                    keyboardType: TextInputType.phone,
-                                    inputFormatters: AppInputFormatters.phone,
-                                    textInputAction: TextInputAction.next,
-                                    autofillHints: const [
-                                      AutofillHints.telephoneNumber,
-                                    ],
-                                    validator: AppValidators.validatePhone,
-                                  ),
-                                  const SizedBox(height: 18),
-
-                                  // ✅ NEW — CNIC (National ID)
-                                  _buildLabel('CNIC (National ID)'),
-                                  const SizedBox(height: 8),
-                                  _buildField(
-                                    controller: _cnicController,
-                                    hint: '12345-1234567-1',
-                                    icon: Icons.badge_outlined,
-                                    keyboardType: TextInputType.number,
-                                    textInputAction: TextInputAction.next,
-                                    inputFormatters: AppInputFormatters.cnic,
-                                    validator: AppValidators.validateCnic,
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Padding(
-                                    padding: const EdgeInsets.only(left: 4),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.lock_outline,
-                                          size: 13,
-                                          color: Colors.grey[600],
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          'Used only to verify identity — kept private.',
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: Colors.grey[600],
-                                          ),
-                                        ),
-                                      ],
+                                ),
+                                const SizedBox(height: 12),
+                                DropdownButtonFormField<String>(
+                                  initialValue: _selectedRole,
+                                  decoration: InputDecoration(
+                                    labelText: l.accountType,
+                                    prefixIcon: const Icon(
+                                      Icons.manage_accounts_outlined,
                                     ),
                                   ),
-                                  const SizedBox(height: 18),
-
-                                  // Blood Group
-                                  _buildLabel(
-                                    AppLocalizations.of(context).accountType,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  DropdownButtonFormField<String>(
-                                    initialValue: _selectedRole,
-                                    items: [
-                                      DropdownMenuItem(
-                                        value: 'donor',
-                                        child: Text(
-                                          AppLocalizations.of(context).donor,
-                                        ),
-                                      ),
-                                      DropdownMenuItem(
-                                        value: 'receiver',
-                                        child: Text(
-                                          AppLocalizations.of(context).receiver,
-                                        ),
-                                      ),
-                                    ],
-                                    onChanged:
-                                        _isLoading
-                                            ? null
-                                            : (v) => setState(
-                                              () =>
-                                                  _selectedRole = v ?? 'donor',
-                                            ),
-                                  ),
-                                  const SizedBox(height: 18),
-                                  _buildLabel('Blood Group'),
-                                  const SizedBox(height: 8),
-                                  _buildDropdown(),
-                                  const SizedBox(height: 18),
-
-                                  // Password
-                                  _buildLabel('Password'),
-                                  const SizedBox(height: 8),
-                                  _buildField(
-                                    controller: _passwordController,
-                                    hint:
-                                        '10+ characters, uppercase, lowercase, number and symbol',
-                                    icon: Icons.lock_outline,
-                                    obscureText: _obscurePassword,
-                                    textInputAction: TextInputAction.next,
-                                    autofillHints: const [
-                                      AutofillHints.newPassword,
-                                    ],
-                                    suffix: GestureDetector(
-                                      onTap:
-                                          () => setState(
-                                            () =>
-                                                _obscurePassword =
-                                                    !_obscurePassword,
-                                          ),
-                                      child: Icon(
-                                        _obscurePassword
-                                            ? Icons.visibility_off_outlined
-                                            : Icons.visibility_outlined,
-                                        color: const Color(0xFFBFC6CC),
-                                        size: 20,
-                                      ),
+                                  items: [
+                                    DropdownMenuItem(
+                                      value: 'donor',
+                                      child: Text(l.donor),
                                     ),
-                                    validator: AppValidators.validatePassword,
-                                  ),
-                                  const SizedBox(height: 18),
-
-                                  // Confirm Password
-                                  _buildLabel('Confirm Password'),
-                                  const SizedBox(height: 8),
-                                  _buildField(
-                                    controller: _confirmPasswordController,
-                                    hint: 'Re-enter password',
-                                    icon: Icons.lock_outline,
-                                    obscureText: _obscureConfirmPassword,
-                                    textInputAction: TextInputAction.done,
-                                    autofillHints: const [
-                                      AutofillHints.newPassword,
-                                    ],
-                                    suffix: GestureDetector(
-                                      onTap:
-                                          () => setState(
-                                            () =>
-                                                _obscureConfirmPassword =
-                                                    !_obscureConfirmPassword,
-                                          ),
-                                      child: Icon(
-                                        _obscureConfirmPassword
-                                            ? Icons.visibility_off_outlined
-                                            : Icons.visibility_outlined,
-                                        color: const Color(0xFFBFC6CC),
-                                        size: 20,
-                                      ),
+                                    DropdownMenuItem(
+                                      value: 'receiver',
+                                      child: Text(l.receiver),
                                     ),
-                                    validator:
-                                        (v) =>
-                                            AppValidators.validateConfirmPassword(
-                                              v,
-                                              _passwordController.text,
-                                            ),
-                                  ),
-                                  const SizedBox(height: 28),
-
-                                  // Info strip
-                                  const SizedBox(height: 24),
-
-                                  // Submit button
-                                  _buildSignUpButton(),
-                                  const SizedBox(height: 24),
-
-                                  // Already have account
-                                  // Centered on wide screens; on very narrow
-                                  // phones "Sign In" wraps to the next line
-                                  // instead of overflowing the row.
-                                  Wrap(
-                                    alignment: WrapAlignment.center,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      const Text(
-                                        'Already have an account? ',
-                                        style: TextStyle(
-                                          color: Color(0xFFBFC6CC),
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                      GestureDetector(
-                                        onTap:
-                                            () => Navigator.of(context).pop(),
-                                        child: const Text(
-                                          'Sign In',
-                                          style: TextStyle(
-                                            color: Color(0xFFEF5350),
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w700,
+                                  ],
+                                  onChanged:
+                                      _isLoading
+                                          ? null
+                                          : (v) => setState(
+                                            () => _selectedRole = v ?? 'donor',
                                           ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 40),
-                                ],
-                              ),
+                                ),
+                                const SizedBox(height: 16),
+                                _buildDropdown(),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+
+                          DashboardPanel(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _sectionLabel(
+                                  context,
+                                  dashboardText(context, 'Security', 'سیکیورٹی'),
+                                ),
+                                const SizedBox(height: 12),
+                                _buildField(
+                                  controller: _passwordController,
+                                  label: l.password,
+                                  hint:
+                                      '10+ chars, upper, lower, number & symbol',
+                                  icon: Icons.lock_outline,
+                                  obscureText: _obscurePassword,
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const [
+                                    AutofillHints.newPassword,
+                                  ],
+                                  suffix: IconButton(
+                                    tooltip:
+                                        _obscurePassword
+                                            ? l.showPassword
+                                            : l.hidePassword,
+                                    onPressed:
+                                        () => setState(
+                                          () =>
+                                              _obscurePassword =
+                                                  !_obscurePassword,
+                                        ),
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                    ),
+                                  ),
+                                  validator: AppValidators.validatePassword,
+                                ),
+                                const SizedBox(height: 16),
+                                _buildField(
+                                  controller: _confirmPasswordController,
+                                  label: dashboardText(
+                                    context,
+                                    'Confirm Password',
+                                    'پاس ورڈ کی تصدیق کریں',
+                                  ),
+                                  hint: dashboardText(
+                                    context,
+                                    'Re-enter password',
+                                    'پاس ورڈ دوبارہ درج کریں',
+                                  ),
+                                  icon: Icons.lock_outline,
+                                  obscureText: _obscureConfirmPassword,
+                                  textInputAction: TextInputAction.done,
+                                  autofillHints: const [
+                                    AutofillHints.newPassword,
+                                  ],
+                                  suffix: IconButton(
+                                    tooltip:
+                                        _obscureConfirmPassword
+                                            ? l.showPassword
+                                            : l.hidePassword,
+                                    onPressed:
+                                        () => setState(
+                                          () =>
+                                              _obscureConfirmPassword =
+                                                  !_obscureConfirmPassword,
+                                        ),
+                                    icon: Icon(
+                                      _obscureConfirmPassword
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                    ),
+                                  ),
+                                  validator:
+                                      (v) =>
+                                          AppValidators.validateConfirmPassword(
+                                            v,
+                                            _passwordController.text,
+                                          ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          const SizedBox(height: 8),
+                          _buildSignUpButton(),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                dashboardText(
+                                  context,
+                                  'Already have an account? ',
+                                  'پہلے سے اکاؤنٹ موجود ہے؟ ',
+                                ),
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(color: c.onSurfaceVariant),
+                              ),
+                              TextButton(
+                                onPressed: () => Navigator.of(context).pop(),
+                                child: Text(
+                                  dashboardText(context, 'Sign In', 'سائن ان'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _glowBlob(double size, Color color, double opacity) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [color.withValues(alpha: opacity), Colors.transparent],
         ),
-      ),
-    );
-  }
-
-  Widget _backButton() {
-    return GestureDetector(
-      onTap: () => Navigator.of(context).pop(),
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: const Color(0xFF1C1C1C),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFF2A2A2A)),
-        ),
-        child: const Icon(
-          Icons.arrow_back_ios_rounded,
-          color: Colors.white70,
-          size: 16,
-        ),
-      ),
-    );
-  }
-
-  Widget _dot(bool active) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      width: active ? 20 : 8,
-      height: 8,
-      decoration: BoxDecoration(
-        color: active ? const Color(0xFFB71C1C) : const Color(0xFF2A2A2A),
-        borderRadius: BorderRadius.circular(4),
       ),
     );
   }
 
   Widget _buildMiniLogo() {
     return Container(
-      width: 52,
-      height: 52,
+      width: 48,
+      height: 48,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFD32F2F), Color(0xFF7B0000)],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFB71C1C).withValues(alpha: 0.45),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        gradient: AppColors.primaryGradient,
       ),
-      child: const Icon(Icons.bloodtype_rounded, color: Colors.white, size: 26),
+      child: const Icon(Icons.bloodtype_rounded, color: Colors.white, size: 24),
     );
   }
 
-  Widget _buildLabel(String text) {
+  Widget _sectionLabel(BuildContext context, String text) {
+    final c = Theme.of(context).colorScheme;
     return Text(
       text,
-      style: const TextStyle(
-        color: Color(0xFFBDBDBD),
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.5,
+      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+        color: c.primary,
+        fontWeight: FontWeight.w700,
       ),
     );
   }
 
   Widget _buildField({
     required TextEditingController controller,
+    required String label,
     required String hint,
     required IconData icon,
     bool obscureText = false,
     Widget? suffix,
     TextInputType? keyboardType,
+    String? helperText,
     String? Function(String?)? validator,
-    List<TextInputFormatter>? inputFormatters, // ✅ NEW
-    TextInputAction? textInputAction, // ✅ NEW
-    Iterable<String>? autofillHints, // ✅ NEW
+    List<TextInputFormatter>? inputFormatters,
+    TextInputAction? textInputAction,
+    Iterable<String>? autofillHints,
   }) {
     return TextFormField(
       controller: controller,
@@ -650,49 +551,14 @@ class _SignUpScreenState extends State<SignUpScreen>
       inputFormatters: inputFormatters,
       textInputAction: textInputAction,
       autofillHints: autofillHints,
-      style: const TextStyle(color: Colors.white, fontSize: 15),
+      style: Theme.of(context).textTheme.bodyLarge,
       decoration: InputDecoration(
+        labelText: label,
         hintText: hint,
-        hintStyle: const TextStyle(color: Color(0xFFBFC6CC), fontSize: 15),
-        filled: true,
-        fillColor: const Color(0xFF1C1C1C),
-        prefixIcon: Icon(icon, color: const Color(0xFFBFC6CC), size: 20),
-        suffixIcon:
-            suffix != null
-                ? Padding(
-                  padding: const EdgeInsets.only(right: 14),
-                  child: suffix,
-                )
-                : null,
-        suffixIconConstraints: const BoxConstraints(
-          minWidth: 48,
-          minHeight: 48,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFB71C1C), width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFEF5350)),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFEF5350), width: 1.5),
-        ),
-        errorStyle: const TextStyle(color: Color(0xFFEF5350), fontSize: 12),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 18,
-        ),
+        helperText: helperText,
+        helperMaxLines: 2,
+        prefixIcon: Icon(icon),
+        suffixIcon: suffix,
       ),
     );
   }
@@ -700,129 +566,58 @@ class _SignUpScreenState extends State<SignUpScreen>
   Widget _buildDropdown() {
     return DropdownButtonFormField<String>(
       initialValue: _selectedBloodGroup,
-      dropdownColor: const Color(0xFF1E1E1E),
-      style: const TextStyle(color: Colors.white, fontSize: 15),
-      icon: const Icon(
-        Icons.keyboard_arrow_down_rounded,
-        color: Color(0xFFBFC6CC),
-      ),
       decoration: InputDecoration(
-        hintText: 'Select blood group',
-        hintStyle: const TextStyle(color: Color(0xFFBFC6CC), fontSize: 15),
-        filled: true,
-        fillColor: const Color(0xFF1C1C1C),
-        prefixIcon: const Icon(
-          Icons.bloodtype_outlined,
-          color: Color(0xFFBFC6CC),
-          size: 20,
+        labelText: dashboardText(context, 'Blood Group', 'خون کا گروپ'),
+        hintText: dashboardText(
+          context,
+          'Select blood group',
+          'خون کا گروپ منتخب کریں',
         ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFB71C1C), width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFEF5350)),
-        ),
-        errorStyle: const TextStyle(color: Color(0xFFEF5350), fontSize: 12),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 18,
-        ),
+        prefixIcon: const Icon(Icons.bloodtype_outlined),
       ),
       items:
           AppConstants.bloodGroups
               .map(
                 (group) => DropdownMenuItem(
                   value: group,
-                  child: Text(
-                    group,
-                    style: const TextStyle(color: Colors.white),
-                  ),
+                  child: Text(group, textDirection: TextDirection.ltr),
                 ),
               )
               .toList(),
-      onChanged: (value) => setState(() => _selectedBloodGroup = value),
-      validator: (v) => (v == null || v.isEmpty) ? 'Select blood group' : null,
+      onChanged:
+          _isLoading
+              ? null
+              : (value) => setState(() => _selectedBloodGroup = value),
+      validator:
+          (v) =>
+              (v == null || v.isEmpty)
+                  ? dashboardText(
+                    context,
+                    'Select blood group',
+                    'خون کا گروپ منتخب کریں',
+                  )
+                  : null,
     );
   }
 
   Widget _buildSignUpButton() {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 54),
-      child: ElevatedButton(
+    return SizedBox(
+      height: 52,
+      child: FilledButton.icon(
         onPressed: _isLoading ? null : _handleSignUp,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          disabledBackgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          elevation: 0,
-          padding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-        child: Ink(
-          decoration: BoxDecoration(
-            gradient:
-                _isLoading
-                    ? const LinearGradient(
-                      colors: [Color(0xFF5D0000), Color(0xFF4A0000)],
-                    )
-                    : const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFFD32F2F), Color(0xFF8B0000)],
-                    ),
-            borderRadius: BorderRadius.circular(14),
-            boxShadow:
-                _isLoading
-                    ? []
-                    : [
-                      BoxShadow(
-                        color: const Color(0xFFB71C1C).withValues(alpha: 0.5),
-                        blurRadius: 20,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-          ),
-          child: Container(
-            alignment: Alignment.center,
-            child:
-                _isLoading
-                    ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        color: Colors.white54,
-                        strokeWidth: 2,
-                      ),
-                    )
-                    : const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.favorite, color: Colors.white70, size: 18),
-                        SizedBox(width: 10),
-                        Text(
-                          'Create Account',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                      ],
-                    ),
-          ),
+        icon:
+            _isLoading
+                ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    color: Colors.white,
+                    strokeWidth: 2,
+                  ),
+                )
+                : const Icon(Icons.favorite_rounded, size: 18),
+        label: Text(
+          dashboardText(context, 'Create Account', 'اکاؤنٹ بنائیں'),
         ),
       ),
     );

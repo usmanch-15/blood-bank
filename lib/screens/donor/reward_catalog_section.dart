@@ -4,6 +4,9 @@ import 'package:intl/intl.dart';
 
 import '../../models/reward_item_model.dart';
 import '../../services/rewards_service.dart';
+import '../../utils/feedback.dart';
+import '../../widgets/dashboard_components.dart';
+import '../../widgets/premium_states.dart';
 
 class RewardCatalogSection extends StatefulWidget {
   const RewardCatalogSection({
@@ -31,16 +34,24 @@ class _RewardCatalogSectionState extends State<RewardCatalogSection> {
       context: context,
       builder:
           (context) => AlertDialog(
-            title: const Text('Redeem reward?'),
-            content: Text('Use ${item.costPoints} points for "${item.title}"?'),
+            title: Text(
+              dashboardText(context, 'Redeem reward?', 'انعام حاصل کریں؟'),
+            ),
+            content: Text(
+              dashboardText(
+                context,
+                'Use ${item.costPoints} points for "${item.title}"?',
+                '"${item.title}" کے لیے ${item.costPoints} پوائنٹس استعمال کریں؟',
+              ),
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
+                child: Text(dashboardText(context, 'Cancel', 'منسوخ')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Redeem'),
+                child: Text(dashboardText(context, 'Redeem', 'حاصل کریں')),
               ),
             ],
           ),
@@ -51,126 +62,224 @@ class _RewardCatalogSectionState extends State<RewardCatalogSection> {
       await _service.redeem(item.id);
       await widget.onBalanceChanged();
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Reward redeemed.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            dashboardText(
+              context,
+              'Reward redeemed.',
+              'انعام کامیابی سے حاصل کر لیا گیا۔',
+            ),
+          ),
+        ),
+      );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not redeem reward: $error')),
-      );
+      AppFeedback.error(context, error);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        'Available rewards',
-        style: Theme.of(
-          context,
-        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 8),
-      StreamBuilder<List<RewardItem>>(
-        stream: _catalog,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return _messageCard('Could not load rewards: ${snapshot.error}');
-          }
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final items = snapshot.data ?? const <RewardItem>[];
-          if (items.isEmpty) {
-            return _messageCard('No rewards are available yet.');
-          }
-          final isUrdu = Localizations.localeOf(context).languageCode == 'ur';
-          return Column(
-            children: [
-              for (final item in items)
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.card_giftcard),
-                    title: Text(item.titleFor(urdu: isUrdu)),
-                    subtitle: Text(
-                      '${item.description.isEmpty ? '' : '${item.description}\n'}'
-                      '${item.costPoints} points'
-                      '${item.stock == null ? '' : ' · ${item.stock} left'}',
-                    ),
-                    isThreeLine: item.description.isNotEmpty,
-                    trailing: FilledButton(
-                      onPressed:
-                          item.blocker(widget.points) == null
-                              ? () => _redeem(item)
-                              : null,
-                      child: Text(
-                        item.blocker(widget.points) == null
-                            ? 'Redeem'
-                            : item.blocker(widget.points)!,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-      if (_redemptions != null) ...[
-        const SizedBox(height: 16),
-        Text(
-          'My redemptions',
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DashboardHeading(
+          dashboardText(context, 'Available rewards', 'دستیاب انعامات'),
         ),
-        const SizedBox(height: 8),
-        StreamBuilder<List<Redemption>>(
-          stream: _redemptions,
+        StreamBuilder<List<RewardItem>>(
+          stream: _catalog,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return _messageCard(
-                'Could not load redemption history: ${snapshot.error}',
+              return DashboardErrorPanel(
+                message: AppFeedback.message(snapshot.error!),
               );
             }
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
+              return const PremiumLoading(rows: 1);
             }
-            final redemptions = snapshot.data ?? const <Redemption>[];
-            if (redemptions.isEmpty) {
-              return _messageCard('You have not redeemed a reward yet.');
+            final items = snapshot.data ?? const <RewardItem>[];
+            if (items.isEmpty) {
+              return _messageCard(
+                dashboardText(
+                  context,
+                  'No rewards are available yet.',
+                  'ابھی کوئی انعام دستیاب نہیں۔',
+                ),
+              );
             }
+            final isUrdu = Localizations.localeOf(context).languageCode == 'ur';
             return Column(
               children: [
-                for (final redemption in redemptions)
-                  Card(
-                    child: ListTile(
-                      leading: Icon(_statusIcon(redemption.status)),
-                      title: Text(redemption.title),
-                      subtitle: Text(
-                        '${redemption.costPoints} points · ${redemption.status}'
-                        '${redemption.createdAt == null ? '' : ' · ${DateFormat.yMMMd().format(redemption.createdAt!)}'}'
-                        '${redemption.adminNote.isEmpty ? '' : '\n${redemption.adminNote}'}',
-                      ),
-                      isThreeLine: redemption.adminNote.isNotEmpty,
+                for (final item in items)
+                  DashboardPanel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: c.primaryContainer,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.card_giftcard_rounded,
+                                color: c.onPrimaryContainer,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.titleFor(urdu: isUrdu),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                  if (item.description.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      item.description,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: c.onSurfaceVariant),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${item.costPoints} pts'
+                                    '${item.stock == null ? '' : ' · ${item.stock} left'}',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.labelMedium?.copyWith(
+                                      color: c.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed:
+                                item.blocker(widget.points) == null
+                                    ? () => _redeem(item)
+                                    : null,
+                            child: Text(
+                              item.blocker(widget.points) ??
+                                  dashboardText(
+                                    context,
+                                    'Redeem',
+                                    'حاصل کریں',
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
               ],
             );
           },
         ),
+        if (_redemptions != null) ...[
+          DashboardHeading(
+            dashboardText(context, 'My redemptions', 'میرے حاصل کردہ انعامات'),
+          ),
+          StreamBuilder<List<Redemption>>(
+            stream: _redemptions,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return DashboardErrorPanel(
+                  message: AppFeedback.message(snapshot.error!),
+                );
+              }
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const PremiumLoading(rows: 1);
+              }
+              final redemptions = snapshot.data ?? const <Redemption>[];
+              if (redemptions.isEmpty) {
+                return _messageCard(
+                  dashboardText(
+                    context,
+                    'You have not redeemed a reward yet.',
+                    'آپ نے ابھی تک کوئی انعام حاصل نہیں کیا۔',
+                  ),
+                );
+              }
+              return Column(
+                children: [
+                  for (final redemption in redemptions)
+                    DashboardPanel(
+                      child: Row(
+                        children: [
+                          Icon(_statusIcon(redemption.status), color: c.primary),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  redemption.title,
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${redemption.costPoints} pts · ${redemption.status}'
+                                  '${redemption.createdAt == null ? '' : ' · ${DateFormat.yMMMd().format(redemption.createdAt!)}'}',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(color: c.onSurfaceVariant),
+                                ),
+                                if (redemption.adminNote.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    redemption.adminNote,
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 
-  Widget _messageCard(String message) => Card(
-    child: Padding(padding: const EdgeInsets.all(16), child: Text(message)),
+  Widget _messageCard(String message) => DashboardPanel(
+    child: Text(
+      message,
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
   );
 
   IconData _statusIcon(String status) => switch (status) {
-    'fulfilled' => Icons.check_circle_outline,
+    'fulfilled' => Icons.check_circle_outline_rounded,
     'cancelled' => Icons.cancel_outlined,
-    _ => Icons.hourglass_top,
+    _ => Icons.hourglass_top_rounded,
   };
 }

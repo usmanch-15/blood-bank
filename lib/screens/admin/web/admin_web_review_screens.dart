@@ -1,4 +1,6 @@
 import '../../../utils/feedback.dart';
+import '../../../widgets/premium_states.dart';
+import 'widgets/admin_console_ui.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -164,86 +166,107 @@ class _AdminEmergencyReviewScreenState
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              _a(context, 'Emergency review', 'ہنگامی جائزہ'),
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-          ),
-          ToggleButtons(
-            isSelected: [_reviewed == false, _reviewed],
-            onPressed: (i) {
-              setState(() => _reviewed = i == 1);
-              _load(reset: true);
-            },
-            children: [
-              Text(_a(context, 'Pending', 'زیر التوا')),
-              Text(_a(context, 'Reviewed', 'جائزہ شدہ')),
-            ],
-          ),
-        ],
-      ),
-      if (_error != null)
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _a(
-                  context,
-                  'Unable to load records.',
-                  'ریکارڈ لوڈ نہیں ہو سکے۔',
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AdminPageHeader(
+          eyebrow: 'Safety Review',
+          title: _a(context, 'Emergency review', 'ہنگامی جائزہ'),
+          actions: [
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text(_a(context, 'Pending', 'زیر التوا')),
                 ),
-              ),
-            ),
-            TextButton(
-              onPressed: () => _load(reset: true),
-              child: Text(_a(context, 'Retry', 'دوبارہ کوشش')),
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text(_a(context, 'Reviewed', 'جائزہ شدہ')),
+                ),
+              ],
+              selected: {_reviewed},
+              onSelectionChanged: (s) {
+                setState(() => _reviewed = s.first);
+                _load(reset: true);
+              },
             ),
           ],
         ),
-      Expanded(
-        child:
-            _items.isEmpty && _loading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.builder(
-                  itemCount: _items.length,
-                  itemBuilder: (c, i) {
-                    final d = _items[i], v = d.data();
-                    return Card(
-                      child: ListTile(
-                        title: Text(
-                          '${v['bloodGroup'] ?? ''} • ${v['urgency'] ?? ''}',
-                        ),
-                        subtitle: Text(
-                          '${v['hospitalName'] ?? ''}\n${v['reason'] ?? ''}\nReviewer: ${v['reviewerId'] ?? '—'}  ${v['reviewedAt'] ?? ''}\n${v['reviewNote'] ?? ''}',
-                        ),
-                        isThreeLine: true,
-                        trailing:
-                            !_reviewed
-                                ? FilledButton(
-                                  onPressed: () => _decide(d),
-                                  child: Text(_a(c, 'Review', 'جائزہ')),
-                                )
-                                : null,
-                      ),
-                    );
-                  },
-                ),
-      ),
-      if (!_done)
-        TextButton(
-          onPressed: _loading ? null : () => _load(),
-          child: Text(
-            _loading
-                ? _a(context, 'Loading…', 'لوڈ ہو رہا ہے…')
-                : _a(context, 'Load more', 'مزید لوڈ کریں'),
+        const SizedBox(height: 16),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: PremiumErrorState(
+              message: _error!,
+              onRetry: () => _load(reset: true),
+            ),
           ),
+        Expanded(
+          child:
+              _items.isEmpty && _loading
+                  ? const PremiumLoading(rows: 4)
+                  : _items.isEmpty
+                  ? PremiumEmptyState(
+                    icon: Icons.fact_check_outlined,
+                    title: _a(
+                      context,
+                      'No emergency review items.',
+                      'جائزے کے لیے کوئی ہنگامی درخواست نہیں۔',
+                    ),
+                  )
+                  : ListView.separated(
+                    itemCount: _items.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (c, i) {
+                      final d = _items[i], v = d.data();
+                      return AdminPanelCard(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 10,
+                          ),
+                          title: Text(
+                            '${v['bloodGroup'] ?? ''} • ${v['urgency'] ?? ''}',
+                            style: Theme.of(c).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${v['hospitalName'] ?? ''}\n${v['reason'] ?? ''}\nReviewer: ${v['reviewerId'] ?? '—'}  ${v['reviewedAt'] ?? ''}\n${v['reviewNote'] ?? ''}',
+                          ),
+                          isThreeLine: true,
+                          trailing:
+                              !_reviewed
+                                  ? FilledButton(
+                                    onPressed: () => _decide(d),
+                                    child: Text(_a(c, 'Review', 'جائزہ')),
+                                  )
+                                  : AdminStatusPill(
+                                    status:
+                                        (v['reviewStatus'] ?? 'reviewed')
+                                            .toString(),
+                                  ),
+                        ),
+                      );
+                    },
+                  ),
         ),
-    ],
+        if (!_done)
+          Center(
+            child: TextButton(
+              onPressed: _loading ? null : () => _load(),
+              child: Text(
+                _loading
+                    ? _a(context, 'Loading…', 'لوڈ ہو رہا ہے…')
+                    : _a(context, 'Load more', 'مزید لوڈ کریں'),
+              ),
+            ),
+          ),
+      ],
+    ),
   );
 }
 
@@ -463,47 +486,79 @@ class _AdminVerificationReviewScreenState
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              _a(context, 'Verification review', 'تصدیق کا جائزہ'),
-              style: Theme.of(context).textTheme.titleLarge,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AdminPageHeader(
+          eyebrow: 'Verification',
+          title: _a(context, 'Verification review', 'تصدیق کا جائزہ'),
+          actions: [
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text(_a(context, 'Pending', 'زیر التوا')),
+                ),
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text(_a(context, 'Reviewed', 'جائزہ شدہ')),
+                ),
+              ],
+              selected: {_reviewed},
+              onSelectionChanged: (s) {
+                setState(() => _reviewed = s.first);
+                _load(reset: true);
+              },
             ),
-          ),
-          ToggleButtons(
-            isSelected: [!_reviewed, _reviewed],
-            onPressed: (i) {
-              setState(() => _reviewed = i == 1);
-              _load(reset: true);
-            },
-            children: [
-              Text(_a(context, 'Pending', 'زیر التوا')),
-              Text(_a(context, 'Reviewed', 'جائزہ شدہ')),
-            ],
-          ),
-        ],
-      ),
+          ],
+        ),
+        const SizedBox(height: 16),
       if (_error != null)
-        TextButton(
-          onPressed: () => _load(reset: true),
-          child: Text(_a(context, 'Retry', 'دوبارہ کوشش')),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: PremiumErrorState(
+            message: _error!,
+            onRetry: () => _load(reset: true),
+          ),
         ),
       Expanded(
         child:
             _items.isEmpty && _loading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.builder(
+                ? const PremiumLoading(rows: 4)
+                : _items.isEmpty
+                ? PremiumEmptyState(
+                  icon: Icons.verified_user_outlined,
+                  title: _a(
+                    context,
+                    'No verification requests found.',
+                    'تصدیق کی کوئی درخواست نہیں ملی۔',
+                  ),
+                )
+                : ListView.separated(
                   itemCount: _items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (c, i) {
                     final d = _items[i], v = d.data();
-                    return Card(
+                    return AdminPanelCard(
+                      padding: EdgeInsets.zero,
                       child: ListTile(
-                        title: Text(d.id),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 10,
+                        ),
+                        title: Text(
+                          d.id,
+                          style: Theme.of(c).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         subtitle: Text(
                           '${v['submittedAt'] ?? ''}\n${v['reviewerId'] ?? '—'} ${v['reviewedAt'] ?? ''}\n${v['reviewNote'] ?? ''}',
+                        ),
+                        trailing: AdminStatusPill(
+                          status: (v['status'] ?? 'pending').toString(),
                         ),
                         onTap: () => _open(d),
                       ),
@@ -512,10 +567,17 @@ class _AdminVerificationReviewScreenState
                 ),
       ),
       if (!_done)
-        TextButton(
-          onPressed: _loading ? null : () => _load(),
-          child: Text(_a(context, 'Load more', 'مزید لوڈ کریں')),
+        Center(
+          child: TextButton(
+            onPressed: _loading ? null : () => _load(),
+            child: Text(
+              _loading
+                  ? _a(context, 'Loading…', 'لوڈ ہو رہا ہے…')
+                  : _a(context, 'Load more', 'مزید لوڈ کریں'),
+            ),
+          ),
         ),
     ],
+  ),
   );
 }

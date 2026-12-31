@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../constants/app_colors.dart';
+import '../../constants/app_spacing.dart';
 import '../../controllers/auth_controller.dart';
 import '../../widgets/dashboard_components.dart';
 import '../../widgets/paged_records.dart';
@@ -23,16 +25,44 @@ class ReceiverDashboardScreen extends StatefulWidget {
 
 class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
   int _refresh = 0;
+
   Future<void> _open(Widget page) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
     if (mounted) setState(() => _refresh++);
   }
 
+  Future<Map<String, int?>> _loadCounts(String? uid) async {
+    if (uid == null) return const {'active': null, 'fulfilled': null};
+    try {
+      final db = FirebaseFirestore.instance.collection('blood_requests');
+      final active =
+          await db
+              .where('requesterId', isEqualTo: uid)
+              .where(
+                'status',
+                whereIn: ['pending', 'accepted', 'partially_fulfilled'],
+              )
+              .count()
+              .get();
+      final fulfilled =
+          await db
+              .where('requesterId', isEqualTo: uid)
+              .where('status', isEqualTo: 'fulfilled')
+              .count()
+              .get();
+      return {'active': active.count, 'fulfilled': fulfilled.count};
+    } catch (_) {
+      return const {'active': null, 'fulfilled': null};
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final name = context.watch<AuthController>().currentUser?.name ?? '';
+    final name = (context.watch<AuthController>().currentUser?.name ?? '').trim();
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final c = Theme.of(context).colorScheme;
+    final okTone = AppColors.adaptiveSuccess(context);
+
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -92,50 +122,77 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
           child: ListView(
             padding: dashboardInsets(context),
             children: [
+              // 1. Emergency blood request primary hero action
               DashboardPanel(
-                tint: c.primaryContainer.withValues(alpha: .35),
+                borderColor: c.primary.withValues(alpha: 0.25),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.favorite_outline_rounded, color: c.primary),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            dashboardText(
-                              context,
-                              'HERE TO HELP',
-                              'مدد کے لیے حاضر',
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: c.primaryContainer,
+                            borderRadius: BorderRadius.circular(
+                              AppSpacing.radiusFull,
                             ),
-                            style: TextStyle(
-                              color: c.primary,
-                              fontSize: 11,
-                              letterSpacing: 1.2,
-                              fontWeight: FontWeight.w800,
-                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.favorite_rounded,
+                                size: 14,
+                                color: c.onPrimaryContainer,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                dashboardText(
+                                  context,
+                                  'HERE TO HELP',
+                                  'مدد کے لیے حاضر',
+                                ),
+                                style: TextStyle(
+                                  color: c.onPrimaryContainer,
+                                  fontSize: 11,
+                                  letterSpacing: 1.0,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      dashboardText(context, 'Hello, $name', 'سلام، $name'),
+                      dashboardText(
+                        context,
+                        name.isEmpty ? 'Hello' : 'Hello, $name',
+                        name.isEmpty ? 'سلام' : 'سلام، $name',
+                      ),
                       style: Theme.of(context).textTheme.headlineSmall
                           ?.copyWith(fontWeight: FontWeight.w800),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Text(
                       dashboardText(
                         context,
-                        'Connect with donors. Keep every request in one place.',
-                        'عطیہ دہندگان سے رابطہ کریں اور اپنی درخواستیں ایک جگہ دیکھیں۔',
+                        'Connect with compatible donors and track responses in real time.',
+                        'موزوں عطیہ دہندگان سے رابطہ کریں اور درخواستوں کی صورتحال دیکھیں۔',
                       ),
-                      style: TextStyle(color: c.onSurfaceVariant),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: c.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 18),
                     SizedBox(
                       width: double.infinity,
+                      height: 50,
                       child: FilledButton.icon(
                         onPressed: () => _open(const BloodRequestFormScreen()),
                         icon: const Icon(Icons.add_rounded),
@@ -151,14 +208,84 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
                   ],
                 ),
               ),
+
+              // 2. Request progress summary strip
+              FutureBuilder<Map<String, int?>>(
+                key: ValueKey('counts_$_refresh'),
+                future: _loadCounts(uid),
+                builder: (context, snap) {
+                  final active = snap.data?['active'];
+                  final fulfilled = snap.data?['fulfilled'];
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 460;
+                      final width =
+                          wide
+                              ? (constraints.maxWidth - 12) / 2
+                              : constraints.maxWidth;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                        child: Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [
+                            SizedBox(
+                              width: width,
+                              child: MetricStatCard(
+                                label: dashboardText(
+                                  context,
+                                  'Active requests',
+                                  'فعال درخواستیں',
+                                ),
+                                value: active == null ? '—' : '$active',
+                                icon: Icons.pending_actions_rounded,
+                                onTap: () => _open(const RequestListScreen()),
+                              ),
+                            ),
+                            SizedBox(
+                              width: width,
+                              child: MetricStatCard(
+                                label: dashboardText(
+                                  context,
+                                  'Fulfilled',
+                                  'مکمل درخواستیں',
+                                ),
+                                value: fulfilled == null ? '—' : '$fulfilled',
+                                icon: Icons.check_circle_outline_rounded,
+                                accent: okTone,
+                                onTap: () => _open(const RequestListScreen()),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+
+              // 3. Urgent SOS panel
               DashboardPanel(
-                tint: c.errorContainer.withValues(alpha: .25),
+                tint: c.errorContainer.withValues(alpha: .28),
+                borderColor: c.error.withValues(alpha: 0.35),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.emergency_outlined, color: c.error),
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: c.errorContainer,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.emergency_outlined,
+                            color: c.onErrorContainer,
+                            size: 20,
+                          ),
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
@@ -173,26 +300,29 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Text(
                       dashboardText(
                         context,
                         'Send an SOS to nearby donors and follow their responses.',
                         'قریبی عطیہ دہندگان کو فوری اطلاع بھیجیں اور جوابات دیکھیں۔',
                       ),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: c.onSurfaceVariant,
+                      ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     Wrap(
                       spacing: 10,
                       runSpacing: 8,
                       children: [
-                        FilledButton.tonalIcon(
+                        FilledButton.icon(
                           style: FilledButton.styleFrom(
-                            backgroundColor: c.errorContainer,
-                            foregroundColor: c.onErrorContainer,
+                            backgroundColor: c.error,
+                            foregroundColor: c.onError,
                           ),
                           onPressed: () => _open(const SosEmergencyScreen()),
-                          icon: const Icon(Icons.sos),
+                          icon: const Icon(Icons.sos_rounded),
                           label: Text(
                             dashboardText(
                               context,
@@ -217,6 +347,8 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
                   ],
                 ),
               ),
+
+              // 4. Nearby donor discovery action
               DashboardAction(
                 title: dashboardText(
                   context,
@@ -231,6 +363,8 @@ class _ReceiverDashboardScreenState extends State<ReceiverDashboardScreen> {
                 icon: Icons.travel_explore_rounded,
                 onTap: () => _open(const NearbyDonorsMapScreen()),
               ),
+
+              // 5. Recent requests & active status
               DashboardHeading(
                 dashboardText(context, 'Your requests', 'آپ کی درخواستیں'),
                 action: dashboardText(context, 'View all', 'سب دیکھیں'),

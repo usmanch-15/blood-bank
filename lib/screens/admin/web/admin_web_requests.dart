@@ -1,5 +1,9 @@
+import '../../../constants/app_colors.dart';
 import '../../../services/workflow_service.dart';
+import '../../../utils/feedback.dart';
+import '../../../widgets/premium_states.dart';
 import '../../requests/request_tracking_screen.dart';
+import 'widgets/admin_console_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -148,7 +152,7 @@ class AdminEmergencyRequests extends StatelessWidget {
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return Center(
-          child: Text('Unable to load SOS requests: ${snapshot.error}'),
+          child: Text(AppFeedback.message(snapshot.error!)),
         );
       }
       if (!snapshot.hasData) {
@@ -163,10 +167,10 @@ class AdminEmergencyRequests extends StatelessWidget {
           return ListTile(
             leading: const Icon(Icons.emergency, color: Colors.red),
             title: Text(
-              '${data['bloodGroup']} â€¢ ${data['urgency'] ?? 'critical'}',
+              '${data['bloodGroup']} • ${data['urgency'] ?? 'critical'}',
             ),
             subtitle: Text(
-              '${data['receiverId']} â€¢ ${data['status'] ?? 'Queued'}',
+              '${data['receiverId']} • ${data['status'] ?? 'Queued'}',
             ),
             trailing: Text(data['isResolved'] == true ? 'Resolved' : 'Open'),
             onTap:
@@ -208,18 +212,29 @@ class _AdminWebRequestsState extends State<AdminWebRequests>
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6FA),
       body: Column(
         children: [
-          // â”€â”€ Tab Bar â”€â”€
           Container(
-            color: Colors.white,
+            decoration: BoxDecoration(
+              color:
+                  Theme.of(context).brightness == Brightness.light
+                      ? c.surface
+                      : c.surfaceContainerLow,
+              border: Border(
+                bottom: BorderSide(
+                  color: c.outlineVariant.withValues(alpha: 0.75),
+                ),
+              ),
+            ),
             child: TabBar(
               controller: _tabController,
-              labelColor: Colors.red.shade700,
-              unselectedLabelColor: Colors.grey,
-              indicatorColor: Colors.red.shade700,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelColor: c.primary,
+              unselectedLabelColor: c.onSurfaceVariant,
+              indicatorColor: c.primary,
               indicatorWeight: 3,
               tabs: const [
                 Tab(
@@ -272,7 +287,7 @@ class _PendingUsersTab extends StatelessWidget {
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('âœ… User approved successfully!'),
+        content: Text('User approved successfully.'),
         backgroundColor: Colors.green,
         behavior: SnackBarBehavior.floating,
       ),
@@ -285,22 +300,21 @@ class _PendingUsersTab extends StatelessWidget {
       context: context,
       builder:
           (ctx) => AlertDialog(
-            title: const Text('Reject User?'),
+            title: const Text('Reject user?'),
             content: const Text(
-              'Kya aap is user ko reject karna chahte hain? Yeh wapas login nahi kar sakega.',
+              'Are you sure you want to reject this user? They will no longer be able to sign in.',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: const Text('Cancel'),
               ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text(
-                  'Reject',
-                  style: TextStyle(color: Colors.white),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error,
                 ),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Reject'),
               ),
             ],
           ),
@@ -316,7 +330,7 @@ class _PendingUsersTab extends StatelessWidget {
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('âŒ User rejected.'),
+          content: Text('User rejected.'),
           backgroundColor: Colors.red,
           behavior: SnackBarBehavior.floating,
         ),
@@ -335,189 +349,167 @@ class _PendingUsersTab extends StatelessWidget {
               .snapshots(),
       builder: (context, snap) {
         if (snap.hasError) {
-          return Center(child: Text('Unable to load records: ${snap.error}'));
+          return PremiumErrorState(
+            message: AppFeedback.message(snap.error!),
+            onRetry: () {},
+          );
         }
         if (snap.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: PremiumLoading(rows: 4),
+          );
         }
 
         final docs = snap.data?.docs ?? [];
 
         if (docs.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.check_circle_outline,
-                  size: 64,
-                  color: Colors.green.shade300,
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Koi pending request nahi!',
-                  style: TextStyle(fontSize: 18, color: Colors.grey),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Sab users approve ya reject ho chuke hain.',
-                  style: TextStyle(color: Colors.grey),
-                ),
-              ],
-            ),
+          return const PremiumEmptyState(
+            icon: Icons.check_circle_outline,
+            title: 'No pending approval requests. All users have been reviewed.',
           );
         }
 
-        return ListView.builder(
+        return ListView.separated(
           padding: const EdgeInsets.all(24),
           itemCount: docs.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
           itemBuilder: (context, index) {
             final d = docs[index].data() as Map<String, dynamic>;
             final uid = docs[index].id;
+            final c = Theme.of(context).colorScheme;
+            final t = Theme.of(context).textTheme;
+            final success = AppColors.adaptiveSuccess(context);
+            final error = AppColors.adaptiveError(context);
 
-            return Card(
-              margin: const EdgeInsets.only(bottom: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              elevation: 2,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    // â”€â”€ Avatar â”€â”€
-                    CircleAvatar(
-                      radius: 28,
-                      backgroundColor: Colors.orange.shade50,
-                      child: Text(
-                        (d['name']?.toString().isNotEmpty == true
-                                ? d['name'][0]
-                                : 'U')
-                            .toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.orange.shade700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-
-                    // â”€â”€ User Info â”€â”€
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            d['name'] ?? 'Unknown',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
+            return AdminPanelCard(
+              padding: const EdgeInsets.all(18),
+              child: LayoutBuilder(
+                builder:
+                    (context, constraints) => Wrap(
+                      spacing: 16,
+                      runSpacing: 14,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: 220,
+                            maxWidth:
+                                constraints.maxWidth > 620
+                                    ? constraints.maxWidth - 320
+                                    : constraints.maxWidth,
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            d['email'] ?? '',
-                            style: const TextStyle(
-                              color: Colors.grey,
-                              fontSize: 13,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
+                          child: Row(
                             children: [
-                              if (d['bloodGroup'] != null) ...[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
+                              CircleAvatar(
+                                radius: 24,
+                                backgroundColor: c.primaryContainer,
+                                child: Text(
+                                  (d['name']?.toString().isNotEmpty == true
+                                          ? d['name'][0]
+                                          : 'U')
+                                      .toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    color: c.onPrimaryContainer,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.red.shade50,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    d['bloodGroup'],
-                                    style: TextStyle(
-                                      color: Colors.red.shade700,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      d['name'] ?? 'Unknown',
+                                      style: t.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                                  ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      d['email'] ?? '',
+                                      style: t.bodySmall?.copyWith(
+                                        color: c.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        if (d['bloodGroup'] != null)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: c.primaryContainer,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              d['bloodGroup'],
+                                              textDirection: TextDirection.ltr,
+                                              style: t.labelSmall?.copyWith(
+                                                color: c.onPrimaryContainer,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                        if (d['contactNumber'] != null &&
+                                            d['contactNumber']
+                                                .toString()
+                                                .isNotEmpty)
+                                          Text(
+                                            d['contactNumber'],
+                                            style: t.labelSmall?.copyWith(
+                                              color: c.onSurfaceVariant,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 8),
-                              ],
-                              // âœ… FIX: blood_requests docs never had a
-                              // 'phoneNumber' field â€” the form saves it as
-                              // 'contactNumber' (see blood_request_form_screen.dart
-                              // and BloodRequestModel). This was always
-                              // silently showing nothing.
-                              if (d['contactNumber'] != null &&
-                                  d['contactNumber'].toString().isNotEmpty)
-                                Text(
-                                  d['contactNumber'],
-                                  style: const TextStyle(
-                                    color: Colors.grey,
-                                    fontSize: 12,
-                                  ),
-                                ),
+                              ),
                             ],
                           ),
-                        ],
-                      ),
-                    ),
-
-                    // â”€â”€ Status Badge â”€â”€
-                    Container(
-                      margin: const EdgeInsets.only(right: 16),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.orange.shade50,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.orange.shade200),
-                      ),
-                      child: Text(
-                        'Pending',
-                        style: TextStyle(
-                          color: Colors.orange.shade700,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
                         ),
-                      ),
-                    ),
-
-                    // â”€â”€ Action Buttons â”€â”€
-                    ElevatedButton.icon(
-                      onPressed: () => _approveUser(uid, context),
-                      icon: const Icon(Icons.check, size: 16),
-                      label: const Text('Approve'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green.shade600,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const AdminStatusPill(status: 'pending'),
+                            FilledButton.icon(
+                              onPressed: () => _approveUser(uid, context),
+                              icon: const Icon(Icons.check, size: 16),
+                              label: const Text('Approve'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: success,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => _rejectUser(uid, context),
+                              icon: const Icon(Icons.close, size: 16),
+                              label: const Text('Reject'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: error,
+                                side: BorderSide(
+                                  color: error.withValues(alpha: 0.45),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => _rejectUser(uid, context),
-                      icon: const Icon(Icons.close, size: 16),
-                      label: const Text('Reject'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red.shade700,
-                        side: BorderSide(color: Colors.red.shade300),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
             );
           },
@@ -543,85 +535,70 @@ class _BloodRequestsTab extends StatelessWidget {
               .snapshots(),
       builder: (context, snap) {
         if (snap.hasError) {
-          return Center(child: Text('Unable to load requests: ${snap.error}'));
+          return PremiumErrorState(
+            message: AppFeedback.message(snap.error!),
+            onRetry: () {},
+          );
         }
         if (snap.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: PremiumLoading(rows: 4),
+          );
         }
 
         final docs = snap.data?.docs ?? [];
 
         if (docs.isEmpty) {
-          return const Center(
-            child: Text(
-              'Koi blood request nahi abhi tak.',
-              style: TextStyle(color: Colors.grey, fontSize: 16),
-            ),
+          return const PremiumEmptyState(
+            icon: Icons.bloodtype_outlined,
+            title: 'No blood requests yet.',
           );
         }
 
-        return ListView.builder(
+        return ListView.separated(
           padding: const EdgeInsets.all(24),
           itemCount: docs.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
           itemBuilder: (context, index) {
             final d = docs[index].data() as Map<String, dynamic>;
-            final status = d['status'] ?? 'pending';
+            final status = (d['status'] ?? 'pending').toString();
+            final c = Theme.of(context).colorScheme;
+            final t = Theme.of(context).textTheme;
 
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+            return AdminPanelCard(
+              padding: EdgeInsets.zero,
               child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 8,
+                ),
                 leading: CircleAvatar(
-                  backgroundColor: Colors.red.shade50,
+                  backgroundColor: c.primaryContainer,
                   child: Text(
                     d['bloodGroup'] ?? '?',
+                    textDirection: TextDirection.ltr,
                     style: TextStyle(
-                      color: Colors.red.shade700,
-                      fontWeight: FontWeight.bold,
+                      color: c.onPrimaryContainer,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
                 title: Text(
                   d['patientName'] ?? 'Unknown',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
-                subtitle: Text(d['hospitalName'] ?? ''),
+                subtitle: Text(
+                  d['hospitalName'] ?? '',
+                  style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                ),
                 onTap:
                     () => showAdminRequestDetails(
                       context,
                       docs[index].reference,
                       d,
                     ),
-                trailing: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color:
-                        status == 'pending'
-                            ? Colors.orange.shade50
-                            : status == 'fulfilled'
-                            ? Colors.green.shade50
-                            : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    status,
-                    style: TextStyle(
-                      color:
-                          status == 'pending'
-                              ? Colors.orange.shade700
-                              : status == 'fulfilled'
-                              ? Colors.green.shade700
-                              : Colors.grey,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+                trailing: AdminStatusPill(status: status),
               ),
             );
           },
@@ -732,12 +709,16 @@ class AdminEmergencyReviewQueue extends StatelessWidget {
             .snapshots(),
     builder: (context, snap) {
       if (snap.hasError) {
-        return Center(
-          child: Text('Unable to load emergency reviews: ${snap.error}'),
+        return PremiumErrorState(
+          message: AppFeedback.message(snap.error!),
+          onRetry: () {},
         );
       }
       if (!snap.hasData) {
-        return const Center(child: CircularProgressIndicator());
+        return const Padding(
+          padding: EdgeInsets.all(24),
+          child: PremiumLoading(rows: 4),
+        );
       }
       final docs =
           snap.data!.docs
@@ -750,12 +731,15 @@ class AdminEmergencyReviewQueue extends StatelessWidget {
               )
               .toList();
       if (docs.isEmpty) {
-        return const Center(
-          child: Text('No emergency requests awaiting review.'),
+        return const PremiumEmptyState(
+          icon: Icons.fact_check_outlined,
+          title: 'No emergency requests awaiting review.',
         );
       }
-      return ListView.builder(
+      return ListView.separated(
+        padding: const EdgeInsets.all(24),
         itemCount: docs.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, i) {
           final d = docs[i], v = d.data();
           final created = (v['createdAt'] as Timestamp?)?.toDate();
@@ -763,11 +747,22 @@ class AdminEmergencyReviewQueue extends StatelessWidget {
               created == null
                   ? ''
                   : 'Waiting ${(DateTime.now().difference(created).inMinutes)} min';
-          return Card(
+          return AdminPanelCard(
+            padding: EdgeInsets.zero,
             child: ListTile(
-              leading: const Icon(Icons.warning_amber, color: Colors.red),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 10,
+              ),
+              leading: Icon(
+                Icons.warning_amber_rounded,
+                color: AppColors.adaptiveError(context),
+              ),
               title: Text(
-                '${v['bloodGroup'] ?? ''} - ${v['urgency'] ?? ''} - ${v['quantity'] ?? 0} units',
+                '${v['bloodGroup'] ?? ''} · ${AdminStatusPill.formatLabel('${v['urgency'] ?? ''}')} · ${v['quantity'] ?? 0} units',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
                 '${v['hospitalName'] ?? 'Hospital unavailable'}\n${v['reason'] ?? ''}\n$waiting',
@@ -883,26 +878,41 @@ class AdminVerificationReviewQueue extends StatelessWidget {
             .snapshots(),
     builder: (context, snap) {
       if (snap.hasError) {
-        return Center(
-          child: Text('Unable to load verification reviews: ${snap.error}'),
+        return PremiumErrorState(
+          message: AppFeedback.message(snap.error!),
+          onRetry: () {},
         );
       }
       if (!snap.hasData) {
-        return const Center(child: CircularProgressIndicator());
+        return const Padding(
+          padding: EdgeInsets.all(24),
+          child: PremiumLoading(rows: 4),
+        );
       }
       final docs = snap.data!.docs;
       if (docs.isEmpty) {
-        return const Center(
-          child: Text('No pending verification submissions.'),
+        return const PremiumEmptyState(
+          icon: Icons.verified_user_outlined,
+          title: 'No pending verification submissions.',
         );
       }
-      return ListView.builder(
+      return ListView.separated(
+        padding: const EdgeInsets.all(24),
         itemCount: docs.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, i) {
           final d = docs[i], v = d.data();
-          return Card(
+          return AdminPanelCard(
+            padding: EdgeInsets.zero,
             child: ListTile(
-              leading: const Icon(Icons.verified_user),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 10,
+              ),
+              leading: Icon(
+                Icons.verified_user_outlined,
+                color: AppColors.adaptiveInfo(context),
+              ),
               title: Text(d.id),
               subtitle: Text(
                 'Submitted: ${v['submittedAt'] ?? ''}\n${v['evidencePath'] ?? ''}',

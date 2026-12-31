@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import '../../../models/hospital_model.dart';
 import '../../../models/notification_model.dart' show BloodDriveModel;
 import '../../../services/hospital_service.dart';
+import '../../../utils/feedback.dart';
+import '../../../widgets/premium_states.dart';
+import 'widgets/admin_console_ui.dart';
 
 class AdminWebHospitals extends StatefulWidget {
   const AdminWebHospitals({super.key});
@@ -53,7 +56,7 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
       );
       if (mounted) _message('Hospital saved.');
     } catch (error) {
-      if (mounted) _message('Could not save hospital: $error', error: true);
+      if (mounted) _message(AppFeedback.message(error), error: true);
     }
   }
 
@@ -66,7 +69,7 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
       );
     } catch (error) {
       if (mounted) {
-        _message('Could not update verification: $error', error: true);
+        _message(AppFeedback.message(error), error: true);
       }
     }
   }
@@ -76,7 +79,7 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
     try {
       await _service.manageHospital('delete', hospitalId: id);
     } catch (error) {
-      if (mounted) _message('Could not delete hospital: $error', error: true);
+      if (mounted) _message(AppFeedback.message(error), error: true);
     }
   }
 
@@ -130,7 +133,7 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
         );
       } catch (error) {
         if (mounted) {
-          _message('Could not accept suggestion: $error', error: true);
+          _message(AppFeedback.message(error), error: true);
         }
       }
       return;
@@ -145,7 +148,7 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
       );
     } catch (error) {
       if (mounted) {
-        _message('Could not dismiss suggestion: $error', error: true);
+        _message(AppFeedback.message(error), error: true);
       }
     }
   }
@@ -162,7 +165,7 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
       if (mounted) _message('Blood drive created.');
     } catch (error) {
       if (mounted) {
-        _message('Could not create blood drive: $error', error: true);
+        _message(AppFeedback.message(error), error: true);
       }
     }
   }
@@ -173,7 +176,7 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
       await _service.manageBloodDrive('delete', driveId: id);
     } catch (error) {
       if (mounted) {
-        _message('Could not delete blood drive: $error', error: true);
+        _message(AppFeedback.message(error), error: true);
       }
     }
   }
@@ -205,6 +208,8 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
       ],
       bottom: TabBar(
         controller: _tabs,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
         tabs: const [
           Tab(text: 'Hospitals'),
           Tab(text: 'Suggestions'),
@@ -243,19 +248,34 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
                         ),
                       );
                     }
-                    return Card(
-                      child: ListTile(
-                        title: Text(hospital.name),
-                        subtitle: Text(
-                          '${hospital.address}\n${data['city'] ?? ''}',
-                        ),
-                        isThreeLine: true,
-                        leading: Icon(
-                          data['verified'] == true
-                              ? Icons.verified_outlined
-                              : Icons.local_hospital_outlined,
-                        ),
-                        trailing: Wrap(
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: AdminPanelCard(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 8,
+                          ),
+                          title: Text(
+                            hospital.name,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            '${hospital.address}\n${data['city'] ?? ''}',
+                          ),
+                          isThreeLine: true,
+                          leading: Icon(
+                            data['verified'] == true
+                                ? Icons.verified_outlined
+                                : Icons.local_hospital_outlined,
+                            color:
+                                data['verified'] == true
+                                    ? Theme.of(context).colorScheme.primary
+                                    : null,
+                          ),
+                          trailing: Wrap(
                           spacing: 4,
                           children: [
                             IconButton(
@@ -291,7 +311,8 @@ class _AdminWebHospitalsState extends State<AdminWebHospitals>
                           ],
                         ),
                       ),
-                    );
+                    ),
+                  );
                   }).toList(),
             );
           },
@@ -721,7 +742,7 @@ class _DriveFormState extends _AdminFormState<_DriveForm> {
           ],
         ),
         const Align(
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: Text('Blood groups needed'),
         ),
         Wrap(
@@ -751,25 +772,34 @@ class _DriveFormState extends _AdminFormState<_DriveForm> {
 class _Loading extends StatelessWidget {
   const _Loading();
   @override
-  Widget build(BuildContext context) =>
-      const Center(child: CircularProgressIndicator());
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.all(24),
+    child: PremiumLoading(rows: 4),
+  );
 }
 
 class _Empty extends StatelessWidget {
   const _Empty({required this.label});
   final String label;
   @override
-  Widget build(BuildContext context) => Center(child: Text(label));
+  Widget build(BuildContext context) => PremiumEmptyState(
+    icon: Icons.local_hospital_outlined,
+    title: label,
+  );
 }
 
 class _LoadError extends StatelessWidget {
   const _LoadError({required this.error});
   final Object error;
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Text('Unable to load records: $error'),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Center(
+      child: Text(
+        AppFeedback.message(error),
+        textAlign: TextAlign.center,
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
     ),
   );
 }

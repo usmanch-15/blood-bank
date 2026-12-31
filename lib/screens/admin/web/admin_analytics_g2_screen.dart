@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../../constants/app_colors.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../services/workflow_service.dart';
 import '../../../widgets/premium_states.dart';
+import 'widgets/admin_console_ui.dart';
 
 class AdminAnalyticsG2Screen extends StatefulWidget {
   const AdminAnalyticsG2Screen({super.key});
@@ -68,101 +70,75 @@ class _AdminAnalyticsG2ScreenState extends State<AdminAnalyticsG2Screen> {
       (sum, v) => sum + ((v is num) ? v.toInt() : 0),
     );
 
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l.analyticsTitle,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF0F172A),
-                    ),
+          AdminPageHeader(
+            eyebrow: 'Analytics',
+            title: l.analyticsTitle,
+            subtitle: 'Real-time donor, request, and fulfilment metrics',
+            actions: [
+              AdminFilterBox(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String?>(
+                    value: _group,
+                    hint: Text(l.bloodGroupFilter),
+                    items:
+                        [
+                              null,
+                              'A+',
+                              'A-',
+                              'B+',
+                              'B-',
+                              'AB+',
+                              'AB-',
+                              'O+',
+                              'O-',
+                            ]
+                            .map(
+                              (x) => DropdownMenuItem<String?>(
+                                value: x,
+                                child: Text(x ?? 'All groups'),
+                              ),
+                            )
+                            .toList(),
+                    onChanged: (x) {
+                      setState(() => _group = x);
+                      _load();
+                    },
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Real-time donor, request, and fulfilment metrics',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      color: Colors.grey.shade600,
-                    ),
-                  ),
-                ],
+                ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _filterBox(
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String?>(
-                        value: _group,
-                        hint: Text(l.bloodGroupFilter),
-                        items:
-                            [
-                                  null,
-                                  'A+',
-                                  'A-',
-                                  'B+',
-                                  'B-',
-                                  'AB+',
-                                  'AB-',
-                                  'O+',
-                                  'O-',
-                                ]
-                                .map(
-                                  (x) => DropdownMenuItem<String?>(
-                                    value: x,
-                                    child: Text(x ?? 'All groups'),
-                                  ),
-                                )
-                                .toList(),
-                        onChanged: (x) {
-                          setState(() => _group = x);
-                          _load();
-                        },
-                      ),
-                    ),
+              AdminFilterBox(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    value: _days,
+                    items:
+                        [7, 30, 90]
+                            .map(
+                              (x) => DropdownMenuItem(
+                                value: x,
+                                child: Text('$x days'),
+                              ),
+                            )
+                            .toList(),
+                    onChanged: (x) {
+                      if (x != null) {
+                        setState(() => _days = x);
+                        _load();
+                      }
+                    },
                   ),
-                  const SizedBox(width: 10),
-                  _filterBox(
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<int>(
-                        value: _days,
-                        items:
-                            [7, 30, 90]
-                                .map(
-                                  (x) => DropdownMenuItem(
-                                    value: x,
-                                    child: Text('$x days'),
-                                  ),
-                                )
-                                .toList(),
-                        onChanged: (x) {
-                          if (x != null) {
-                            setState(() => _days = x);
-                            _load();
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.tonalIcon(
-                    onPressed: _load,
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: Text(l.refresh),
-                  ),
-                ],
+                ),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(l.refresh),
               ),
             ],
           ),
@@ -171,7 +147,9 @@ class _AdminAnalyticsG2ScreenState extends State<AdminAnalyticsG2Screen> {
               padding: const EdgeInsets.only(top: 10),
               child: Text(
                 l.analyticsApproximate,
-                style: TextStyle(color: Colors.amber.shade800, fontSize: 12),
+                style: t.bodySmall?.copyWith(
+                  color: AppColors.adaptiveWarning(context),
+                ),
               ),
             ),
           const SizedBox(height: 22),
@@ -179,95 +157,86 @@ class _AdminAnalyticsG2ScreenState extends State<AdminAnalyticsG2Screen> {
             spacing: 14,
             runSpacing: 14,
             children: [
-              _kpiCard(
-                l.totalDonors,
-                '${donors['total'] ?? 0}',
-                Icons.people_alt_rounded,
-                const Color(0xFFDC143C),
+              AdminMetricCard(
+                label: l.totalDonors,
+                value: '${donors['total'] ?? 0}',
+                icon: Icons.people_alt_rounded,
+                color: AppColors.primaryRed,
+                width: 210,
               ),
-              _kpiCard(
-                l.activeDonors,
-                '${donors['active'] ?? 0}',
-                Icons.volunteer_activism_rounded,
-                const Color(0xFF059669),
+              AdminMetricCard(
+                label: l.activeDonors,
+                value: '${donors['active'] ?? 0}',
+                icon: Icons.volunteer_activism_rounded,
+                color: AppColors.adaptiveSuccess(context),
+                width: 210,
               ),
-              _kpiCard(
-                l.verifiedDonors,
-                '${donors['verified'] ?? 0}',
-                Icons.verified_user_rounded,
-                const Color(0xFF2563EB),
+              AdminMetricCard(
+                label: l.verifiedDonors,
+                value: '${donors['verified'] ?? 0}',
+                icon: Icons.verified_user_rounded,
+                color: AppColors.adaptiveInfo(context),
+                width: 210,
               ),
-              _kpiCard(
-                l.openRequests,
-                '${counts['open'] ?? 0}',
-                Icons.bloodtype_rounded,
-                const Color(0xFFD97706),
+              AdminMetricCard(
+                label: l.openRequests,
+                value: '${counts['open'] ?? 0}',
+                icon: Icons.bloodtype_rounded,
+                color: AppColors.adaptiveWarning(context),
+                width: 210,
               ),
-              _kpiCard(
-                l.fulfilledRequests,
-                '${counts['fulfilled'] ?? 0}',
-                Icons.check_circle_rounded,
-                const Color(0xFF10B981),
+              AdminMetricCard(
+                label: l.fulfilledRequests,
+                value: '${counts['fulfilled'] ?? 0}',
+                icon: Icons.check_circle_rounded,
+                color: AppColors.adaptiveSuccess(context),
+                width: 210,
               ),
-              _kpiCard(
-                l.pendingVerifications,
-                '${d['pendingVerifications'] ?? 0}',
-                Icons.pending_actions_rounded,
-                const Color(0xFF7C3AED),
+              AdminMetricCard(
+                label: l.pendingVerifications,
+                value: '${d['pendingVerifications'] ?? 0}',
+                icon: Icons.pending_actions_rounded,
+                color: c.tertiary,
+                width: 210,
               ),
-              _kpiCard(
-                'Response',
-                '${rr['numerator'] ?? 0} / ${rr['denominator'] ?? 0}',
-                Icons.bolt_rounded,
-                const Color(0xFF0284C7),
+              AdminMetricCard(
+                label: 'Response',
+                value: '${rr['numerator'] ?? 0} / ${rr['denominator'] ?? 0}',
+                icon: Icons.bolt_rounded,
+                color: AppColors.adaptiveInfo(context),
+                width: 210,
               ),
-              _kpiCard(
-                'Fulfilment',
-                '${fr['numerator'] ?? 0} / ${fr['denominator'] ?? 0}',
-                Icons.trending_up_rounded,
-                const Color(0xFF0D9488),
+              AdminMetricCard(
+                label: 'Fulfilment',
+                value: '${fr['numerator'] ?? 0} / ${fr['denominator'] ?? 0}',
+                icon: Icons.trending_up_rounded,
+                color: AppColors.adaptiveSuccess(context),
+                width: 210,
               ),
             ],
           ),
           const SizedBox(height: 24),
-          Container(
+          AdminPanelCard(
             width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.03),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   l.requestStatusSummary,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF0F172A),
-                  ),
+                  style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 14),
                 if (counts.isEmpty)
                   Text(
                     'No request activity recorded in this window.',
-                    style: TextStyle(color: Colors.grey.shade600),
+                    style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant),
                   )
                 else
                   ...counts.entries.map((e) {
                     final count = (e.value is num) ? (e.value as num).toInt() : 0;
                     final fraction =
                         totalRequests > 0 ? count / totalRequests : 0.0;
-                    final color = _statusColor(e.key);
+                    final color = AdminStatusPill.toneFor(context, e.key);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Column(
@@ -286,12 +255,9 @@ class _AdminAnalyticsG2ScreenState extends State<AdminAnalyticsG2Screen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  e.key.replaceAll('_', ' ').toUpperCase(),
-                                  style: const TextStyle(
-                                    fontSize: 12,
+                                  AdminStatusPill.formatLabel(e.key),
+                                  style: t.labelMedium?.copyWith(
                                     fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.5,
-                                    color: Color(0xFF334155),
                                   ),
                                 ),
                               ),
@@ -301,13 +267,12 @@ class _AdminAnalyticsG2ScreenState extends State<AdminAnalyticsG2Screen> {
                                   vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: color.withValues(alpha: 0.1),
+                                  color: color.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 child: Text(
                                   '$count',
-                                  style: TextStyle(
-                                    fontSize: 12,
+                                  style: t.labelSmall?.copyWith(
                                     fontWeight: FontWeight.w700,
                                     color: color,
                                   ),
@@ -321,7 +286,7 @@ class _AdminAnalyticsG2ScreenState extends State<AdminAnalyticsG2Screen> {
                             child: LinearProgressIndicator(
                               value: fraction.clamp(0.0, 1.0),
                               minHeight: 7,
-                              backgroundColor: const Color(0xFFF1F5F9),
+                              backgroundColor: c.surfaceContainerHighest,
                               valueColor: AlwaysStoppedAnimation<Color>(color),
                             ),
                           ),
@@ -335,84 +300,7 @@ class _AdminAnalyticsG2ScreenState extends State<AdminAnalyticsG2Screen> {
           const SizedBox(height: 14),
           Text(
             '${l.lastUpdated}: ${DateTime.fromMillisecondsSinceEpoch((d['generatedAt'] as num).toInt()).toLocal()}',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _filterBox({required Widget child}) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: const Color(0xFFE2E8F0)),
-    ),
-    child: child,
-  );
-
-  Color _statusColor(String status) => switch (status) {
-    'fulfilled' || 'completed' => const Color(0xFF10B981),
-    'accepted' || 'agreed' => const Color(0xFF2563EB),
-    'pending' || 'open' => const Color(0xFFD97706),
-    'cancelled' || 'expired' => const Color(0xFFDC2626),
-    _ => const Color(0xFF64748B),
-  };
-
-  Widget _kpiCard(String title, String value, IconData icon, Color accent) {
-    return Container(
-      width: 210,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 18, color: accent),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF0F172A),
-              letterSpacing: -0.5,
-            ),
+            style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
           ),
         ],
       ),

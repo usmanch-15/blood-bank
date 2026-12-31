@@ -1,8 +1,12 @@
-import '../../../services/workflow_service.dart';
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../../models/misuse_report_model.dart';
+import 'package:flutter/material.dart';
+
 import '../../../constants/app_colors.dart';
+import '../../../models/misuse_report_model.dart';
+import '../../../services/workflow_service.dart';
+import '../../../utils/feedback.dart';
+import '../../../widgets/premium_states.dart';
+import 'widgets/admin_console_ui.dart';
 
 class AdminWebReports extends StatefulWidget {
   const AdminWebReports({super.key});
@@ -42,9 +46,6 @@ class _AdminWebReportsState extends State<AdminWebReports>
     super.dispose();
   }
 
-  // ✅ FIX — same composite-index trap: filtering by status AND ordering
-  // by reportedAt together needs a Firestore composite index. Sort
-  // client-side instead so this works with zero index setup.
   Stream<List<MisuseReportModel>> _getReports(String status) {
     Query query = FirebaseFirestore.instance.collection('misuse_reports');
     if (status != 'all') {
@@ -67,78 +68,60 @@ class _AdminWebReportsState extends State<AdminWebReports>
 
   @override
   Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Header ───────────────────────────────────────────────
         Padding(
-          padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
-          child: Row(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Misuse Reports',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1A1A2E),
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+          child: AdminPageHeader(
+            eyebrow: 'Safety & Moderation',
+            title: 'Misuse Reports',
+            subtitle: 'Review and manage user-submitted reports',
+            actions: [_buildPendingBadge()],
+          ),
+        ),
+        const SizedBox(height: 18),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: LayoutBuilder(
+            builder:
+                (context, constraints) => Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width:
+                          constraints.maxWidth > 540
+                              ? constraints.maxWidth - 180
+                              : constraints.maxWidth,
+                      child: _searchField(),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Review and manage user-submitted reports',
-                    style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-                  ),
-                ],
-              ),
-              const Spacer(),
-              _buildPendingBadge(),
-            ],
+                    _dropdownFilter(
+                      value: _typeFilter,
+                      items: _types,
+                      onChanged: (v) => setState(() => _typeFilter = v!),
+                    ),
+                  ],
+                ),
           ),
         ),
-
-        const SizedBox(height: 20),
-
-        // ── Search + filter ──────────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: Row(
-            children: [
-              Expanded(child: _searchField()),
-              const SizedBox(width: 12),
-              _dropdownFilter(
-                value: _typeFilter,
-                items: _types,
-                onChanged: (v) => setState(() => _typeFilter = v!),
-                hint: 'Report Type',
-              ),
-            ],
-          ),
-        ),
-
         const SizedBox(height: 16),
-
-        // ── Tabs ─────────────────────────────────────────────────
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade200),
-            ),
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: AdminPanelCard(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: TabBar(
               controller: _tabController,
-              labelColor: Colors.red.shade700,
-              unselectedLabelColor: Colors.grey.shade600,
-              indicatorColor: Colors.red.shade700,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelColor: c.primary,
+              unselectedLabelColor: c.onSurfaceVariant,
+              indicatorColor: c.primary,
               indicatorWeight: 3,
-              labelStyle: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-              ),
+              labelStyle: t.labelLarge?.copyWith(fontWeight: FontWeight.w700),
               tabs: const [
                 Tab(text: 'All'),
                 Tab(text: 'Pending'),
@@ -148,9 +131,7 @@ class _AdminWebReportsState extends State<AdminWebReports>
             ),
           ),
         ),
-
         const SizedBox(height: 16),
-
         Expanded(
           child: TabBarView(
             controller: _tabController,
@@ -172,23 +153,24 @@ class _AdminWebReportsState extends State<AdminWebReports>
       builder: (context, snapshot) {
         final count = snapshot.data?.length ?? 0;
         if (count == 0) return const SizedBox.shrink();
+        final errColor = AppColors.adaptiveError(context);
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.red.shade50,
+            color: errColor.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.red.shade200),
+            border: Border.all(color: errColor.withValues(alpha: 0.3)),
           ),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.warning_amber, color: Colors.red.shade700, size: 16),
+              Icon(Icons.warning_amber, color: errColor, size: 16),
               const SizedBox(width: 6),
               Text(
                 '$count Unreviewed Report${count == 1 ? '' : 's'}',
-                style: TextStyle(
-                  color: Colors.red.shade700,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: errColor,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -203,22 +185,20 @@ class _AdminWebReportsState extends State<AdminWebReports>
       stream: _getReports(status),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(color: AppColors.primaryRed),
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: PremiumLoading(rows: 4),
           );
         }
         if (snapshot.hasError) {
-          return Center(
-            child: Text(
-              'Error: ${snapshot.error}',
-              style: TextStyle(color: Colors.red.shade400),
-            ),
+          return PremiumErrorState(
+            message: AppFeedback.message(snapshot.error!),
+            onRetry: () => setState(() {}),
           );
         }
 
         var reports = snapshot.data ?? [];
 
-        // Search
         if (_searchQuery.isNotEmpty) {
           reports =
               reports
@@ -230,140 +210,116 @@ class _AdminWebReportsState extends State<AdminWebReports>
                   .toList();
         }
 
-        // Type filter
         if (_typeFilter != 'All') {
           reports = reports.where((r) => r.reportType == _typeFilter).toList();
         }
 
         if (reports.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.report_gmailerrorred_outlined,
-                  size: 64,
-                  color: Colors.grey.shade300,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  _searchQuery.isNotEmpty
-                      ? 'No reports match your search'
-                      : 'No ${status == "all" ? "" : "$status "}reports',
-                  style: TextStyle(fontSize: 16, color: Colors.grey.shade500),
-                ),
-              ],
-            ),
+          return PremiumEmptyState(
+            icon: Icons.report_gmailerrorred_outlined,
+            title:
+                _searchQuery.isNotEmpty
+                    ? 'No reports match your search'
+                    : 'No ${status == "all" ? "" : "$status "}reports',
           );
         }
 
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: ListView.separated(
-            itemCount: reports.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (_, i) => _buildReportCard(reports[i]),
-          ),
+        return ListView.separated(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          itemCount: reports.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
+          itemBuilder: (_, i) => _buildReportCard(reports[i]),
         );
       },
     );
   }
 
   Widget _buildReportCard(MisuseReportModel report) {
-    final statusColor = _statusColor(report.status);
-    final typeColor = _typeColor(report.reportType);
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final typeColor = _typeColor(context, report.reportType);
+    final infoTone = AppColors.adaptiveInfo(context);
+    final successTone = AppColors.adaptiveSuccess(context);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return AdminPanelCard(
+      padding: EdgeInsets.zero,
       child: ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
         childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         leading: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: typeColor.withValues(alpha: 0.1),
+            color: typeColor.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(10),
           ),
           child: Icon(_typeIcon(report.reportType), color: typeColor, size: 20),
         ),
         title: Text(
           report.title,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
         ),
-        subtitle: Row(
-          children: [
-            _statusChip(report.status, statusColor),
-            const SizedBox(width: 8),
-            _typeChip(report.reportType, typeColor),
-            const SizedBox(width: 8),
-            Text(
-              _formatDate(report.reportedAt),
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
-            ),
-          ],
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AdminStatusPill(status: report.status),
+              _typeChip(report.reportType, typeColor),
+              Text(
+                _formatDate(report.reportedAt),
+                style: t.labelSmall?.copyWith(color: c.onSurfaceVariant),
+              ),
+            ],
+          ),
         ),
         children: [
-          // Description
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: Text(
               report.description,
-              style: TextStyle(
-                fontSize: 13,
-                color: Colors.grey.shade700,
+              style: t.bodySmall?.copyWith(
+                color: c.onSurfaceVariant,
                 height: 1.5,
               ),
             ),
           ),
-
-          if (report.adminNotes != null) ...[
+          if (report.adminNotes != null && report.adminNotes!.isNotEmpty) ...[
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(8),
+                color: infoTone.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.note, color: Colors.blue.shade700, size: 16),
+                  Icon(Icons.note, color: infoTone, size: 16),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Admin Note: ${report.adminNotes}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.blue.shade700,
-                      ),
+                      style: t.bodySmall?.copyWith(color: infoTone),
                     ),
                   ),
                 ],
               ),
             ),
           ],
-
           const SizedBox(height: 14),
-
-          // Action buttons
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (report.status == 'pending') ...[
                 _actionBtn(
                   label: 'Investigate',
                   icon: Icons.search,
-                  color: Colors.blue,
+                  color: infoTone,
                   onTap:
                       () => _updateReportStatus(
                         report.id,
@@ -371,11 +327,10 @@ class _AdminWebReportsState extends State<AdminWebReports>
                         report.title,
                       ),
                 ),
-                const SizedBox(width: 10),
                 _actionBtn(
                   label: 'Dismiss',
                   icon: Icons.close,
-                  color: Colors.grey,
+                  color: c.onSurfaceVariant,
                   onTap:
                       () => _updateReportStatus(
                         report.id,
@@ -387,7 +342,7 @@ class _AdminWebReportsState extends State<AdminWebReports>
                 _actionBtn(
                   label: 'Mark Resolved',
                   icon: Icons.check_circle,
-                  color: Colors.green,
+                  color: successTone,
                   onTap:
                       () => _updateReportStatus(
                         report.id,
@@ -395,11 +350,10 @@ class _AdminWebReportsState extends State<AdminWebReports>
                         report.title,
                       ),
                 ),
-                const SizedBox(width: 10),
                 _actionBtn(
                   label: 'Dismiss',
                   icon: Icons.close,
-                  color: Colors.grey,
+                  color: c.onSurfaceVariant,
                   onTap:
                       () => _updateReportStatus(
                         report.id,
@@ -408,14 +362,10 @@ class _AdminWebReportsState extends State<AdminWebReports>
                       ),
                 ),
               ],
-              const Spacer(),
               TextButton.icon(
                 onPressed: () => _addAdminNote(report),
                 icon: const Icon(Icons.note_add, size: 16),
-                label: const Text('Add Note', style: TextStyle(fontSize: 12)),
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.blue.shade600,
-                ),
+                label: const Text('Add Note'),
               ),
             ],
           ),
@@ -433,47 +383,26 @@ class _AdminWebReportsState extends State<AdminWebReports>
     return OutlinedButton.icon(
       onPressed: onTap,
       icon: Icon(icon, size: 15),
-      label: Text(label, style: const TextStyle(fontSize: 12)),
+      label: Text(label),
       style: OutlinedButton.styleFrom(
         foregroundColor: color,
-        side: BorderSide(color: color.withValues(alpha: 0.5)),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-    );
-  }
-
-  Widget _statusChip(String status, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        status[0].toUpperCase() + status.substring(1),
-        style: TextStyle(
-          color: color,
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-        ),
+        side: BorderSide(color: color.withValues(alpha: 0.45)),
       ),
     );
   }
 
   Widget _typeChip(String type, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        type.replaceAll('_', ' '),
-        style: TextStyle(
+        AdminStatusPill.formatLabel(type),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
           color: color,
-          fontSize: 10,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
@@ -495,25 +424,14 @@ class _AdminWebReportsState extends State<AdminWebReports>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Report "$title" marked as $newStatus'),
-            backgroundColor:
-                newStatus == 'resolved'
-                    ? Colors.green
-                    : newStatus == 'investigating'
-                    ? Colors.blue
-                    : Colors.grey,
+            backgroundColor: AdminStatusPill.toneFor(context, newStatus),
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-            margin: const EdgeInsets.all(16),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-        );
+        AppFeedback.error(context, e);
       }
     }
   }
@@ -524,18 +442,12 @@ class _AdminWebReportsState extends State<AdminWebReports>
       context: context,
       builder:
           (dialogContext) => AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
             title: const Text('Add Admin Note'),
             content: TextField(
               controller: ctrl,
               maxLines: 4,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 hintText: 'Write your admin note here...',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
               ),
             ),
             actions: [
@@ -543,14 +455,7 @@ class _AdminWebReportsState extends State<AdminWebReports>
                 onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('Cancel'),
               ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red.shade700,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
+              FilledButton(
                 onPressed: () async {
                   try {
                     await WorkflowService.call('adminAction', {
@@ -561,9 +466,7 @@ class _AdminWebReportsState extends State<AdminWebReports>
                     if (dialogContext.mounted) Navigator.pop(dialogContext);
                   } catch (e) {
                     if (mounted) {
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(SnackBar(content: Text('Error: $e')));
+                      AppFeedback.error(context, e);
                     }
                   }
                 },
@@ -574,31 +477,16 @@ class _AdminWebReportsState extends State<AdminWebReports>
     );
   }
 
-  Color _statusColor(String status) {
-    switch (status) {
-      case 'pending':
-        return Colors.orange;
-      case 'investigating':
-        return Colors.blue;
-      case 'resolved':
-        return Colors.green;
-      case 'dismissed':
-        return Colors.grey;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  Color _typeColor(String type) {
+  Color _typeColor(BuildContext context, String type) {
     switch (type) {
       case 'fraud':
-        return Colors.red;
+        return AppColors.adaptiveError(context);
       case 'misuse':
-        return Colors.orange;
+        return AppColors.adaptiveWarning(context);
       case 'fake_profile':
-        return Colors.purple;
+        return Theme.of(context).colorScheme.tertiary;
       default:
-        return Colors.grey;
+        return Theme.of(context).colorScheme.onSurfaceVariant;
     }
   }
 
@@ -616,29 +504,13 @@ class _AdminWebReportsState extends State<AdminWebReports>
   }
 
   Widget _searchField() {
-    return Container(
-      height: 44,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: TextField(
-        controller: _searchController,
-        decoration: InputDecoration(
-          hintText: 'Search reports...',
-          hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 13),
-          prefixIcon: Icon(Icons.search, color: Colors.grey.shade400, size: 20),
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
-        ),
+    final c = Theme.of(context).colorScheme;
+    return TextField(
+      controller: _searchController,
+      decoration: InputDecoration(
+        hintText: 'Search reports...',
+        prefixIcon: Icon(Icons.search, color: c.onSurfaceVariant, size: 20),
+        isDense: true,
       ),
     );
   }
@@ -647,16 +519,9 @@ class _AdminWebReportsState extends State<AdminWebReports>
     required String value,
     required List<String> items,
     required ValueChanged<String?> onChanged,
-    required String hint,
   }) {
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
+    final t = Theme.of(context).textTheme;
+    return AdminFilterBox(
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: value,
@@ -666,10 +531,7 @@ class _AdminWebReportsState extends State<AdminWebReports>
                   .map(
                     (i) => DropdownMenuItem(
                       value: i,
-                      child: Text(
-                        i.replaceAll('_', ' '),
-                        style: const TextStyle(fontSize: 13),
-                      ),
+                      child: Text(i.replaceAll('_', ' '), style: t.bodySmall),
                     ),
                   )
                   .toList(),
