@@ -106,16 +106,20 @@ class _SosEmergencyScreenState extends State<SosEmergencyScreen> {
     if (_sending) return;
     setState(() => _sending = true);
     try {
-      final result = await WorkflowService.call('createSosAlert', {
-        'submissionId': _submissionId,
-        'bloodGroup': _group,
-        'urgency': _urgency,
-        'latitude': _point!.latitude,
-        'longitude': _point!.longitude,
-        'hospitalName': _hospital.text.trim(),
-        'hospitalAddress': _hospitalAddress,
-        'contactNumber': AppValidators.normalizePhone(_phone.text),
-      });
+      final result = await WorkflowService.call(
+        'createSosAlert',
+        {
+          'submissionId': _submissionId,
+          'bloodGroup': _group,
+          'urgency': _urgency,
+          'latitude': _point!.latitude,
+          'longitude': _point!.longitude,
+          'hospitalName': _hospital.text.trim(),
+          'hospitalAddress': _hospitalAddress,
+          'contactNumber': AppValidators.normalizePhone(_phone.text),
+        },
+        'sos_$_submissionId',
+      );
       if (mounted) {
         Navigator.pushReplacement(
           context,

@@ -12,6 +12,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../utils/validators.dart';
 import '../../utils/input_formatters.dart';
 import '../../widgets/custom_text_field.dart';
@@ -273,9 +274,16 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
               ),
           ],
         ),
-        body: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Column(
+        body: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusScope.of(context).unfocus(),
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Column(
             children: [
               // ── Header banner with avatar ──
               Container(
@@ -381,18 +389,17 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
                       _nameController.text.isEmpty
                           ? 'Donor'
                           : _nameController.text,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
+                      style: AppTypography.display(
+                        context,
                         color: Colors.white,
-                      ),
+                      ).copyWith(fontSize: 21),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: AppSpacing.xs),
                     Text(
                       email,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.white.withValues(alpha: 0.85),
+                      style: AppTypography.caption(
+                        context,
+                        color: Colors.white.withValues(alpha: 0.88),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
@@ -413,17 +420,16 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.water_drop_rounded,
                             color: Colors.white,
                             size: 16,
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: AppSpacing.xs + 2),
                           Text(
                             'Blood Group: $bloodGroup',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
+                            style: AppTypography.label(
+                              context,
                               color: Colors.white,
                             ),
                           ),
@@ -486,6 +492,7 @@ class _DonorProfileScreenState extends State<DonorProfileScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

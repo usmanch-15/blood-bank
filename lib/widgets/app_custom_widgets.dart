@@ -185,6 +185,8 @@ class ProfileCard extends StatelessWidget {
               avatarUrl != null && avatarUrl!.isNotEmpty
                   ? NetworkImage(avatarUrl!)
                   : null,
+          onBackgroundImageError:
+              avatarUrl != null && avatarUrl!.isNotEmpty ? (_, __) {} : null,
           child:
               (avatarUrl == null || avatarUrl!.isEmpty)
                   ? Text(

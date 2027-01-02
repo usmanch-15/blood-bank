@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../services/firebase_runtime.dart';
 import '../errors/app_exceptions.dart';
 
 class ApiClient {
@@ -17,12 +18,19 @@ class ApiClient {
 
   final http.Client _client;
   final Future<String?> Function() _idTokenProvider;
+  final Future<String?> Function() _appCheckTokenProvider;
+  final Future<String?> Function(String workflow)? _turnstileTokenProvider;
 
   ApiClient({
     http.Client? client,
     Future<String?> Function()? idTokenProvider,
+    Future<String?> Function()? appCheckTokenProvider,
+    Future<String?> Function(String workflow)? turnstileTokenProvider,
   }) : _client = client ?? http.Client(),
-       _idTokenProvider = idTokenProvider ?? _firebaseIdToken;
+       _idTokenProvider = idTokenProvider ?? _firebaseIdToken,
+       _appCheckTokenProvider =
+           appCheckTokenProvider ?? getOptionalAppCheckToken,
+       _turnstileTokenProvider = turnstileTokenProvider;
 
   static Future<String?> _firebaseIdToken() {
     final user = FirebaseAuth.instance.currentUser;
@@ -35,6 +43,7 @@ class ApiClient {
   Future<Map<String, dynamic>> call(
     String workflow, [
     Map<String, dynamic> data = const {},
+    String? idempotencyKey,
   ]) async {
     if (!RegExp(r'^[A-Za-z][A-Za-z0-9]*$').hasMatch(workflow)) {
       throw AppException('Invalid service request.', code: 'invalid-argument');
@@ -45,6 +54,11 @@ class ApiClient {
       if (token == null || token.isEmpty) {
         throw AuthException('Please sign in to continue.');
       }
+      final appCheckToken = await _appCheckTokenProvider().timeout(_timeout);
+      final turnstileToken =
+          _turnstileTokenProvider == null
+              ? null
+              : await _turnstileTokenProvider(workflow).timeout(_timeout);
 
       final response = await _client
           .post(
@@ -52,6 +66,12 @@ class ApiClient {
             headers: {
               'Authorization': 'Bearer $token',
               'Content-Type': 'application/json',
+              if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+                'X-Idempotency-Key': idempotencyKey,
+              if (appCheckToken != null && appCheckToken.isNotEmpty)
+                'X-Firebase-AppCheck': appCheckToken,
+              if (turnstileToken != null && turnstileToken.isNotEmpty)
+                'X-Turnstile-Token': turnstileToken,
             },
             body: jsonEncode({'data': data}),
           )

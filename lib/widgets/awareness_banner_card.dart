@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/awareness_banner.dart';
 import 'dashboard_components.dart';
+import 'loading_shimmer.dart';
 
 class AwarenessBannerCard extends StatelessWidget {
   final AwarenessBanner banner;
@@ -55,15 +56,12 @@ class AwarenessBannerCard extends StatelessWidget {
             if (banner.imageUrl.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: ClipRRect(
+                child: LazyNetworkImage(
+                  imageUrl: banner.imageUrl,
+                  height: 100,
+                  width: double.infinity,
+                  cacheHeight: 300,
                   borderRadius: BorderRadius.circular(12),
-                  child: Image.network(
-                    banner.imageUrl,
-                    height: 100,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                  ),
                 ),
               ),
             Text(

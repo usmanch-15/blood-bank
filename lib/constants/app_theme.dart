@@ -438,4 +438,43 @@ abstract final class AppTypography {
           letterSpacing: urdu ? 0 : 0.1,
         );
   }
+
+  /// Page Heading: primary AppBar / top-of-page title (20px Bold).
+  static TextStyle pageHeading(BuildContext context, {Color? color}) {
+    final base = Theme.of(context).textTheme.titleLarge;
+    final urdu = _isUrdu(context);
+    return (base ?? const TextStyle(fontSize: 20, fontWeight: FontWeight.w700))
+        .copyWith(
+          color: color ?? Theme.of(context).colorScheme.onSurface,
+          fontWeight: FontWeight.w700,
+          height: urdu ? 1.4 : 1.24,
+          letterSpacing: urdu ? 0 : -0.25,
+        );
+  }
+
+  /// Subheading: card subtitles, grouped list subheaders (15px SemiBold).
+  static TextStyle subheading(BuildContext context, {Color? color}) {
+    final base = Theme.of(context).textTheme.titleSmall;
+    final urdu = _isUrdu(context);
+    return (base ?? const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))
+        .copyWith(
+          color: color ?? Theme.of(context).colorScheme.onSurface,
+          fontWeight: FontWeight.w600,
+          height: urdu ? 1.44 : 1.32,
+          letterSpacing: urdu ? 0 : -0.1,
+        );
+  }
+
+  /// Label / Button text: concise action labels and form field captions (13.5px SemiBold).
+  static TextStyle label(BuildContext context, {Color? color}) {
+    final base = Theme.of(context).textTheme.labelLarge;
+    final urdu = _isUrdu(context);
+    return (base ?? const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))
+        .copyWith(
+          color: color ?? Theme.of(context).colorScheme.onSurface,
+          fontWeight: FontWeight.w600,
+          height: urdu ? 1.42 : 1.3,
+          letterSpacing: urdu ? 0 : 0.05,
+        );
+  }
 }

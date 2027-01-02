@@ -95,14 +95,15 @@ class WorkflowService {
   static Future<Map<String, dynamic>> call(
     String name, [
     Map<String, dynamic> data = const {},
+    String? idempotencyKey,
   ]) async {
     if (_stage1Workflows.contains(name)) {
-      return ApiClient.instance.call(name, data);
+      return ApiClient.instance.call(name, data, idempotencyKey);
     }
     if ((cloudflareStage2Enabled && _stage2Workflows.contains(name)) ||
         (cloudflareStage3Enabled && _stage3Workflows.contains(name)) ||
         (cloudflareVoiceCallsEnabled && _voiceCallWorkflows.contains(name))) {
-      return _callCloudflare(name, data);
+      return _callCloudflare(name, data, idempotencyKey);
     }
     try {
       final result = await functions.httpsCallable(name).call(data);
@@ -131,8 +132,9 @@ class WorkflowService {
 
   static Future<Map<String, dynamic>> _callCloudflare(
     String name,
-    Map<String, dynamic> data,
-  ) => ApiClient.instance.call(name, data);
+    Map<String, dynamic> data, [
+    String? idempotencyKey,
+  ]) => ApiClient.instance.call(name, data, idempotencyKey);
 
   static Map<String, dynamic> decode(Map<String, dynamic> data) {
     const dates = {

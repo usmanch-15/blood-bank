@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
+import '../constants/app_theme.dart';
 import '../l10n/app_localizations.dart';
 import '../services/auth_service.dart';
 import '../utils/feedback.dart';
@@ -175,17 +176,16 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                                     borderRadius: BorderRadius.circular(11),
                                     gradient: AppColors.primaryGradient,
                                   ),
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.water_drop_rounded,
-                                    color: Colors.white,
+                                    color: c.onPrimary,
                                     size: 20,
                                   ),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: AppSpacing.sm),
                                 Text(
                                   'Blood Connect',
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                  style: AppTypography.title(context),
                                 ),
                               ],
                             ),

@@ -6,6 +6,7 @@ import '../../services/auth_service.dart';
 import '../../services/push_navigation_service.dart';
 import '../../widgets/dashboard_components.dart'; // ✅ light-touch polish
 import '../../utils/account_policy.dart';
+import '../../utils/feedback.dart';
 import '../../utils/input_formatters.dart';
 import '../../utils/validators.dart';
 import 'signup_screen.dart';
@@ -92,17 +93,17 @@ class _LoginScreenState extends State<LoginScreen>
         (_) => PushNavigationService.instance.sessionLanded(),
       );
     } catch (e) {
-      final message = e.toString().replaceFirst('Exception: ', '');
+      final raw = e.toString().replaceFirst('Exception: ', '');
       if (!mounted) return;
 
-      if (message == 'email-not-verified') {
+      if (raw == 'email-not-verified') {
         _showStatusDialog(
           icon: Icons.mark_email_unread_rounded,
           iconColor: const Color(0xFF42A5F5),
           title: AppLocalizations.of(context).verifyEmail,
           message: AppLocalizations.of(context).verifyEmailMessage,
         );
-      } else if (message == 'rejected') {
+      } else if (raw == 'rejected') {
         _showStatusDialog(
           icon: Icons.cancel_rounded,
           iconColor: const Color(0xFFEF5350),
@@ -110,7 +111,7 @@ class _LoginScreenState extends State<LoginScreen>
           message: AppLocalizations.of(context).accountRejectedMessage,
         );
       } else {
-        _showErrorSnack(message);
+        _showErrorSnack(AppFeedback.message(e));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -540,7 +541,9 @@ class _LoginScreenState extends State<LoginScreen>
                                 );
                               }
                             } catch (e) {
-                              if (mounted) _showErrorSnack(e.toString());
+                              if (mounted) {
+                                _showErrorSnack(AppFeedback.message(e));
+                              }
                             }
                           },
                           child: Text(l.sendLink),

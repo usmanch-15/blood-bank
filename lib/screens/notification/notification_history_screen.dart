@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../constants/app_spacing.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/push_navigation_service.dart';
 import '../../widgets/dashboard_components.dart';
@@ -17,26 +18,34 @@ class NotificationHistoryScreen extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: Text(AppLocalizations.of(context).notifications)),
-      body:
-          uid == null
-              ? Center(child: Text(AppLocalizations.of(context).pleaseSignIn))
-              : PagedRecords(
-                query: FirebaseFirestore.instance
-                    .collection('notifications')
-                    .where('userId', isEqualTo: uid)
-                    .orderBy('createdAt', descending: true),
-                itemBuilder: (context, doc) {
-                  final d = doc.data();
-                  final isRead = d['isRead'] == true;
-                  final createdAt = (d['createdAt'] as Timestamp?)?.toDate();
-                  final title = (d['title'] ?? '').toString();
-                  final body = (d['body'] ?? '').toString();
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: DashboardPanel(
-                      tint: isRead ? null : c.primaryContainer.withValues(alpha: 0.22),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
+      body: AmbientBackdrop(
+        child:
+            uid == null
+                ? Center(child: Text(AppLocalizations.of(context).pleaseSignIn))
+                : PagedRecords(
+                  query: FirebaseFirestore.instance
+                      .collection('notifications')
+                      .where('userId', isEqualTo: uid)
+                      .orderBy('createdAt', descending: true),
+                  itemBuilder: (context, doc) {
+                    final d = doc.data();
+                    final isRead = d['isRead'] == true;
+                    final createdAt = (d['createdAt'] as Timestamp?)?.toDate();
+                    final title = (d['title'] ?? '').toString();
+                    final body = (d['body'] ?? '').toString();
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.lg,
+                      ),
+                      child: DashboardPanel(
+                        tint:
+                            isRead
+                                ? null
+                                : c.primaryContainer.withValues(alpha: 0.22),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(
+                            AppSpacing.radiusMd,
+                          ),
                         onTap: () async {
                           try {
                             await doc.reference.update({'isRead': true});
@@ -144,6 +153,7 @@ class NotificationHistoryScreen extends StatelessWidget {
                   );
                 },
               ),
+      ),
     );
   }
 }

@@ -84,10 +84,11 @@ class FirestoreService {
       data['createdAt'] = request.createdAt.millisecondsSinceEpoch;
       data['requiredBy'] = request.requiredBy?.millisecondsSinceEpoch;
       data['fulfilledAt'] = request.fulfilledAt?.millisecondsSinceEpoch;
-      final result = await WorkflowService.call('createBloodRequest', {
-        ...data,
-        'requestId': id,
-      });
+      final result = await WorkflowService.call(
+        'createBloodRequest',
+        {...data, 'requestId': id},
+        'req_$id',
+      );
       return result['id'] as String;
     } on AppException {
       rethrow;

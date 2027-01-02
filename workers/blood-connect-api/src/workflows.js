@@ -1,4 +1,5 @@
 import agoraToken from 'agora-token';
+import { sharedEdgeCache } from './cache.js';
 import { sendPush } from './fcm.js';
 import { FieldValue, FirestoreRestClient, FirestoreTimestamp } from './firestore_rest.js';
 import {
@@ -339,6 +340,7 @@ export async function createAppointment(db, identity, data) {
   if (user.isDonor !== true) {
     fail('failed-precondition', 'Only donors can schedule a donation.');
   }
+  await rateLimit(db, `appointment_create_${user.uid}`, 10);
   const hospitalId = data?.hospitalId == null || data.hospitalId === ''
     ? null
     : validateId(data.hospitalId, 'hospital ID');
@@ -517,10 +519,17 @@ function assertOpen(request) {
 
 function text(value, max, required = false) {
   if (value == null && !required) return '';
-  if (typeof value !== 'string' || value.trim().length > max || (required && !value.trim())) {
+  if (typeof value !== 'string') {
     fail('invalid-argument', 'Check the required text fields.');
   }
-  return value.trim();
+  const cleaned = value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/[<>]/g, '')
+    .trim();
+  if (cleaned.length > max || (required && !cleaned)) {
+    fail('invalid-argument', 'Check the required text fields.');
+  }
+  return cleaned;
 }
 
 function validateCoordinates(data) {
@@ -590,14 +599,111 @@ function addNotification(tx, key, userId, requestId, title, body) {
   });
 }
 
+function upsertInTx(tx, ref, exists, payload) {
+  if (typeof tx.set === 'function') {
+    tx.set(ref, payload);
+  } else if (exists) {
+    tx.update(ref, payload);
+  } else {
+    tx.create(ref, payload);
+  }
+}
+
 async function rateLimit(db, key, maximum, windowMs = 3_600_000) {
   await db.runTransaction(async (tx) => {
     const ref = db.doc(`rate_limits/${key}`);
-    const data = (await tx.get(ref)).data();
-    const timestamps = (data?.timestamps || []).filter((value) => value > Date.now() - windowMs);
+    const snap = await tx.get(ref);
+    const data = snap.data();
+    const nowMs = Date.now();
+    const timestamps = (data?.timestamps || []).filter((value) => value > nowMs - windowMs);
     if (timestamps.length >= maximum) fail('resource-exhausted', 'Too many attempts. Please try again later.');
-    tx.set(ref, { timestamps: [...timestamps, Date.now()] });
+    upsertInTx(tx, ref, snap.exists, { timestamps: [...timestamps, nowMs] });
   });
+}
+
+const IDEMPOTENT_WORKFLOWS = new Set([
+  'createBloodRequest',
+  'createSosAlert',
+  'confirmDonation',
+  'createVoiceCallSession',
+  'redeemReward',
+  'submitReport',
+  'notifyRequest',
+]);
+const IDEMPOTENCY_TTL_MS = 86_400_000;
+const IDEMPOTENCY_LOCK_TTL_MS = 60_000;
+
+export async function withIdempotency(db, identity, workflow, rawKey, execute) {
+  if (!rawKey || !identity?.uid || !IDEMPOTENT_WORKFLOWS.has(workflow)) {
+    return execute();
+  }
+  if (typeof rawKey !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(rawKey)) {
+    fail('invalid-argument', 'Invalid idempotency key format.');
+  }
+  const cacheRef = db.doc(`idempotency_keys/${identity.uid}_${workflow}_${rawKey}`);
+  const claim = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(cacheRef);
+    const nowMs = Date.now();
+    if (snap.exists) {
+      const saved = snap.data() || {};
+      if (saved.status === 'completed'
+          && nowMs - Number(saved.createdAtMs || 0) < IDEMPOTENCY_TTL_MS
+          && saved.result) {
+        return { replay: true, result: { ...saved.result, idempotentReplay: true } };
+      }
+      if (saved.status === 'in_progress'
+          && nowMs - Number(saved.lockedAtMs || 0) < IDEMPOTENCY_LOCK_TTL_MS) {
+        fail('already-exists', 'This request is already being processed. Please wait and retry.');
+      }
+    }
+    upsertInTx(tx, cacheRef, snap.exists, {
+      status: 'in_progress',
+      workflow,
+      uid: identity.uid,
+      lockedAtMs: nowMs,
+    });
+    return { replay: false };
+  });
+  if (claim.replay) return claim.result;
+
+  let result;
+  try {
+    result = await execute();
+  } catch (error) {
+    try {
+      await cacheRef.delete();
+    } catch (_) {
+      // Lock also expires automatically after IDEMPOTENCY_LOCK_TTL_MS.
+    }
+    throw error;
+  }
+
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(cacheRef);
+      upsertInTx(tx, cacheRef, snap.exists, {
+        status: 'completed',
+        workflow,
+        uid: identity.uid,
+        createdAtMs: Date.now(),
+        result: serialize(result),
+      });
+    });
+  } catch (error) {
+    console.warn('Idempotency completion write failed:', error?.message || error);
+  }
+  return result;
+}
+
+function scheduleBackground(options, task) {
+  const promise = Promise.resolve()
+    .then(task)
+    .catch((error) => {
+      console.error('Blood Connect background task failed:', error?.message || error);
+    });
+  if (typeof options?.waitUntil === 'function') {
+    options.waitUntil(promise);
+  }
 }
 
 function liveChat(conversation, request, senderId) {
@@ -739,6 +845,10 @@ export async function notify(db, env, userId, payload, options = {}) {
           sent = true;
           break;
         }
+        if (result?.circuitOpen) {
+          console.warn('FCM circuit open; skipping remaining retry attempts for token.');
+          break;
+        }
         if (result?.invalidToken) {
           const current = (await device.ref.get()).data();
           if (current?.fcmToken === token) await device.ref.delete();
@@ -760,6 +870,7 @@ export async function notify(db, env, userId, payload, options = {}) {
 
 async function notifyChatMessage(db, env, identity, data) {
   const senderId = actorId(identity);
+  await rateLimit(db, `chat_notify_${senderId}`, 60, 5 * 60_000);
   const conversationId = validateId(data?.conversationId, 'conversation');
   const messageId = validateId(data?.messageId, 'message');
   const conversationRef = db.doc(`conversations/${conversationId}`);
@@ -817,6 +928,7 @@ async function notifyChatMessage(db, env, identity, data) {
 
 async function blockUser(db, identity, data) {
   const { user, ref, otherId, conversation, request } = await chatContext(db, identity, data);
+  await rateLimit(db, `block_${user.uid}`, 30);
   await db.runTransaction(async (tx) => {
     const currentSnapshot = await tx.get(ref);
     const current = currentSnapshot.data();
@@ -877,6 +989,7 @@ async function reportConversation(db, identity, data) {
 async function sharePhoneNumber(db, env, identity, data) {
   if (data?.confirm !== true) fail('failed-precondition', 'Explicit confirmation is required.');
   const { user, conversationId, ref, otherId } = await chatContext(db, identity, data);
+  await rateLimit(db, `share_phone_${user.uid}`, 20);
   const messageId = crypto.randomUUID();
   const messageRef = ref.collection('messages').doc(messageId);
   const notificationKey = `chat_${conversationId}_${messageId}`;
@@ -1601,6 +1714,7 @@ async function discoverRequests(db, identity, data) {
 
 async function findDonors(db, identity, data) {
   const user = await actor(db, identity);
+  await rateLimit(db, `find_donors_${user.uid}`, 60, 5 * 60_000);
   validateCoordinates(data || {});
   const radius = radiusKm(data?.radiusKm);
   const resultLimit = Math.min(100, Number(data?.limit) || 100);
@@ -2013,6 +2127,7 @@ export async function redeemReward(db, identity, data) {
   const user = await actor(db, identity);
   assertPayloadFields(data, ['itemId']);
   const itemId = validateId(data?.itemId, 'reward item ID');
+  await rateLimit(db, `reward_redeem_${user.uid}`, 10);
   const userRef = db.doc(`users/${user.uid}`);
   const itemRef = db.doc(`reward_items/${itemId}`);
   const redemptionRef = db.collection('redemptions').doc();
@@ -2227,6 +2342,7 @@ export async function createVoiceCallSession(db, env, identity, data) {
   const requestId = validateId(data?.requestId, 'request ID');
   const calleeId = validateId(data?.calleeId, 'callee ID');
   if (caller.uid === calleeId) fail('invalid-argument', 'You cannot call yourself.');
+  await rateLimit(db, `voice_calls_${caller.uid}`, 20);
   agoraConfig(env);
 
   const sessionId = crypto.randomUUID();
@@ -2590,6 +2706,7 @@ async function exportPage(db, identity, data) {
   const user = await actor(db, identity);
   const allowed = ['users', 'blood_requests', 'donations', 'sosRequests', 'misuse_reports', 'feedback', 'notifications', 'audit_logs'];
   if (!allowed.includes(data?.collection)) fail('invalid-argument', 'Invalid export collection.');
+  await rateLimit(db, `export_${user.uid}`, user.role === 'admin' ? 60 : 15);
   let query = db.collection(data.collection);
   if (data.admin === true) {
     if (user.role !== 'admin') fail('permission-denied', 'Administrator required.');
@@ -2714,6 +2831,7 @@ async function adminRequestAction(db, identity, data) {
 
 async function inviteDonor(db, env, identity, data) {
   const user = await actor(db, identity);
+  await rateLimit(db, `invite_${user.uid}`, 30);
   const requestId = validateId(data?.requestId, 'request ID');
   const donorId = validateId(data?.donorId, 'donor ID');
   const reqRef = db.doc(`blood_requests/${requestId}`);
@@ -2747,6 +2865,7 @@ async function inviteDonor(db, env, identity, data) {
 export async function startPreAcceptChat(db, identity, data) {
   const user = await actor(db, identity);
   assertPayloadFields(data, ['requestId', 'donorId']);
+  await rateLimit(db, `chat_start_${user.uid}`, 30);
   const requestId = validateId(data?.requestId, 'request ID');
   const reqRef = db.doc(`blood_requests/${requestId}`);
   const request = (await reqRef.get()).data();
@@ -2807,10 +2926,11 @@ export async function sendPreAcceptMessage(db, env, identity, data) {
   const user = await actor(db, identity);
   assertPayloadFields(data, ['conversationId', 'body']);
   const conversationId = validateId(data?.conversationId, 'conversation ID');
-  const body = typeof data?.body === 'string' ? data.body.trim() : '';
+  const body = text(data?.body, 2000, true);
   if (!body || body.length > 2000) {
     fail('invalid-argument', 'Message must be between 1 and 2000 characters.');
   }
+  await rateLimit(db, `chat_msg_${user.uid}`, 60, 5 * 60_000);
 
   const conversationRef = db.doc(`conversations/${conversationId}`);
   const messageId = crypto.randomUUID();
@@ -2945,16 +3065,20 @@ async function donorInvitations(db, identity, data) {
   };
 }
 
-async function donorAwarenessBanners(db, identity) {
+async function donorAwarenessBanners(db, env, identity) {
   const user = await actor(db, identity);
   if (user.role !== 'donor' || user.isDonor !== true) return { items: [] };
   const currentTime = Date.now();
-  const snap = await db.collection('awareness_banners')
-    .where('active', '==', true)
-    .limit(50)
-    .get();
-  const items = snap.docs
-    .map((doc) => ({ id: doc.id, ...serialize(doc.data()) }))
+  let banners = await sharedEdgeCache.get('banners:active', env);
+  if (!Array.isArray(banners)) {
+    const snap = await db.collection('awareness_banners')
+      .where('active', '==', true)
+      .limit(50)
+      .get();
+    banners = snap.docs.map((doc) => ({ id: doc.id, ...serialize(doc.data()) }));
+    await sharedEdgeCache.set('banners:active', banners, 30, env);
+  }
+  const items = banners
     .filter((b) => (Number(b.startAt) || 0) <= currentTime && (!b.endAt || Number(b.endAt) > currentTime))
     .sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0));
   return { items };
@@ -3274,118 +3398,139 @@ async function manageAwarenessBanner(db, identity, data) {
   return { id: ref.id };
 }
 
-export async function callWorkflow(name, identity, data, env) {
+export async function callWorkflow(name, identity, data, env, options = {}) {
   const db = new FirestoreRestClient(env);
-  switch (name) {
-    case 'adminAnalytics':
-      return adminAnalytics(db, env, identity, data);
-    case 'reviewEmergencyRequest':
-      return reviewEmergencyRequest(db, identity, data);
-    case 'reviewVerification':
-      return reviewVerification(db, env, identity, data);
-    case 'manageAwarenessBanner':
-      return manageAwarenessBanner(db, identity, data);
-    case 'participantRequests':
-      return participantRequests(db, identity, data);
-    case 'donorInvitations':
-      return donorInvitations(db, identity, data);
-    case 'donorAwarenessBanners':
-      return donorAwarenessBanners(db, identity);
-    case 'recordBannerEvent':
-      return recordBannerEvent(db, identity, data);
-    case 'submitReport':
-      return submitReport(db, identity, data);
-    case 'exportPage':
-      return exportPage(db, identity, data);
-    case 'adminAction':
-      return adminAction(db, identity, data);
-    case 'adminRequestAction':
-      return adminRequestAction(db, identity, data);
-    case 'inviteDonor':
-      return inviteDonor(db, env, identity, data);
-    case 'markDonorNotReady':
-      return markDonorNotReady(db, identity, data);
-    case 'manageHospital':
-      return manageHospital(db, identity, data);
-    case 'suggestHospital':
-      return suggestHospital(db, identity, data);
-    case 'manageBloodDrive':
-      return manageBloodDrive(db, identity, data);
-    case 'updateTravelStatus':
-      return updateTravelStatus(db, identity, data);
-    case 'createAppointment':
-      return createAppointment(db, identity, data);
-    case 'cancelAppointment':
-      return cancelAppointment(db, identity, data);
-    case 'notifyChatMessage':
-      return notifyChatMessage(db, env, identity, data);
-    case 'startPreAcceptChat':
-      return startPreAcceptChat(db, identity, data);
-    case 'sendPreAcceptMessage':
-      return sendPreAcceptMessage(db, env, identity, data);
-    case 'markConversationRead':
-      return markConversationRead(db, identity, data);
-    case 'blockUser':
-      return blockUser(db, identity, data);
-    case 'unblockUser':
-      return unblockUser(db, identity, data);
-    case 'reportConversation':
-      return reportConversation(db, identity, data);
-    case 'sharePhoneNumber':
-      return sharePhoneNumber(db, env, identity, data);
-    case 'createSosAlert':
-      return createSosAlert(db, env, identity, data);
-    case 'getSos':
-      return getSos(db, identity, data);
-    case 'resolveSos':
-      return resolveSos(db, identity, data);
-    case 'confirmDonation':
-      return confirmDonation(db, env, identity, data);
-    case 'donationHistory':
-      return donationHistory(db, identity, data);
-    case 'verifyCertificate':
-      return verifyCertificate(db, identity, data);
-    case 'manageRewardItem':
-      return manageRewardItem(db, identity, data);
-    case 'redeemReward':
-      return redeemReward(db, identity, data);
-    case 'adminUpdateRedemption':
-      return adminUpdateRedemption(db, identity, data, env);
-    case 'createVoiceCallSession':
-      return createVoiceCallSession(db, env, identity, data);
-    case 'getVoiceCallToken':
-      return getVoiceCallToken(db, env, identity, data);
-    case 'updateVoiceCallSession':
-      return updateVoiceCallSession(db, env, identity, data);
-    case 'acknowledgeDonation':
-      return acknowledgeDonation(db, identity, data);
-    case 'disputeDonation':
-      return disputeDonation(db, identity, data);
-    case 'submitDonationDispute':
-      return submitDonationDispute(db, identity, data);
-    case 'getDonorContact':
-      return getDonorContact(db, identity);
-    case 'createBloodRequest':
-      return createBloodRequest(db, env, identity, data);
-    case 'acceptDonation':
-      return acceptDonation(db, identity, data);
-    case 'declineRequest':
-      return declineRequest(db, identity, data);
-    case 'updateAssignment':
-      return updateAssignment(db, identity, data);
-    case 'closeRequest':
-      return closeRequest(db, identity, data);
-    case 'getRequest':
-      return getRequest(db, identity, data);
-    case 'discoverRequests':
-      return discoverRequests(db, identity, data);
-    case 'findDonors':
-      return findDonors(db, identity, data);
-    case 'notifyRequest':
-      return notifyRequest(db, env, identity, data);
-    default:
-      fail('not-found', `Unsupported workflow: ${name}`);
+  const execute = async () => {
+    switch (name) {
+      case 'adminAnalytics':
+        return adminAnalytics(db, env, identity, data);
+      case 'reviewEmergencyRequest':
+        return reviewEmergencyRequest(db, identity, data);
+      case 'reviewVerification':
+        return reviewVerification(db, env, identity, data);
+      case 'manageAwarenessBanner': {
+        const res = await manageAwarenessBanner(db, identity, data);
+        scheduleBackground(options, () => sharedEdgeCache.del('banners:active', env));
+        return res;
+      }
+      case 'participantRequests':
+        return participantRequests(db, identity, data);
+      case 'donorInvitations':
+        return donorInvitations(db, identity, data);
+      case 'donorAwarenessBanners':
+        return donorAwarenessBanners(db, env, identity);
+      case 'recordBannerEvent':
+        return recordBannerEvent(db, identity, data);
+      case 'submitReport':
+        return submitReport(db, identity, data);
+      case 'exportPage':
+        return exportPage(db, identity, data);
+      case 'adminAction':
+        return adminAction(db, identity, data);
+      case 'adminRequestAction':
+        return adminRequestAction(db, identity, data);
+      case 'inviteDonor':
+        return inviteDonor(db, env, identity, data);
+      case 'markDonorNotReady':
+        return markDonorNotReady(db, identity, data);
+      case 'manageHospital':
+        return manageHospital(db, identity, data);
+      case 'suggestHospital':
+        return suggestHospital(db, identity, data);
+      case 'manageBloodDrive':
+        return manageBloodDrive(db, identity, data);
+      case 'updateTravelStatus':
+        return updateTravelStatus(db, identity, data);
+      case 'createAppointment':
+        return createAppointment(db, identity, data);
+      case 'cancelAppointment':
+        return cancelAppointment(db, identity, data);
+      case 'notifyChatMessage':
+        return notifyChatMessage(db, env, identity, data);
+      case 'startPreAcceptChat':
+        return startPreAcceptChat(db, identity, data);
+      case 'sendPreAcceptMessage':
+        return sendPreAcceptMessage(db, env, identity, data);
+      case 'markConversationRead':
+        return markConversationRead(db, identity, data);
+      case 'blockUser':
+        return blockUser(db, identity, data);
+      case 'unblockUser':
+        return unblockUser(db, identity, data);
+      case 'reportConversation':
+        return reportConversation(db, identity, data);
+      case 'sharePhoneNumber':
+        return sharePhoneNumber(db, env, identity, data);
+      case 'createSosAlert':
+        return createSosAlert(db, env, identity, data);
+      case 'getSos':
+        return getSos(db, identity, data);
+      case 'resolveSos':
+        return resolveSos(db, identity, data);
+      case 'confirmDonation':
+        return confirmDonation(db, env, identity, data);
+      case 'donationHistory':
+        return donationHistory(db, identity, data);
+      case 'verifyCertificate':
+        return verifyCertificate(db, identity, data);
+      case 'manageRewardItem':
+        return manageRewardItem(db, identity, data);
+      case 'redeemReward':
+        return redeemReward(db, identity, data);
+      case 'adminUpdateRedemption':
+        return adminUpdateRedemption(db, identity, data, env);
+      case 'createVoiceCallSession':
+        return createVoiceCallSession(db, env, identity, data);
+      case 'getVoiceCallToken':
+        return getVoiceCallToken(db, env, identity, data);
+      case 'updateVoiceCallSession':
+        return updateVoiceCallSession(db, env, identity, data);
+      case 'acknowledgeDonation':
+        return acknowledgeDonation(db, identity, data);
+      case 'disputeDonation':
+        return disputeDonation(db, identity, data);
+      case 'submitDonationDispute':
+        return submitDonationDispute(db, identity, data);
+      case 'getDonorContact':
+        return getDonorContact(db, identity);
+      case 'createBloodRequest':
+        return createBloodRequest(db, env, identity, data);
+      case 'acceptDonation':
+        return acceptDonation(db, identity, data);
+      case 'declineRequest':
+        return declineRequest(db, identity, data);
+      case 'updateAssignment':
+        return updateAssignment(db, identity, data);
+      case 'closeRequest':
+        return closeRequest(db, identity, data);
+      case 'getRequest':
+        return getRequest(db, identity, data);
+      case 'discoverRequests':
+        return discoverRequests(db, identity, data);
+      case 'findDonors':
+        return findDonors(db, identity, data);
+      case 'notifyRequest':
+        return notifyRequest(db, env, identity, data);
+      default:
+        fail('not-found', `Unsupported workflow: ${name}`);
+    }
+  };
+  const result = await withIdempotency(
+    db,
+    identity,
+    name,
+    options?.idempotencyKey,
+    execute,
+  );
+  if (env?.BACKGROUND_QUEUE && typeof env.BACKGROUND_QUEUE.send === 'function'
+      && ['createBloodRequest', 'createSosAlert', 'confirmDonation'].includes(name)) {
+    scheduleBackground(options, () => env.BACKGROUND_QUEUE.send({
+      workflow: name,
+      uid: identity.uid,
+      timestampMs: Date.now(),
+    }));
   }
+  return result;
 }
 
 export async function expireOpenRequestsForWorker(env) {

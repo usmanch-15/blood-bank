@@ -16,6 +16,7 @@ import '../../utils/feedback.dart';
 import '../../utils/input_formatters.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../widgets/custom_text_field.dart';
 import '../../widgets/dashboard_components.dart';
 import '../../widgets/status_badge.dart';
@@ -143,11 +144,9 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
     if (!isValid) return;
 
     if (_requiredByDate == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context).requiredDateMissing),
-          backgroundColor: Colors.red,
-        ),
+      AppFeedback.error(
+        context,
+        AppLocalizations.of(context).requiredDateMissing,
       );
       return;
     }
@@ -156,11 +155,9 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
     final units = int.tryParse(_unitsRequiredController.text.trim());
 
     if (age == null || units == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context).invalidAgeUnits),
-          backgroundColor: Colors.red,
-        ),
+      AppFeedback.error(
+        context,
+        AppLocalizations.of(context).invalidAgeUnits,
       );
       return;
     }
@@ -212,7 +209,7 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).requestSubmitted),
-            backgroundColor: Colors.green,
+            backgroundColor: AppColors.adaptiveSuccess(context),
           ),
         );
 
@@ -511,17 +508,17 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
 
                     const SizedBox(height: AppSpacing.sm),
                     SizedBox(
-                      height: 52,
+                      height: AppSpacing.touchTargetMin + 4,
                       child: FilledButton.icon(
                         onPressed: _isLoading ? null : _submitRequest,
                         icon:
                             _isLoading
-                                ? const SizedBox(
+                                ? SizedBox(
                                   width: 20,
                                   height: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Colors.white,
+                                    color: c.onPrimary,
                                   ),
                                 )
                                 : const Icon(Icons.send_rounded, size: 18),
@@ -544,12 +541,8 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
     );
   }
 
-  Widget _sectionTitle(String text) => Text(
-    text,
-    style: Theme.of(
-      context,
-    ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-  );
+  Widget _sectionTitle(String text) =>
+      Text(text, style: AppTypography.title(context));
 
   Widget _genderSelector() {
     final c = Theme.of(context).colorScheme;
@@ -613,9 +606,9 @@ class _BloodRequestFormScreenState extends State<BloodRequestFormScreen> {
                   bg,
                   textDirection: TextDirection.ltr,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: selected ? Colors.white : c.onSurface,
-                    fontWeight: FontWeight.w700,
+                  style: AppTypography.label(
+                    context,
+                    color: selected ? c.onPrimary : c.onSurface,
                   ),
                 ),
               ),

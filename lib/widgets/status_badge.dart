@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 
-enum BadgeStatus { verified, pending, rejected, custom }
+enum BadgeStatus { verified, pending, rejected, accepted, completed, info, custom }
 
 class StatusBadge extends StatelessWidget {
   final BadgeStatus status;
@@ -40,6 +40,24 @@ class StatusBadge extends StatelessWidget {
       customColor = null,
       icon = null;
 
+  const StatusBadge.accepted({super.key, String? label})
+    : status = BadgeStatus.accepted,
+      customLabel = label,
+      customColor = null,
+      icon = null;
+
+  const StatusBadge.completed({super.key, String? label})
+    : status = BadgeStatus.completed,
+      customLabel = label,
+      customColor = null,
+      icon = null;
+
+  const StatusBadge.info({super.key, required String label})
+    : status = BadgeStatus.info,
+      customLabel = label,
+      customColor = null,
+      icon = null;
+
   String get _label {
     switch (status) {
       case BadgeStatus.verified:
@@ -48,6 +66,12 @@ class StatusBadge extends StatelessWidget {
         return customLabel ?? 'Pending';
       case BadgeStatus.rejected:
         return customLabel ?? 'Rejected';
+      case BadgeStatus.accepted:
+        return customLabel ?? 'Accepted';
+      case BadgeStatus.completed:
+        return customLabel ?? 'Completed';
+      case BadgeStatus.info:
+        return customLabel ?? 'Info';
       case BadgeStatus.custom:
         return customLabel!;
     }
@@ -56,11 +80,15 @@ class StatusBadge extends StatelessWidget {
   Color _color(BuildContext context) {
     switch (status) {
       case BadgeStatus.verified:
+      case BadgeStatus.accepted:
+      case BadgeStatus.completed:
         return AppColors.adaptiveSuccess(context);
       case BadgeStatus.pending:
         return AppColors.adaptiveWarning(context);
       case BadgeStatus.rejected:
         return AppColors.adaptiveError(context);
+      case BadgeStatus.info:
+        return AppColors.adaptiveInfo(context);
       case BadgeStatus.custom:
         return customColor!;
     }
@@ -70,11 +98,16 @@ class StatusBadge extends StatelessWidget {
     if (icon != null) return icon!;
     switch (status) {
       case BadgeStatus.verified:
+      case BadgeStatus.completed:
         return Icons.check_circle_rounded;
+      case BadgeStatus.accepted:
+        return Icons.handshake_rounded;
       case BadgeStatus.pending:
         return Icons.schedule_rounded;
       case BadgeStatus.rejected:
         return Icons.cancel_rounded;
+      case BadgeStatus.info:
+        return Icons.info_rounded;
       case BadgeStatus.custom:
         return Icons.label_rounded;
     }

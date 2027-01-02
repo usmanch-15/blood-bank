@@ -3,6 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../maps/hospital_location_screen.dart';
+import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../services/appointment_service.dart';
 import '../../utils/feedback.dart';
 import '../../widgets/dashboard_components.dart';
@@ -200,44 +202,55 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
           dashboardText(context, 'Donation appointments', 'عطیہ کے اوقات'),
         ),
       ),
-      body:
-          _loadingProfile
-              ? Padding(
-                padding: dashboardInsets(context),
-                child: const PremiumLoading(rows: 3),
-              )
-              : _profileError != null
-              ? PremiumErrorState(
-                onRetry: () {
-                  setState(() {
-                    _loadingProfile = true;
-                    _profileError = null;
-                  });
-                  _loadLastDonation();
-                },
-                message: dashboardText(
-                  context,
-                  'Could not load your donor profile.',
-                  'آپ کی پروفائل لوڈ نہیں ہو سکی۔',
-                ),
-              )
-              : ListView(
-                padding: dashboardInsets(context),
-                children: [
-                  DashboardPanel(
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            dashboardText(
-                              context,
-                              'Schedule a donation',
-                              'عطیہ کا وقت طے کریں',
-                            ),
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
+      body: AmbientBackdrop(
+        child:
+            _loadingProfile
+                ? Padding(
+                  padding: dashboardInsets(context),
+                  child: const PremiumLoading(rows: 3),
+                )
+                : _profileError != null
+                ? PremiumErrorState(
+                  onRetry: () {
+                    setState(() {
+                      _loadingProfile = true;
+                      _profileError = null;
+                    });
+                    _loadLastDonation();
+                  },
+                  message: dashboardText(
+                    context,
+                    'Could not load your donor profile.',
+                    'آپ کی پروفائل لوڈ نہیں ہو سکی۔',
+                  ),
+                )
+                : GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => FocusScope.of(context).unfocus(),
+                  child: ListView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: dashboardInsets(
+                      context,
+                      bottom:
+                          AppSpacing.xxxl +
+                          MediaQuery.viewInsetsOf(context).bottom,
+                    ),
+                    children: [
+                      DashboardPanel(
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                dashboardText(
+                                  context,
+                                  'Schedule a donation',
+                                  'عطیہ کا وقت طے کریں',
+                                ),
+                                style: AppTypography.title(context),
+                              ),
                           const SizedBox(height: 6),
                           Text(
                             dashboardText(
@@ -475,6 +488,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
                   ),
                 ],
               ),
+            ),
+      ),
     );
   }
 }

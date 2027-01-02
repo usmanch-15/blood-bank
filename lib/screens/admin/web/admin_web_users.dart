@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -22,6 +24,7 @@ class _AdminWebUsersState extends State<AdminWebUsers>
   late TabController _tabController;
   final FirestoreService _firestoreService = FirestoreService();
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
   String _searchQuery = '';
   String _roleFilter = 'All';
   static const int _pageSize = 50;
@@ -38,12 +41,19 @@ class _AdminWebUsersState extends State<AdminWebUsers>
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
     _searchController.addListener(() {
-      setState(() => _searchQuery = _searchController.text.toLowerCase());
+      _searchDebounce?.cancel();
+      _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+        final next = _searchController.text.toLowerCase();
+        if (mounted && _searchQuery != next) {
+          setState(() => _searchQuery = next);
+        }
+      });
     });
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();

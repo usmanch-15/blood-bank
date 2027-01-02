@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import '../core/errors/app_exceptions.dart';
 import '../utils/account_policy.dart';
+import '../utils/auth_abuse_guard.dart';
 import '../utils/validators.dart';
 import 'notification_service.dart';
 import 'push_navigation_service.dart';
@@ -19,9 +21,11 @@ class AuthService {
     required String email,
     required String password,
   }) async {
+    final trimmedEmail = email.trim();
+    AuthAbuseGuard.shared.checkLoginAllowed(trimmedEmail);
     try {
       final credential = await _auth.signInWithEmailAndPassword(
-        email: email.trim(),
+        email: trimmedEmail,
         password: password,
       );
 
@@ -41,9 +45,19 @@ class AuthService {
         'lastLoginAt': FieldValue.serverTimestamp(),
       });
 
+      AuthAbuseGuard.shared.recordLoginSuccess(trimmedEmail);
       return credential;
     } on FirebaseAuthException catch (e) {
+      if (const [
+        'wrong-password',
+        'invalid-credential',
+        'user-not-found',
+      ].contains(e.code)) {
+        AuthAbuseGuard.shared.recordLoginFailure(trimmedEmail);
+      }
       throw _handleAuthError(e);
+    } on AuthException {
+      rethrow;
     }
   }
 
@@ -57,6 +71,7 @@ class AuthService {
     String? bloodGroup,
     String? cnic, // ✅ NEW
   }) async {
+    AuthAbuseGuard.shared.checkSignupAllowed(email);
     if (!const ['donor', 'receiver'].contains(role)) {
       throw ArgumentError('Choose donor or receiver.');
     }
@@ -397,8 +412,11 @@ class AuthService {
 
   // ✅ Password reset
   Future<void> resetPassword(String email) async {
+    final trimmed = email.trim();
+    AuthAbuseGuard.shared.checkResetAllowed(trimmed);
     try {
-      await _auth.sendPasswordResetEmail(email: email.trim());
+      await _auth.sendPasswordResetEmail(email: trimmed);
+      AuthAbuseGuard.shared.recordResetSent(trimmed);
     } on FirebaseAuthException catch (e) {
       throw _handleAuthError(e);
     }
@@ -425,6 +443,12 @@ class AuthService {
         return 'Email format sahi nahi hai.';
       case 'weak-password':
         return 'Password kam az kam 6 characters ka hona chahiye.';
+      case 'too-many-requests':
+        return 'Buhat zyada koshishein ki gayi hain. Thori dair baad dobara try karein.';
+      case 'user-disabled':
+        return 'Yeh account band ya suspend kar diya gaya hai.';
+      case 'operation-not-allowed':
+        return 'Yeh authentication method filhal faal nahi hai.';
       case 'network-request-failed':
         return 'Internet connection check karein.';
       default:

@@ -56,13 +56,14 @@ class DonorMarkerAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
+    final hasImage = imageUrl != null && imageUrl!.isNotEmpty;
     return CircleAvatar(
       radius: 22,
       backgroundColor: c.primaryContainer,
-      backgroundImage:
-          imageUrl == null || imageUrl!.isEmpty ? null : NetworkImage(imageUrl!),
+      backgroundImage: hasImage ? NetworkImage(imageUrl!) : null,
+      onBackgroundImageError: hasImage ? (_, __) {} : null,
       child:
-          imageUrl == null || imageUrl!.isEmpty
+          !hasImage
               ? Text(
                 bloodGroup,
                 style: TextStyle(

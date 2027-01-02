@@ -7,6 +7,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../constants/app_colors.dart';
 import '../constants/app_spacing.dart';
 import '../constants/app_theme.dart';
+import '../utils/app_animations.dart';
 
 String dashboardText(BuildContext context, String en, String ur) =>
     Localizations.localeOf(context).languageCode == 'ur' ? ur : en;
@@ -280,9 +281,11 @@ class MetricStatCard extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     final tone = accent ?? c.primary;
     final isLight = Theme.of(context).brightness == Brightness.light;
-    return Material(
-      color: c.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+    return TapScaleFeedback(
+      onTap: onTap,
+      child: Material(
+        color: c.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
@@ -342,6 +345,7 @@ class MetricStatCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -430,8 +434,10 @@ class DashboardAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+    return TapScaleFeedback(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: AppSpacing.md),
       decoration: BoxDecoration(
         color: c.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
@@ -477,6 +483,7 @@ class DashboardAction extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -684,6 +691,39 @@ class OpportunityCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Keyboard-aware scrollable container that dismisses soft keyboards on tap/drag
+/// and prevents keyboard overlap with bottom action buttons on form screens.
+class KeyboardSafeScrollView extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+
+  const KeyboardSafeScrollView({
+    super.key,
+    required this.child,
+    this.padding,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: padding ??
+            EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.xxxl + bottomInset,
+            ),
+        child: child,
       ),
     );
   }

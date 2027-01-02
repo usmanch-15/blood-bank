@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/app_animations.dart';
 
 /// ✅ NEW — skeleton loading placeholders. Implemented with a plain
 /// AnimationController (no extra pubspec dependency needed) rather than
@@ -33,6 +34,7 @@ class LoadingShimmer extends StatefulWidget {
 class _LoadingShimmerState extends State<LoadingShimmer>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  bool _started = false;
 
   @override
   void initState() {
@@ -40,7 +42,17 @@ class _LoadingShimmerState extends State<LoadingShimmer>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (!AppMotion.reduceMotion(context)) {
+      _controller.repeat();
+    }
   }
 
   @override
@@ -58,6 +70,18 @@ class _LoadingShimmerState extends State<LoadingShimmer>
         isDark ? const Color(0xFF1E2734) : const Color(0xFFE9EDF2);
     final highlightColor =
         isDark ? const Color(0xFF2B3748) : const Color(0xFFF6F8FA);
+    if (AppMotion.reduceMotion(context)) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          shape: isCircle ? BoxShape.circle : BoxShape.rectangle,
+          borderRadius:
+              isCircle ? null : (widget.borderRadius ?? BorderRadius.circular(8)),
+          color: baseColor,
+        ),
+      );
+    }
 
     return AnimatedBuilder(
       animation: _controller,
@@ -103,5 +127,66 @@ class LoadingShimmerList extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Memory-bounded lazy network image with shimmer loading placeholder and safe error fallback.
+class LazyNetworkImage extends StatelessWidget {
+  final String imageUrl;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final BorderRadius? borderRadius;
+  final int? cacheWidth;
+  final int? cacheHeight;
+  final Widget? fallback;
+
+  const LazyNetworkImage({
+    super.key,
+    required this.imageUrl,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    this.borderRadius,
+    this.cacheWidth,
+    this.cacheHeight,
+    this.fallback,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (imageUrl.trim().isEmpty) {
+      return fallback ?? const SizedBox.shrink();
+    }
+    final image = Image.network(
+      imageUrl,
+      width: width,
+      height: height,
+      fit: fit,
+      cacheWidth: cacheWidth,
+      cacheHeight: cacheHeight,
+      loadingBuilder: (context, child, progress) {
+        if (progress == null) return child;
+        return LoadingShimmer(
+          width: width ?? double.infinity,
+          height: height ?? 100,
+          borderRadius: borderRadius,
+        );
+      },
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || AppMotion.reduceMotion(context)) {
+          return child;
+        }
+        return AnimatedOpacity(
+          opacity: frame == null ? 0 : 1,
+          duration: AppMotion.fast,
+          curve: AppMotion.snappy,
+          child: child,
+        );
+      },
+      errorBuilder: (_, __, ___) => fallback ?? const SizedBox.shrink(),
+    );
+    if (borderRadius == null) return image;
+    return ClipRRect(borderRadius: borderRadius!, child: image);
   }
 }

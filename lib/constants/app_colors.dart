@@ -123,4 +123,46 @@ class AppColors {
 
   static Color adaptiveInfo(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark ? infoDark : info;
+
+  /// Resolves semantic status colors consistently across Light and Dark modes
+  /// for Success, Error, Warning, Information, Pending, Accepted, Completed, Rejected.
+  static Color semanticStatusColor(BuildContext context, String status) {
+    switch (status.trim().toLowerCase()) {
+      case 'success':
+      case 'verified':
+      case 'approved':
+      case 'accepted':
+      case 'agreed':
+      case 'completed':
+      case 'fulfilled':
+      case 'donated':
+      case 'eligible':
+      case 'active':
+        return adaptiveSuccess(context);
+      case 'warning':
+      case 'pending':
+      case 'requested':
+      case 'in_progress':
+      case 'partially_fulfilled':
+      case 'en_route':
+      case 'arrived':
+      case 'waiting':
+        return adaptiveWarning(context);
+      case 'error':
+      case 'rejected':
+      case 'cancelled':
+      case 'expired':
+      case 'failed':
+      case 'critical':
+      case 'emergency':
+      case 'suspended':
+        return adaptiveError(context);
+      case 'info':
+      case 'information':
+      case 'open':
+      case 'created':
+      default:
+        return adaptiveInfo(context);
+    }
+  }
 }

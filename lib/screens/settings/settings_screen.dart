@@ -52,7 +52,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(AppLocalizations.of(context).settings)),
-      body: StreamBuilder<dynamic>(
+      body: AmbientBackdrop(
+        child: StreamBuilder<dynamic>(
         stream: _settingsService.profileStream(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -165,6 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           );
         },
       ),
+      ),
     );
   }
 
@@ -268,7 +270,7 @@ class _ProfileTile extends StatelessWidget {
   }
 }
 
-class _NotificationsTile extends StatelessWidget {
+class _NotificationsTile extends StatefulWidget {
   final Map<String, dynamic> data;
   final SettingsService settingsService;
   final void Function(String, {bool isError}) onSnack;
@@ -280,12 +282,80 @@ class _NotificationsTile extends StatelessWidget {
   });
 
   @override
+  State<_NotificationsTile> createState() => _NotificationsTileState();
+}
+
+class _NotificationsTileState extends State<_NotificationsTile> {
+  bool? _masterOverride;
+  bool? _sosOverride;
+  bool? _rewardsOverride;
+  bool? _announcementsOverride;
+
+  @override
+  void didUpdateWidget(covariant _NotificationsTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data['notificationsEnabled'] !=
+        widget.data['notificationsEnabled']) {
+      _masterOverride = null;
+    }
+    if (oldWidget.data['notificationPrefs'] !=
+        widget.data['notificationPrefs']) {
+      _sosOverride = null;
+      _rewardsOverride = null;
+      _announcementsOverride = null;
+    }
+  }
+
+  Future<void> _toggle({
+    bool? masterEnabled,
+    bool? sosAlerts,
+    bool? rewardUpdates,
+    bool? adminAnnouncements,
+  }) async {
+    setState(() {
+      if (masterEnabled != null) _masterOverride = masterEnabled;
+      if (sosAlerts != null) _sosOverride = sosAlerts;
+      if (rewardUpdates != null) _rewardsOverride = rewardUpdates;
+      if (adminAnnouncements != null) {
+        _announcementsOverride = adminAnnouncements;
+      }
+    });
+    try {
+      await widget.settingsService.updateNotificationPref(
+        masterEnabled: masterEnabled,
+        sosAlerts: sosAlerts,
+        rewardUpdates: rewardUpdates,
+        adminAnnouncements: adminAnnouncements,
+      );
+      if (masterEnabled != null) {
+        widget.onSnack(
+          masterEnabled
+              ? 'Notifications turned on'
+              : 'Notifications turned off — you will not receive SOS alerts.',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (masterEnabled != null) _masterOverride = null;
+        if (sosAlerts != null) _sosOverride = null;
+        if (rewardUpdates != null) _rewardsOverride = null;
+        if (adminAnnouncements != null) _announcementsOverride = null;
+      });
+      widget.onSnack(AppFeedback.message(e), isError: true);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final masterEnabled = data['notificationsEnabled'] != false;
-    final prefs = Map<String, dynamic>.from(data['notificationPrefs'] ?? {});
-    final sosAlerts = prefs['sosAlerts'] != false;
-    final rewardUpdates = prefs['rewardUpdates'] != false;
-    final adminAnnouncements = prefs['adminAnnouncements'] != false;
+    final masterEnabled =
+        _masterOverride ?? (widget.data['notificationsEnabled'] != false);
+    final prefs =
+        Map<String, dynamic>.from(widget.data['notificationPrefs'] ?? {});
+    final sosAlerts = _sosOverride ?? (prefs['sosAlerts'] != false);
+    final rewardUpdates = _rewardsOverride ?? (prefs['rewardUpdates'] != false);
+    final adminAnnouncements =
+        _announcementsOverride ?? (prefs['adminAnnouncements'] != false);
     final primary = Theme.of(context).colorScheme.primary;
 
     return DashboardPanel(
@@ -309,14 +379,7 @@ class _NotificationsTile extends StatelessWidget {
             ),
             value: masterEnabled,
             activeThumbColor: primary,
-            onChanged: (v) async {
-              await settingsService.updateNotificationPref(masterEnabled: v);
-              onSnack(
-                v
-                    ? 'Notifications turned on'
-                    : 'Notifications turned off — you will not receive SOS alerts.',
-              );
-            },
+            onChanged: (v) => _toggle(masterEnabled: v),
           ),
           const Divider(height: 1),
           SwitchListTile(
@@ -331,13 +394,7 @@ class _NotificationsTile extends StatelessWidget {
             value: masterEnabled && sosAlerts,
             activeThumbColor: primary,
             onChanged:
-                masterEnabled
-                    ? (v) async {
-                      await settingsService.updateNotificationPref(
-                        sosAlerts: v,
-                      );
-                    }
-                    : null,
+                masterEnabled ? (v) => _toggle(sosAlerts: v) : null,
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -347,13 +404,7 @@ class _NotificationsTile extends StatelessWidget {
             value: masterEnabled && rewardUpdates,
             activeThumbColor: primary,
             onChanged:
-                masterEnabled
-                    ? (v) async {
-                      await settingsService.updateNotificationPref(
-                        rewardUpdates: v,
-                      );
-                    }
-                    : null,
+                masterEnabled ? (v) => _toggle(rewardUpdates: v) : null,
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -368,11 +419,7 @@ class _NotificationsTile extends StatelessWidget {
             activeThumbColor: primary,
             onChanged:
                 masterEnabled
-                    ? (v) async {
-                      await settingsService.updateNotificationPref(
-                        adminAnnouncements: v,
-                      );
-                    }
+                    ? (v) => _toggle(adminAnnouncements: v)
                     : null,
           ),
         ],

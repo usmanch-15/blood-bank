@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../services/settings_service.dart';
 import '../../utils/input_formatters.dart';
 import '../../utils/validators.dart';
@@ -39,18 +41,20 @@ class _PhoneSettingsScreenState extends State<PhoneSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
         title: Text(AppLocalizations.of(context).verifyChangePhone),
       ),
-      body: Form(
-        key: _form,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: ListView(
-          padding: dashboardInsets(context),
-          children: [
-            DashboardPanel(
+      body: AmbientBackdrop(
+        child: Form(
+          key: _form,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: KeyboardSafeScrollView(
+            padding: dashboardInsets(
+              context,
+              bottom: AppSpacing.xxxl + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: DashboardPanel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -60,9 +64,12 @@ class _PhoneSettingsScreenState extends State<PhoneSettingsScreen> {
                         : AppLocalizations.of(context).verifiedPhone(
                           FirebaseAuth.instance.currentUser!.phoneNumber!,
                         ),
-                    style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant),
+                    style: AppTypography.body(
+                      context,
+                      color: c.onSurfaceVariant,
+                    ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: AppSpacing.lg),
                   TextFormField(
                     controller: _phone,
                     keyboardType: TextInputType.phone,
@@ -73,10 +80,10 @@ class _PhoneSettingsScreenState extends State<PhoneSettingsScreen> {
                       prefixIcon: const Icon(Icons.phone_outlined),
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppSpacing.xl),
                   SizedBox(
                     width: double.infinity,
-                    height: 50,
+                    height: AppSpacing.touchTargetMin,
                     child: FilledButton(
                       onPressed:
                           _busy
@@ -109,7 +116,7 @@ class _PhoneSettingsScreenState extends State<PhoneSettingsScreen> {
                 ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

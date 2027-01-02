@@ -60,12 +60,13 @@ class _ChatInboxScreenState extends State<ChatInboxScreen> {
                     builder: (_) => const CallHistoryScreen(),
                   ),
                 ),
-            icon: const Icon(Icons.call),
+            icon: const Icon(Icons.call_rounded),
           ),
         ],
       ),
-      body:
-          uid == null
+      body: AmbientBackdrop(
+        child:
+            uid == null
               ? Center(
                 child: Text(
                   _text(
@@ -222,6 +223,7 @@ class _ChatInboxScreenState extends State<ChatInboxScreen> {
                   );
                 },
               ),
+      ),
     );
   }
 }

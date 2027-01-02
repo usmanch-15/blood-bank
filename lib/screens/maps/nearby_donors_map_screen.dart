@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../utils/feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -40,6 +42,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
   String _search = '';
   double _radius = 100;
   final _map = MapController();
+  Timer? _searchDebounce;
   static const _radii = [5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0];
 
   bool _hasValidCoordinates(DonorWithDistance d) {
@@ -77,6 +80,7 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _map.dispose();
     super.dispose();
   }
@@ -392,7 +396,17 @@ class _NearbyDonorsMapScreenState extends State<NearbyDonorsMapScreen> {
                                   AppLocalizations.of(context).searchDonorName,
                               prefixIcon: const Icon(Icons.search),
                             ),
-                            onChanged: (v) => setState(() => _search = v),
+                            onChanged: (v) {
+                              _searchDebounce?.cancel();
+                              _searchDebounce = Timer(
+                                const Duration(milliseconds: 250),
+                                () {
+                                  if (mounted && _search != v) {
+                                    setState(() => _search = v);
+                                  }
+                                },
+                              );
+                            },
                           ),
                           if (widget.bloodGroup == null) ...[
                             const SizedBox(height: 10),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_constants.dart';
 import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/auth_service.dart';
 import '../../utils/feedback.dart';
@@ -92,29 +93,7 @@ class _SignUpScreenState extends State<SignUpScreen>
       if (mounted) _showSuccessDialog();
     } catch (e) {
       if (mounted) {
-        final c = Theme.of(context).colorScheme;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.error_outline_rounded, color: c.onError, size: 18),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    AppFeedback.message(e),
-                    style: TextStyle(fontSize: 13.5, color: c.onError),
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: c.error,
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.all(AppSpacing.lg),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-            ),
-          ),
-        );
+        AppFeedback.error(context, e);
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -198,61 +177,65 @@ class _SignUpScreenState extends State<SignUpScreen>
       appBar: AppBar(
         title: Text(dashboardText(context, 'Create Account', 'اکاؤنٹ بنائیں')),
       ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: AutofillGroup(
-              child: FadeTransition(
-                opacity: _fadeAnim,
-                child: SlideTransition(
-                  position: _slideAnim,
-                  child: SingleChildScrollView(
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-                    child: Form(
-                      key: _formKey,
-                      autovalidateMode: AutovalidateMode.onUserInteraction,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              _buildMiniLogo(),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      dashboardText(
-                                        context,
-                                        'Join Blood Connect',
-                                        'بلڈ کنیکٹ میں شامل ہوں',
+      body: AmbientBackdrop(
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: AppSpacing.maxAuthWidth + 40,
+              ),
+              child: AutofillGroup(
+                child: FadeTransition(
+                  opacity: _fadeAnim,
+                  child: SlideTransition(
+                    position: _slideAnim,
+                    child: KeyboardSafeScrollView(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        AppSpacing.sm,
+                        AppSpacing.lg,
+                        AppSpacing.xxxl,
+                      ),
+                      child: Form(
+                        key: _formKey,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                _buildMiniLogo(),
+                                const SizedBox(width: AppSpacing.md),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        dashboardText(
+                                          context,
+                                          'Join Blood Connect',
+                                          'بلڈ کنیکٹ میں شامل ہوں',
+                                        ),
+                                        style: AppTypography.display(context),
                                       ),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .headlineSmall,
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      dashboardText(
-                                        context,
-                                        'Save lives across Pakistan with verified donor matching.',
-                                        'پاکستان بھر میں تصدیق شدہ عطیہ نیٹ ورک کا حصہ بنیں۔',
+                                      const SizedBox(height: AppSpacing.xs),
+                                      Text(
+                                        dashboardText(
+                                          context,
+                                          'Save lives across Pakistan with verified donor matching.',
+                                          'پاکستان بھر میں تصدیق شدہ عطیہ نیٹ ورک کا حصہ بنیں۔',
+                                        ),
+                                        style: AppTypography.caption(context),
                                       ),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(color: c.onSurfaceVariant),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.lg),
+
+                          const SizedBox(height: AppSpacing.lg),
 
                           DashboardPanel(
                             child: Column(
@@ -502,6 +485,7 @@ class _SignUpScreenState extends State<SignUpScreen>
             ),
           ),
         ),
+      ),
       ),
     );
   }

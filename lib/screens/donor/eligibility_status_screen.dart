@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import '../../constants/app_colors.dart';
 import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
@@ -51,8 +52,10 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
           dashboardText(context, 'Eligibility Status', 'عطیے کی اہلیت'),
         ),
       ),
-      body: SafeArea(
-        child: StreamBuilder<UserModel?>(
+      body: AmbientBackdrop(
+        glowColor: AppTheme.ambientCrimson(context),
+        child: SafeArea(
+          child: StreamBuilder<UserModel?>(
           stream: _firestoreService.watchUser(user!.uid),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -96,8 +99,8 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
             return ListView(
               padding: dashboardInsets(context),
               children: [
-                DashboardPanel(
-                  tint: tone.withValues(alpha: 0.08),
+                AmbientHeroCard(
+                  accentGlow: tone.withValues(alpha: 0.14),
                   borderColor: tone.withValues(alpha: 0.35),
                   child: Column(
                     children: [
@@ -130,15 +133,14 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                               'ابھی اہل نہیں ہیں',
                             ),
                         textAlign: TextAlign.center,
-                        style: Theme.of(
-                          context,
-                        ).textTheme.headlineSmall?.copyWith(color: tone),
+                        style: AppTypography.display(context, color: tone),
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
                         message,
                         textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        style: AppTypography.body(
+                          context,
                           color: c.onSurfaceVariant,
                         ),
                       ),
@@ -167,8 +169,7 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                               '$daysLeft of 90 days remaining',
                               '۹۰ دن میں سے $daysLeft دن باقی ہیں',
                             ),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: c.onSurfaceVariant,
+                        style: AppTypography.caption(context).copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -319,17 +320,16 @@ class _EligibilityStatusScreenState extends State<EligibilityStatusScreen> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 Text(
                   l.medicalEligibilityDisclaimer,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                  style: AppTypography.caption(context),
                 ),
               ],
             );
           },
         ),
+      ),
       ),
     );
   }

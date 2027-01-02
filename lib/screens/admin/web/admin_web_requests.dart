@@ -165,7 +165,10 @@ class AdminEmergencyRequests extends StatelessWidget {
         itemBuilder: (context, index) {
           final doc = docs[index], data = doc.data();
           return ListTile(
-            leading: const Icon(Icons.emergency, color: Colors.red),
+            leading: Icon(
+              Icons.emergency_rounded,
+              color: Theme.of(context).colorScheme.error,
+            ),
             title: Text(
               '${data['bloodGroup']} • ${data['urgency'] ?? 'critical'}',
             ),
@@ -286,9 +289,9 @@ class _PendingUsersTab extends StatelessWidget {
     if (!context.mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('User approved successfully.'),
-        backgroundColor: Colors.green,
+      SnackBar(
+        content: const Text('User approved successfully.'),
+        backgroundColor: AppColors.adaptiveSuccess(context),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -329,9 +332,9 @@ class _PendingUsersTab extends StatelessWidget {
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('User rejected.'),
-          backgroundColor: Colors.red,
+        SnackBar(
+          content: const Text('User rejected.'),
+          backgroundColor: Theme.of(context).colorScheme.error,
           behavior: SnackBarBehavior.floating,
         ),
       );

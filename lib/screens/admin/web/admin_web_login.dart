@@ -3,6 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../../constants/app_colors.dart';
+import '../../../constants/app_spacing.dart';
+import '../../../constants/app_theme.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../services/auth_service.dart';
 import '../../../utils/feedback.dart';
@@ -102,7 +104,6 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
 
@@ -149,27 +150,25 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
                             ),
                           ],
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.bloodtype_rounded,
                           size: 36,
-                          color: Colors.white,
+                          color: c.onPrimary,
                         ),
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: AppSpacing.xl),
                       Text(
                         'Blood Connect Admin',
                         textAlign: TextAlign.center,
-                        style: t.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: AppTypography.display(context),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: AppSpacing.xs + 2),
                       Text(
                         'Sign in to manage donors, blood requests, and platform safety',
-                        style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                        style: AppTypography.caption(context),
                         textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: AppSpacing.xxl + 4),
                       TextFormField(
                         key: _emailFieldKey,
                         controller: _emailController,
@@ -223,17 +222,17 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
                       const SizedBox(height: 24),
                       SizedBox(
                         width: double.infinity,
-                        height: 50,
+                        height: AppSpacing.touchTargetMin,
                         child: FilledButton(
                           onPressed: _isLoading ? null : _handleLogin,
                           child:
                               _isLoading
-                                  ? const SizedBox(
+                                  ? SizedBox(
                                     width: 22,
                                     height: 22,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2.2,
-                                      color: Colors.white,
+                                      color: c.onPrimary,
                                     ),
                                   )
                                   : Text(l.login),
@@ -245,9 +244,7 @@ class _AdminWebLoginState extends State<AdminWebLogin> {
                           if (!_emailFieldKey.currentState!.validate()) return;
                           final email = _emailController.text.trim();
                           try {
-                            await FirebaseAuth.instance.sendPasswordResetEmail(
-                              email: email,
-                            );
+                            await AuthService().resetPassword(email);
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(

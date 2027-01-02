@@ -51,8 +51,9 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
       appBar: AppBar(
         title: Text(dashboardText(context, 'Call history', 'کال ہسٹری')),
       ),
-      body:
-          uid == null
+      body: AmbientBackdrop(
+        child:
+            uid == null
               ? PremiumEmptyState(
                 icon: Icons.lock_outline_rounded,
                 title: l.pleaseSignIn,
@@ -162,6 +163,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                   );
                 },
               ),
+      ),
     );
   }
 }

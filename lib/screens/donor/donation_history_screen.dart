@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../constants/app_colors.dart';
+import '../../constants/app_spacing.dart';
+import '../../constants/app_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/donation_model.dart';
 import '../../services/workflow_service.dart';
@@ -61,29 +63,32 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
           ),
       ],
     ),
-    body:
-        user == null
-            ? Center(child: Text(AppLocalizations.of(context).pleaseSignIn))
-            : PagedRecords(
-              query: FirebaseFirestore.instance
-                  .collection('donations')
-                  .where(
-                    _receiver ? 'requesterId' : 'donorId',
-                    isEqualTo: user!.uid,
-                  )
-                  .orderBy('donationDate', descending: true),
-              itemBuilder:
-                  (context, doc) => Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: _buildDonationCard(
-                      DonationModel.fromFirestore(doc.data(), doc.id),
+    body: AmbientBackdrop(
+      child:
+          user == null
+              ? Center(child: Text(AppLocalizations.of(context).pleaseSignIn))
+              : PagedRecords(
+                query: FirebaseFirestore.instance
+                    .collection('donations')
+                    .where(
+                      _receiver ? 'requesterId' : 'donorId',
+                      isEqualTo: user!.uid,
+                    )
+                    .orderBy('donationDate', descending: true),
+                itemBuilder:
+                    (context, doc) => Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.lg,
+                      ),
+                      child: _buildDonationCard(
+                        DonationModel.fromFirestore(doc.data(), doc.id),
+                      ),
                     ),
-                  ),
-            ),
+              ),
+    ),
   );
 
   Widget _buildDonationCard(DonationModel donation) {
-    final c = Theme.of(context).colorScheme;
     final dateFormat = DateFormat('MMM dd, yyyy');
     final warnTone = AppColors.adaptiveWarning(context);
     final completed = donation.statusLabel == 'completed';
@@ -95,59 +100,55 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
           Row(
             children: [
               BloodTypeBadge(bloodGroup: donation.bloodGroup, fontSize: 14),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       dateFormat.format(donation.donationDate),
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.subheading(context),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: AppSpacing.xs),
                     Text(
                       '${_receiver ? donation.donorName.split(' ').first : donation.location} • ${donation.statusLabel}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                      style: AppTypography.caption(context),
                     ),
                   ],
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
+                ),
                 decoration: BoxDecoration(
                   color: warnTone.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.star_rounded, size: 14, color: warnTone),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: AppSpacing.xs),
                     Text(
                       '+${donation.pointsEarned} pts',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
+                      style: AppTypography.caption(
+                        context,
                         color: warnTone,
-                      ),
+                      ).copyWith(fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.md),
           Text(
             AppLocalizations.of(context).medicalEligibilityDisclaimer,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
+            style: AppTypography.caption(context),
           ),
           if (donation.certificateUrl != null) ...[
             const SizedBox(height: 6),

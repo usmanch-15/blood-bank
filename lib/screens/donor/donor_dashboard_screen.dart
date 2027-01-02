@@ -36,6 +36,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
   late Stream<Map<String, dynamic>> _active;
   late Future<int?> _donations;
   bool _saving = false;
+  bool? _optimisticAvailable;
   int _refreshKey = 0;
   String get _uid => FirebaseAuth.instance.currentUser!.uid;
   @override
@@ -160,15 +161,24 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
   }
 
   Future<void> _availability(bool value) async {
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _optimisticAvailable = value;
+    });
     try {
       await FirebaseFirestore.instance.collection('users').doc(_uid).update({
         'isAvailable': value,
         'availabilityUpdatedAt': FieldValue.serverTimestamp(),
       });
-      if (mounted) _refresh();
+      if (mounted) {
+        setState(() => _optimisticAvailable = null);
+        _refresh();
+      }
     } catch (e) {
-      if (mounted) AppFeedback.error(context, e);
+      if (mounted) {
+        setState(() => _optimisticAvailable = null);
+        AppFeedback.error(context, e);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -240,7 +250,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
     final user = context.watch<AuthController>().currentUser;
     final c = Theme.of(context).colorScheme;
     final name = (user?.name ?? '').trim();
-    final isAvailable = user?.isAvailable ?? false;
+    final isAvailable = _optimisticAvailable ?? (user?.isAvailable ?? false);
     final isEligible = EligibilityChecker.isEligibleForDonation(
       user?.lastDonationDate,
     );

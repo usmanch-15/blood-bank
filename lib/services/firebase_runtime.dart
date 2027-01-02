@@ -52,3 +52,17 @@ Future<void> configureFirebaseRuntime() async {
     };
   }
 }
+
+/// Returns an App Check token only when `ENABLE_APP_CHECK=true` is configured
+/// at build time. Safe no-op (`null`) in unconfigured dev/test environments.
+Future<String?> getOptionalAppCheckToken() async {
+  if (!const bool.fromEnvironment('ENABLE_APP_CHECK')) return null;
+  try {
+    return await FirebaseAppCheck.instance.getToken();
+  } catch (e) {
+    if (kDebugMode) {
+      debugPrint('[app_check] token lookup skipped: $e');
+    }
+    return null;
+  }
+}
